@@ -38,9 +38,11 @@ RPC는 이 지속 노드에서만 수신하고, Game/MatchController는 로컬 s
 F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `PlayerPreferences`는 개인 표시·음향 설정이다. `Main`은 `social_lobby` 방에 연결되는 즉시 `Game`과 `LoungeHUD`를 만들고, 방 단계 LOBBY인 동안 `MatchController`는 WAITING이다. 실제 착석 여부를 확인한 준비가 모두 모이면 기존 LOADING 장벽을 거쳐 경기를 시작한다. 재경기는 맵 대기와 준비 초기화로 돌아간다. Main의 `_lounge_memory`가 경기 장면 재생성 사이의 소품·음악·취기를 이어 준다.
 
 - `lobby/front_door.gd`, `ui/lounge_style.gd`, `ui/dart_cursor.gd`: 새 로비와 공용 UI, 다트 커서. 연결은 NetworkSession으로 위임한다.
+- `ui/darty_shapes.gd`(2026-11-29, preload): 버튼·판 모양 `ShapeBox`(StyleBox 를 스크립트로 그림 — 다트·팔각·입장권·둥근 판, 카드 체크무늬·경고 띠·안쪽 선)와 `Octagon`(카드 팔각 배지)·`RingStripe`(다트판 링 띠). 어느 버튼이 어떤 모양인지는 `Style.theme()` 한 곳에서 정한다(AccentButton = 다트 · SecondaryButton = 팔각 · DangerButton = 경고 띠 · ChoiceButton = 고르는 카드).
+- `lobby/card_fan.gd`(2026-11-29): 로비 왼쪽 "오늘의 방해 카드" 부채 — 실제 카드 그림 3장, 다트로 맞히면 뒤집혀 다른 카드가 된다. 장식(기록·경기와 무관).
 - `game/board/board_victim.gd`: 경기 끝 벌칙으로 과녁판에 묶인 꼴찌의 몸 치수와 명중 판정(정규화 과녁 좌표). 방장의 판정과 각 화면의 그림이 같이 쓴다.
 - `app/player_wallet.gd`: 토큰 지갑(순위 보상·꾸미기 물건 값·산 물건). `user://player_wallet.cfg` 에 이 기계만의 값으로 저장한다.
-- `lobby/lobby_backdrop.gd`: 타이틀 뒤 3D 펍. 따로 된 World3D(SubViewport)에 경기와 같은 `game/table/table.tscn` 을 띄운다. 타이틀이 1초 넘게 가려지면(경기 중) SubViewport 를 통째로 놓아주고, 돌아오면 붙잡아 둔 PackedScene 으로 다시 짓는다 — 그래서 `_table` 등은 null 일 수 있고 `is_built()` 로 확인한다.
+- `lobby/lobby_backdrop.gd`: 타이틀 뒤 3D 펍. 따로 된 World3D(SubViewport)에 경기와 같은 `game/table/table.tscn` 을 띄운다. 타이틀이 1초 넘게 가려지면(경기 중) SubViewport 를 통째로 놓아주고, 돌아오면 붙잡아 둔 PackedScene 으로 다시 짓는다 — 그래서 `_table` 등은 null 일 수 있고 `is_built()` 로 확인한다. 머신 세 화면(윗머리 LED · 남은 다트 · 벽 영사막 연습 점수판)은 `_show_machine()` 이 연습 다트에 맞춰 채운다(2026-11-29).
 - `lobby/room_settings.gd`: 공개 설정 Resource. 비밀번호·개발자 권한은 포함하지 않는다. sanitize/허용 카드 풀/상대 가중치가 여기 있다.
 - `network/network_session.gd`: 초대/암호 도전 응답, 정원, 설정 발신자 검증, 준비와 자동 시작. 개발자 값은 local server host+debug 개발 플래그 조건을 별도로 확인한다.
 - `ui/settings_panel.gd`, `player_preferences.gd`: ESC 개인 설정과 모니터 방장/개발자 설정. 개인 설정은 ConfigFile, 공유 설정은 server 승인만 사용한다.
@@ -50,6 +52,10 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다.
 - 점수는 경기 중 화면에 겹쳐 그리지 않는다(2026-11-27). `ui/score_list.gd`는 라운지에서만 보이고, 경기 중에는 과녁 벽 점수판(`game/table/score_wall.gd`)이 맡는다.
 - `ui/round_banner.gd`: 화면 위 가운데 라운드 칸(카드 충전·다트)·지금 → 다음 단계·남은 초. `MatchState` 를 읽기만 한다.
+- 다트 머신 표시(2026-11-28 밤): 윗머리 `art/dart_machine/led_marquee.gd`(도트 LED, 같은 글은 다시 안 그림 — 판 전체 번쩍임 금지) · 아래 창 `dart_counter.gd`(남은 다트). `DartMachine.show_turn/show_banner/show_darts` 로만 바꾸고, 경기에서는 `GameView._sync_machine()` 이 상태별 글을 정한다.
+- `game/table/token_stacks.gd`(2026-11-28 밤): 테이블 위 토큰 코인 더미(보이기만). 각 화면이 내 개수를 방장에게 → 방장이 `"tokens"` 이벤트로 모두에게(`GameView._send_tokens/_accept_tokens/_broadcast_tokens`).
+- 조준 집중(2026-11-28 밤): 좌클릭 충전 중 `LoungeHUD.aim_focus()`(0~1)만큼 주변 HUD 를 흐리고 1인칭 손패를 내린다(`HandFan.tuck`). 새 HUD 요소는 `_update_focus` 목록에 넣는다.
+- `ui/used_cards.gd`(2026-11-28): 이번 라운드에 쓴 카드 — 오른쪽 위 상대 사람별 묶음(킬로그는 그 아래), 손패 줄 위 내 카드, 상대가 새로 쓴 카드는 과녁 옆까지 날아왔다 돌아간다. 방장 `MatchCards._used_cards` 가 `card_effects["used_cards"]`(Vector2i(카드 번호, 상태))로 보내고 화면은 읽기만 한다. 예전 '적용 중' 카드 줄(`ui/active_cards.gd`)을 대신한다.
 - `game/table/seat_cards.gd`, `held_cards.gd`: 매트 위 앞면 카드와 다른 캐릭터 왼손 카드 부채. 스냅샷의 hand/pending_slot 을 보여 주기만 한다.
 - `game/lounge/emotes.gd`: T 감정표현. 손님 → 방장 `"emote"` 액션, 방장이 간격 확인 후 `"emote"` 이벤트. 봇 반응은 방장이 킬로그로 정한다.
 - `network/voice_chat.gd`(2026-11-01): `NetworkSession/VoiceChat`. 마이크 → 16 kHz μ-law 40 ms 묶음 → 손님 `_voice_up`(채널 3) → 방장이 발신자·방·크기·초당 양 검사 후 `_voice_down` 으로 같은 방 사람에게 중계. 말하는 사람마다 AudioStreamGenerator 재생기(버스 `Voice`). `class_name` 없이 `preload` 로 쓴다.

@@ -6,6 +6,8 @@
 - `ShapeBox` 에 값을 더하면 `@export` 로 둔다 — 테마가 hover/pressed 를 `duplicate()` 로 만들어서, export 가 아니면 복사본에 안 넘어간다.
 - 다트 포인터는 마우스를 올린 버튼의 `rotation` 을 0 으로 되돌린다. 버튼을 기울이려면 감싼 Control 을 기울일 것(`front_door._choice_card` 참고).
 - 로비 머신·영사막은 `lobby_backdrop._show_machine()` 이 채운다. 경기 밖에서 영사막에 줄을 띄울 때는 `ScoreWall.show_rows(줄들)`.
+- 좌클릭 충전 중에는 팀의 화면 확대(`_apply_charge_zoom`, 3→10%)와 내 조준 집중(HUD 흐리기 · 1인칭 손패 내리기 `HandFan.tuck`)이 같이 걸린다.
+  조준 집중 목록(`LoungeHUD._update_focus`)의 예전 `_active_cards` 는 병합 때 `_used_cards` 로 바꿨다.
 - 로비 카메라를 바꾸면 윗머리 전광판(화면 위)과 아래 창 남은 다트(화면 오른쪽 아래)가 둘 다 보이는지 확인할 것. [변경·검증 기록](2026-11-29_로비머신_모양다양화_방해카드부채.md)
 
 ---
@@ -17,6 +19,28 @@
 - 좌클릭 충전 중 `LoungeHUD.aim_focus()` 만큼 HUD 가 흐려진다. 새 HUD 요소는 `_update_focus` 목록에 넣는다.
 - 토큰 개수는 방장이 모아 "tokens" 이벤트로 뿌린다. 토큰이 바뀌는 새 길이면 `GameView._send_tokens("match"|"shop"|"sync")`.
 - UI 색은 `ui/lounge_style.gd` 상수만 쓴다(차콜 네이비·파치먼트·샌드 골드·세이지·브론즈·슬레이트·버건디). [변경·검증 기록](2026-11-28_LED전광판_조준집중_토큰코인_차분한UI.md)
+
+---
+
+# 2026-11-28 인수인계 — 다트 충전 확대
+
+- **게임 카메라 화각은 `GameView._process` 가 매 프레임 `_view_fov` 로 되돌린 뒤 얹는다**(망원경 카드 → 충전 확대 순서).
+  화각을 바꾸는 효과를 새로 넣으면 이 사이에 넣을 것 — 한 번만 바꾸고 두면 다음 프레임에 지워진다.
+- 확대 수치는 `GameView.CHARGE_ZOOM_START`(3%)·`CHARGE_ZOOM_FULL`(10%)·`CHARGE_ZOOM_RATE`(12/초). `tests/test_charge_zoom.gd` 가 같은 상수를 본다.
+
+---
+
+# 2026-11-28 인수인계 — 카드 사용 HUD(A 보완안)
+
+- **'적용 중' 카드 줄(`ui/active_cards.gd`)은 지웠다.** 오른쪽 위는 이제 `ui/used_cards.gd` 의 상대 사람별 묶음이고,
+  걸려 있는 카드는 밝게 남아서 그 역할을 겸한다. 아래 11-25 메모의 `active_cards`·`CARD_SIZE`·`MAX_CARDS` 는 더는 없다.
+- **기록 원본은 `MatchCards._used_cards`**(방장) → `card_effects["used_cards"]` = `Vector2i(카드 번호, MatchCards.UsedCard)`.
+  "카드를 쓴 기록" = `rules.effects` 중 `uid > 0` 이고 `kind != "hit_penalty"` 인 것(쓴 카드·무효로 사라진 꺼낸 카드).
+  `RoundRules` 에 uid 를 안 매기는 효과(몸 명중 어지러움·모두 어지러움 나눔)나 카드 아닌 효과를 새로 만들면 여기서 걸러지는지 볼 것.
+- 기록은 `rules.effects` 와 같이 **라운드 단위**다(`begin_round` 가 비운다).
+- **새로 쓴 카드는 "같은 사람의 기록 길이가 늘었다"로 안다**(`UsedCards.show_round`). 처음 보는 사람·라운드가 바뀌어 줄어든 경우는 날리지 않는다.
+- 손패 위 내 줄 자리는 `HandFan.row_top()` 이 1인칭 부채와 같은 식(`row_card_size`)으로 잰다. 부채 줄 크기·높이를 바꾸면 따라온다.
+- 날아갈 자리는 `LoungeHUD._flight_target` — 과녁 오른쪽 옆, 과녁이 화면 밖이면 조준점 오른쪽 위. '움직임 줄이기' 설정이면 날리지 않는다.
 
 ---
 
