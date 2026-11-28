@@ -5,6 +5,7 @@ extends Node2D
 ## 2026-11-29: 초록 유리 + 연두 숫자(예전 영사막)를 머신 새 화면과 같은 톤으로 바꿨다(사용자 "점수판도 업데이트된 걸로").
 ##   차콜 유리 · 호박색 7세그먼트(남은 다트 창과 같은 색) · 제목 옆 작은 과녁 · 제목 아래 카드 체크무늬 띠 ·
 ##   자리 색 팔각 칩(카드 분류 배지 모양) · "차례"=세이지 / "벌칙"=버건디 꼬리표. 로비에서는 연습 점수판으로도 쓴다.
+## 2026-11-29 저녁: 글꼴 = 주아(제목·이름은 조금 더 굵은 heading) · 기계 모니터 케이스(score_wall.gd)에 맞춰 옅은 주사선을 얹는다.
 const Style = preload("res://ui/lounge_style.gd")
 const Shapes = preload("res://ui/darty_shapes.gd")
 const GLASS := Color("15181f")
@@ -59,12 +60,26 @@ static func score_text(value: float) -> String:
 
 func _draw() -> void:
 	if not _surface: return
+	_draw_board()
+	_scanlines()
+
+
+## 모니터 주사선: 3px 마다 아주 옅은 어두운 가로줄(가까이서만 보이는 정도).
+func _scanlines() -> void:
+	var size := Vector2(_surface.size)
+	var y := 0.0
+	while y < size.y:
+		draw_rect(Rect2(0, y, size.x, 1), Color(0, 0, 0, 0.11))
+		y += 3.0
+
+
+func _draw_board() -> void:
 	var width := float(_surface.size.x)
 	draw_rect(Rect2(Vector2.ZERO, Vector2(_surface.size)), GLASS)
 	draw_rect(Rect2(0, 0, width, 76), GLASS_TOP)
 	# 제목: 작은 과녁(초록 고리 · 빨간 점) + "경기 점수" + 오른쪽 호박색 SCORE.
 	_bull(Vector2(34, 40), 15.0)
-	_text("경기 점수", Vector2(60, 55), 42, IVORY)
+	_text("경기 점수", Vector2(60, 55), 42, IVORY, -1, "heading")
 	_text("SCORE", Vector2(300, 52), 26, LIT)
 	# 제목 아래 카드 체크무늬 띠(우리 카드 그림 맨 아래 띠와 같은 무늬).
 	_checker(Rect2(16, 78, width - 32, 12), 6.0, Color(Shapes.SUIT_RED, 0.9))
@@ -80,7 +95,7 @@ func _draw() -> void:
 		# 자리 색 팔각 칩(카드 분류 배지 모양).
 		var chip := Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, Rect2(16, top + 16, 26, 26), 8.0)
 		draw_colored_polygon(chip, color)
-		_text(row.label, Vector2(54, top + 41), 37, IVORY, 360)
+		_text(row.label, Vector2(54, top + 41), 37, IVORY, 360, "heading")
 		var tag: String = row.tag
 		if tag == "차례" or tag == "벌칙":
 			# 꼬리표 알약: 차례 = 세이지, 벌칙 = 버건디(머신 위험 버튼과 같은 색).
@@ -111,8 +126,8 @@ func _checker(area: Rect2, cell: float, color: Color) -> void:
 				draw_rect(Rect2(area.position.x + column * cell, area.position.y + row * cell, cell, cell), color)
 
 
-func _text(value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1) -> void:
-	draw_string(Style.font("body"), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
+func _text(value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1, kind: String = "body") -> void:
+	draw_string(Style.font(kind), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
 
 
 func _number(value: String, right: Vector2, height: float, max_width: float) -> void:

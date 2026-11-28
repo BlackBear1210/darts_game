@@ -9,6 +9,9 @@ extends Node3D
 ##   꼴찌가 벌칙으로 잃으면 위로 튀어 올라 불꽃놀이처럼 팡 터진다. 한 번에 한 개씩 STEP 간격으로 바뀐다.
 ## [자료] 보이기만 한다. 개수는 GameView 가 방장에게 받은 "tokens" 이벤트(사람별 개수 + 이유)로 넣는다(set_count).
 ## 화면이 없는 서버·검사에서는 만들지 않는다.
+## [2026-11-29 주인 표시] 사용자 "테이블의 코인이 누구 것인지 모르겠다". 더미마다
+##   ① 자리 색 테를 두른 코인 받침(펠트 위 둥근 매트, 가운데에 자리 기호 ● ▲ ■ ◆)
+##   ② 개수 위에 자리 색 이름표("▲ 불스아이킬러")를 둔다. 이름표·테 색은 그 사람 이름표·다트 깃 색(PlayerLook.COLORS)과 같다.
 
 const Sfx = preload("res://art/audio/sfx.gd")
 const Style = preload("res://ui/lounge_style.gd")
@@ -31,6 +34,14 @@ const BIG_SPOTS: Array[Vector2] = [Vector2(0.575, 0.50), Vector2(0.50, 0.575), V
 ## 개수 글자 자리(더미들 가운데 위).
 const LABEL_SPOT := Vector2(0.54, 0.54)
 const LABEL_HEIGHT: float = 0.2
+## 이름표는 개수 글자 바로 위(글자 한 줄 높이만큼).
+const NAME_HEIGHT: float = 0.27
+## 코인 받침(자리 색 테 + 어두운 펠트 안쪽). 가운데 = 더미들 가운데. 반지름은 카드 칸 모서리(가운데에서 0.142m)에
+## 닿지 않고 바깥 더미 코인 끝(0.136m)을 덮는 크기. 코인은 받침 두께만큼 올라앉는다.
+const COASTER_SPOT := Vector2(0.545, 0.545)
+const COASTER_RADIUS: float = 0.139
+const COASTER_RIM: float = 0.014
+const COASTER_HEIGHT: float = 0.004
 ## 한 개씩 바뀌는 간격(초). 터질 때는 조금 더 빠르게 연달아 터진다.
 const STEP_SECONDS: float = 0.075
 const BURST_STEP_SECONDS: float = 0.05
@@ -62,6 +73,8 @@ class Pile extends RefCounted:
 	var small: Array[Node3D] = []
 	var big: Array[Node3D] = []
 	var label: Label3D
+	## 자리 색 이름표(이름을 받기 전에는 자리 기호만).
+	var owner_tag: Label3D
 
 	## 큐까지 다 끝났을 때의 개수.
 	func target() -> int:
@@ -87,6 +100,23 @@ func set_count(seat: int, count: int, reason: String = "sync") -> void:
 	pile.mode = "burst" if reason == "match" and delta < 0 else "vanish"
 	for i in range(absi(delta)):
 		pile.queue.append(signi(delta))
+
+
+## 더미 주인 이름을 정한다(GameView._apply_tokens 가 개수와 같이 넣는다). 같은 이름이면 아무것도 안 한다.
+func set_pile_owner(seat: int, display_name: String) -> void:
+	var pile: Pile = _piles.get(seat)
+	if pile == null:
+		pile = _new_pile(seat)
+		_rebuild(pile, 0)
+	var text: String = PlayerLook.tag(seat, display_name) if not display_name.is_empty() else PlayerLook.SYMBOLS[seat % PlayerLook.SYMBOLS.size()]
+	if pile.owner_tag.text != text:
+		pile.owner_tag.text = text
+
+
+## 이름표 글(시험·촬영용).
+func owner_tag_text(seat: int) -> String:
+	var pile: Pile = _piles.get(seat)
+	return pile.owner_tag.text if pile != null else ""
 
 
 ## 나간 사람 자리의 더미를 치운다.
@@ -143,8 +173,74 @@ func _new_pile(seat: int) -> Pile:
 	pile.label.no_depth_test = false
 	pile.label.position = Vector3(LABEL_SPOT.x, LABEL_HEIGHT, LABEL_SPOT.y)
 	pile.root.add_child(pile.label)
+	# 주인 이름표: 자리 색 글자 + 어두운 외곽선(그 사람 머리 위 이름표와 같은 색).
+	var color: Color = PlayerLook.COLORS[seat % PlayerLook.COLORS.size()]
+	pile.owner_tag = Label3D.new()
+	pile.owner_tag.name = "TokenOwner"
+	pile.owner_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	pile.owner_tag.font = Style.font("heading")
+	pile.owner_tag.font_size = 34
+	pile.owner_tag.pixel_size = 0.0015
+	pile.owner_tag.outline_size = 12
+	pile.owner_tag.outline_modulate = Color(Style.INK, 0.9)
+	pile.owner_tag.modulate = color.lightened(0.18)
+	pile.owner_tag.shaded = false
+	pile.owner_tag.position = Vector3(LABEL_SPOT.x, NAME_HEIGHT, LABEL_SPOT.y)
+	pile.owner_tag.text = PlayerLook.SYMBOLS[seat % PlayerLook.SYMBOLS.size()]
+	pile.root.add_child(pile.owner_tag)
+	_build_coaster(pile.root, seat, color)
 	_piles[seat] = pile
 	return pile
+
+
+## 코인 받침: 자리 색 테 원판 위에 어두운 펠트 원판을 살짝 높게 얹어 테만 고리로 보이게 하고,
+## 가운데(코인이 안 놓이는 빈 곳)에 자리 기호를 눕혀 찍는다. 그림자는 끈다(펠트에 붙어 있다).
+func _build_coaster(root: Node3D, seat: int, color: Color) -> void:
+	var rim := MeshInstance3D.new()
+	rim.name = "TokenCoaster"
+	var rim_mesh := CylinderMesh.new()
+	rim_mesh.radial_segments = 40
+	rim_mesh.rings = 1
+	_size(rim_mesh, COASTER_RADIUS, COASTER_HEIGHT)
+	rim.mesh = rim_mesh
+	var rim_material := StandardMaterial3D.new()
+	rim_material.albedo_color = color
+	rim_material.roughness = 0.75
+	rim_material.emission_enabled = true
+	rim_material.emission = color.darkened(0.3)
+	rim_material.emission_energy_multiplier = 0.35
+	rim.material_override = rim_material
+	rim.position = Vector3(COASTER_SPOT.x, COASTER_HEIGHT * 0.5, COASTER_SPOT.y)
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	var felt := MeshInstance3D.new()
+	felt.name = "TokenCoasterFelt"
+	var felt_mesh := CylinderMesh.new()
+	felt_mesh.radial_segments = 40
+	felt_mesh.rings = 1
+	_size(felt_mesh, COASTER_RADIUS - COASTER_RIM, 0.0012)
+	felt.mesh = felt_mesh
+	var felt_material := StandardMaterial3D.new()
+	felt_material.albedo_color = color.darkened(0.62)
+	felt_material.roughness = 0.95
+	felt.material_override = felt_material
+	felt.position = Vector3(0.0, COASTER_HEIGHT * 0.5 + 0.0006, 0.0)
+	felt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rim.add_child(felt)
+	# 자리 기호: 받침 가운데에서 앉은 사람 쪽(+Z)으로 읽히게 눕힌다.
+	var mark := Label3D.new()
+	mark.name = "TokenCoasterMark"
+	mark.text = PlayerLook.SYMBOLS[seat % PlayerLook.SYMBOLS.size()]
+	mark.font = Style.font("heading")
+	mark.font_size = 64
+	mark.pixel_size = 0.0011
+	mark.modulate = Color(color.lightened(0.1), 0.85)
+	mark.outline_size = 0
+	mark.shaded = false
+	mark.double_sided = false
+	mark.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
+	mark.position = Vector3(0.0, COASTER_HEIGHT * 0.5 + 0.0016, 0.0)
+	rim.add_child(mark)
 
 
 ## 자리 기준 좌표계: 테이블 가운데 + 펠트 높이, +Z 가 그 자리 쪽(seat_cards.gd _seat_basis 와 같은 식).
@@ -293,8 +389,8 @@ func _spawn(pile: Pile, big: bool, index: int) -> Node3D:
 func _rest_position(big: bool, index: int) -> Vector3:
 	if big:
 		var spot: Vector2 = BIG_SPOTS[mini(index / STACK_LIMIT, BIG_SPOTS.size() - 1)]
-		return Vector3(spot.x, (index % STACK_LIMIT + 0.5) * BIG_HEIGHT, spot.y)
-	return Vector3(SMALL_SPOT.x, (index + 0.5) * SMALL_HEIGHT, SMALL_SPOT.y)
+		return Vector3(spot.x, COASTER_HEIGHT + (index % STACK_LIMIT + 0.5) * BIG_HEIGHT, spot.y)
+	return Vector3(SMALL_SPOT.x, COASTER_HEIGHT + (index + 0.5) * SMALL_HEIGHT, SMALL_SPOT.y)
 
 
 func _update_label(pile: Pile) -> void:

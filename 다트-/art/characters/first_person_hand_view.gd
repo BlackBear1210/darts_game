@@ -42,6 +42,8 @@ const AIM_POINT := Vector3(0.0, 0.0, -7.0)
 const HELD_FLIGHT_SCALE: float = 0.6
 ## 2D 손(DartHand) 경로가 날아가는 다트 출발 깊이로 쓰는 값(game.gd).
 const RELEASE_DEPTH: float = 0.55
+## 팔 메시 화면 밖 판정 여유(m). 쉬는 자세 상자가 겨누기 자세 손을 못 덮어 손이 사라지던 것을 막는다.
+const CULL_MARGIN: float = 8.0
 
 var arm: Arm
 @onready var held: DartView = $HeldDart
@@ -53,6 +55,10 @@ var _rig: Skeleton3D
 var _chain: ArmIK.Chain
 var _upper_length: float
 var _fore_length: float
+## 어깨 관절 자리(모델 자기 좌표, 배율 전). 어깨를 매 프레임 옮길 때 모델을 이만큼 맞춰 민다.
+var _joint_model: Vector3
+## 마지막 자세의 손목 꺾임 [손바닥·손등 굽힘, 엄지·새끼 옆 꺾임](도) — 시험·조정용(fp_arm_ik.wrist_angles).
+var last_wrist: Vector2 = Vector2.ZERO
 var _large: bool = false
 var _last_key: Array = []
 ## 뼈를 바꾼 프레임에는 스킨이 다음 프레임에야 따라온다 → 바뀐 뒤 몇 프레임 더 그린다.
@@ -107,6 +113,10 @@ func _build_arm(seat: int, shirt: int, character: int) -> void:
 	_pose.add_child(arm)
 	_rig = arm.skeleton()
 	_chain = null
+	# [2026-11-29] 스킨드 메시의 화면 밖 판정 상자는 쉬는 자세(A 자세) 기준이라, 겨누기 자세에서는
+	# 손이 화면 안에 있어도 "밖"으로 보고 안 그렸다(다트만 떠 보이는 프레임). 팔 세계는 팔 하나뿐이니 판정을 넉넉히 끈다.
+	for mesh: Node in arm.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).extra_cull_margin = CULL_MARGIN
 	if _rig != null:
 		_chain = ArmIK.chain(_rig)
 		_place_model()
@@ -122,7 +132,14 @@ func _place_model() -> void:
 	_fore_length = _chain.fore_length * arm_scale
 	var joint: Vector3 = _rig.get_bone_global_pose(_chain.upper).origin
 	var skeleton_to_model: Transform3D = model.transform.affine_inverse() * _rig.global_transform
-	model.position = shoulder - model.transform * (skeleton_to_model * joint)
+	_joint_model = skeleton_to_model * joint
+	_move_shoulder(shoulder)
+
+
+## 어깨 관절이 at(팔 세계 좌표)에 오게 모델을 민다. 팔 뼈 회전만 바꾸므로 어깨는 모델과 같이 움직인다.
+func _move_shoulder(at: Vector3) -> void:
+	var model: Node3D = arm.body_model()
+	model.position = at - model.basis * _joint_model
 
 
 ## 조정값을 바꾼 뒤 부른다.
@@ -206,20 +223,36 @@ func _solve_elbow(target: Vector3) -> Array[Vector3]:
 	return [shoulder + along * a + side * h, wrist, side.cross(along).normalized()]
 
 
+## [2026-11-29] 손이 먼저, 팔이 따라온다(1인칭 뷰모델 방식).
+##   1) 어깨를 고정해 두 마디 팔을 풀어 "팔이 가고 싶은" 팔꿈치 쪽을 얻는다.
+##   2) 그 방향과 다트 겨누기로 손 방향을 정한다(예전과 같다).
+##   3) 손목이 사람 손목 한계(fp_arm_ik WRIST_*) 안에서만 꺾이도록 아래팔 방향을 자르고, 팔꿈치를 거기에 둔다.
+##   4) 어깨는 화면 밖이라 팔꿈치에서 위팔 길이만큼, 원래 어깨 쪽으로 옮긴다(모델을 민다).
+## 예전에는 2) 의 손 방향과 1) 의 팔꿈치를 그대로 써서, 둘이 어긋난 만큼(최대 약 90°)을 손목이 떠안고 살이 접혔다.
 func _pose_arm(p: Motion.Pose) -> void:
 	var solved: Array[Vector3] = _solve_elbow(_wrist_at(p))
-	var elbow: Vector3 = solved[0]
 	var wrist: Vector3 = solved[1]
-	var toward_elbow: Vector3 = (elbow - wrist).normalized()
+	var toward_elbow: Vector3 = (solved[0] - wrist).normalized()
 	var barrel: Transform3D = Grip.barrel(_large)
 	var aimed: Basis = _aimed_hand(wrist, toward_elbow, barrel)
 	var hand: Basis = aimed
 	if p.aim < 1.0:
 		var follow: Basis = _follow_hand(aimed, toward_elbow, p.snap)
 		hand = Basis(aimed.get_rotation_quaternion().slerp(follow.get_rotation_quaternion(), 1.0 - p.aim))
+	var forearm: Vector3 = ArmIK.limit_forearm(hand, toward_elbow, _chain.wrist_neutral, Grip.PALM)
+	var elbow: Vector3 = wrist + forearm * _fore_length
+	var shoulder_now: Vector3 = elbow + (shoulder - elbow).normalized() * _upper_length
+	_move_shoulder(shoulder_now)
+	last_wrist = ArmIK.wrist_angles(hand, forearm, _chain.wrist_neutral, Grip.PALM)
+	# 팔꿈치를 굽히는 축 = 어깨·팔꿈치·손목이 이루는 면의 법선(예전 _solve_elbow 와 같은 방향 약속).
+	var along: Vector3 = (wrist - shoulder_now).normalized()
+	var side: Vector3 = elbow - shoulder_now - along * (elbow - shoulder_now).dot(along)
+	if side.length() < 0.0005:
+		side = elbow_pole - along * elbow_pole.dot(along)
+	var hinge: Vector3 = side.normalized().cross(along).normalized()
 	var to_skeleton: Transform3D = _rig.global_transform.affine_inverse()
-	ArmIK.pose(_rig, _chain, to_skeleton * elbow, to_skeleton * wrist, (to_skeleton.basis * solved[2]).normalized(),
-		to_skeleton.basis.orthonormalized() * hand, Arm.HAND_SCALE / arm_scale)
+	ArmIK.pose(_rig, _chain, to_skeleton * elbow, to_skeleton * wrist, (to_skeleton.basis * hinge).normalized(),
+		to_skeleton.basis.orthonormalized() * hand, Arm.HAND_SCALE / arm_scale, 1.0)
 	# 손에 든 다트: 손 뼈 × 쥐는 자리(approved_dart_grip.barrel) — 3인칭 손과 같은 약속.
 	var grip := Transform3D(hand * barrel.basis, wrist + hand * (barrel.origin * Arm.HAND_SCALE))
 	var dart: Transform3D = grip * Transform3D(Basis.IDENTITY, -Arm.GRIP_PIVOT)

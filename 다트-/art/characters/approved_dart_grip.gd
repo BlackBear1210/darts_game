@@ -27,6 +27,8 @@ const OPEN_THUMB := Vector3(-12, -18, -6)
 const FINGER_COLUMNS := Vector4(-0.042, -0.013, 0.013, 0.042)
 const SPREAD := Vector4(-8.0, -4.0, 2.0, 9.0)
 const DEPTH := Vector3(0.002, 0.011, 0.022)
+## 마디 경계에서 회전이 0 → 1 로 넘어가는 폭(손바닥 좌표 y, 위아래로 각각).
+const JOINT_BAND: float = 0.011
 const THUMB_ROOT := Vector3(0.049, 0.043, 0.004)
 const THUMB_JOINT := Vector3(0.080, 0.086, 0.015)
 const THUMB_FLEXION := Vector3(24, 32, 17)
@@ -179,7 +181,34 @@ static func _joint_transforms(flex: Array[Vector3] = FLEXION, spread: Vector4 = 
 	return transforms
 
 
-## 각 마디는 중심을 축으로 돌린다. 마디 경계에서만 피부 위치와 법선을 두 쪽 사이로 보간한다.
+## 마디 회전(중심을 지나는 축 둘레 회전)을 amount(0~1)만큼만 적용한다. 돌려주는 값 = [점, 법선].
+## [2026-11-29] 예전에는 마디 경계에서 "안 돈 자리"와 "다 돈 자리"를 직선으로 섞었다(선형 블렌드).
+## 직선으로 섞으면 두 자리 사이 현(弦) 쪽으로 점이 끌려와 굽힌 마디 안쪽 살이 줄고 말려 들어간다
+## (사용자 지적 "면이 말려 들어간다" · 선형 블렌드 스키닝의 사탕 포장지/팔꿈치 꺼짐과 같은 원인).
+## 회전각을 나눠 돌리면 점이 축에서 같은 거리를 지키며 호(弧)를 따라가 마디 두께가 그대로다
+## (듀얼 쿼터니언 스키닝이 부피를 지키는 원리를 한 축 마디에 쓴 것).
+static func _turn_part(pose: Transform3D, amount: float, point: Vector3, normal: Vector3) -> PackedVector3Array:
+	if amount <= 0.0:
+		return PackedVector3Array([point, normal])
+	var full: Quaternion = pose.basis.get_rotation_quaternion()
+	var turned := Basis(Quaternion.IDENTITY.slerp(full, minf(amount, 1.0)))
+	var center: Vector3 = _pivot(pose)
+	return PackedVector3Array([center + turned * (point - center), turned * normal])
+
+
+## 회전 변환 pose(마디 중심 c 를 축으로 돈 회전 — 이동 = c − R·c)의 회전축 위 한 점.
+## 축에 수직인 면에서 (I − R) = 2·sin(θ/2) 배 + (θ − π)/2 회전이므로, 그 역으로 이동에서 중심을 되찾는다.
+static func _pivot(pose: Transform3D) -> Vector3:
+	var q: Quaternion = pose.basis.get_rotation_quaternion()
+	var angle: float = q.get_angle()
+	if angle < 0.0001:
+		return Vector3.ZERO
+	var axis: Vector3 = q.get_axis().normalized()
+	var shift: Vector3 = pose.origin - axis * pose.origin.dot(axis)
+	return Basis(axis, -(angle - PI) * 0.5) * shift / (2.0 * sin(angle * 0.5))
+
+
+## 각 마디는 중심을 축으로 돈다. 마디 경계에서는 회전각을 나눠 돌린다(_turn_part — 직선 보간 대신).
 static func _bend(point: Vector3, normal: Vector3, joints: Array[Transform3D]) -> PackedVector3Array:
 	# 엄지와 손바닥 사이가 벌어진 지점에서는 가중치 경계가 검지 쪽 피부에 걸리지 않게 좁힌다.
 	var thumb_clear: float = smoothstep(0.069, 0.084, point.y)
@@ -189,10 +218,11 @@ static func _bend(point: Vector3, normal: Vector3, joints: Array[Transform3D]) -
 	var thumb_base: Transform3D = joints[thumb_index]
 	var thumb_tip: Transform3D = joints[thumb_index + 1]
 	var tip_weight: float = smoothstep(0.076, 0.096, point.y)
-	var thumb_point: Vector3 = thumb_base * point.lerp(thumb_tip * point, tip_weight)
-	var thumb_normal: Vector3 = thumb_base.basis * normal.lerp(thumb_tip.basis * normal, tip_weight)
-	var bent_point: Vector3 = point.lerp(thumb_point, thumb)
-	var bent_normal: Vector3 = normal.lerp(thumb_normal, thumb)
+	# 끝마디 → 밑마디 순서로(끝마디는 밑마디가 돈 뒤의 자리에 실려 간다). 엄지 경계(thumb)도 각을 나눠 돌린다.
+	var tip_turned: PackedVector3Array = _turn_part(thumb_tip, tip_weight * thumb, point, normal)
+	var thumb_turned: PackedVector3Array = _turn_part(thumb_base, thumb, tip_turned[0], tip_turned[1])
+	var bent_point: Vector3 = thumb_turned[0]
+	var bent_normal: Vector3 = thumb_turned[1]
 	var pinky: float = smoothstep(-0.031, -0.021, point.x)
 	var ring: float = _middle_weight(point)
 	var middle: float = _index_weight(point)
@@ -205,10 +235,10 @@ static func _bend(point: Vector3, normal: Vector3, joints: Array[Transform3D]) -
 		var finger_normal: Vector3 = normal
 		for joint in [2, 1, 0]:
 			var height: float = JOINTS[finger][joint]
-			var blend: float = smoothstep(height - 0.011, height + 0.011, point.y)
-			var joint_pose: Transform3D = joints[finger * 3 + joint]
-			finger_point = finger_point.lerp(joint_pose * finger_point, blend)
-			finger_normal = finger_normal.lerp(joint_pose.basis * finger_normal, blend)
+			var blend: float = smoothstep(height - JOINT_BAND, height + JOINT_BAND, point.y)
+			var turned: PackedVector3Array = _turn_part(joints[finger * 3 + joint], blend, finger_point, finger_normal)
+			finger_point = turned[0]
+			finger_normal = turned[1]
 		bent_point += (finger_point - point) * amount
 		bent_normal += (finger_normal - normal) * amount
 	return PackedVector3Array([bent_point, bent_normal])

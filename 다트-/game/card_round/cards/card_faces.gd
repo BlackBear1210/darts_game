@@ -5,6 +5,7 @@ extends RefCounted
 ## 화면이 없는 시험(headless)에서는 종류 색 단색으로 대신한다.
 
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
+const Style = preload("res://ui/lounge_style.gd")
 
 ## 카드 그림 크기(px). 카드 비율 2:3(0.096 × 0.144m)과 같다.
 const SIZE := Vector2i(400, 600)
@@ -14,16 +15,12 @@ const BRASS := Color("d7bb7f")
 
 static var _faces: Dictionary = {}
 static var _back: Texture2D
-static var _bold: SystemFont
 
 
-## 굵은 한글 글꼴(윈도우 맑은 고딕 → 없으면 시스템 기본). HUD 제목도 같이 쓴다.
+## 굵은 한글 글꼴. HUD 제목도 같이 쓴다.
+## 2026-11-29: 맑은 고딕 800 → 주아 제목 글꼴(lounge_style.font("heading") · "더 볼륨감 있는 글씨체").
 static func bold_font() -> Font:
-	if _bold == null:
-		_bold = SystemFont.new()
-		_bold.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "sans-serif"])
-		_bold.font_weight = 800
-	return _bold
+	return Style.font("heading")
 
 
 ## 카드 종류의 앞면 그림. 굽기(bake) 전이면 분류 색 단색 그림을 임시로 돌려준다.

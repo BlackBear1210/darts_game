@@ -5,6 +5,7 @@ extends CanvasLayer
 
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
+const Style = preload("res://ui/lounge_style.gd")
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const RoundTracker = preload("res://game/card_round/ui/round_tracker.gd")
 
@@ -26,7 +27,7 @@ const EFFECT_ROWS_MAX := 8
 const STATE_TEXT: Array[String] = ["대기", "적용 중", "끝", "무효", "만료"]
 const STATE_COLORS: Array[Color] = [Color("f0e6cf"), Color("ffd27a"), Color("9a958a"), Color("e0574f"), Color("6f6a5c")]
 
-static var _regular: SystemFont
+static var _regular: Font
 
 var tracker: RoundTracker
 var settings_open: bool = false
@@ -60,12 +61,10 @@ var _results: PanelContainer
 var _results_body: RichTextLabel
 
 
-## 보통 굵기 한글 글꼴(시스템 글꼴, 한 번만 만든다).
+## 보통 굵기 한글 글꼴. 2026-11-29: 맑은 고딕 500 → 주아 본문 글꼴(lounge_style.font("body")).
 static func regular_font() -> Font:
 	if _regular == null:
-		_regular = SystemFont.new()
-		_regular.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "sans-serif"])
-		_regular.font_weight = 500
+		_regular = Style.font("body")
 	return _regular
 
 

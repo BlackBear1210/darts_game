@@ -12,6 +12,16 @@ const UPPER := "upper_arm.R"
 const FORE := "forearm.R"
 const HAND := "hand.R"
 
+## [2026-11-29 손목 관절 한계] 사용자 "손가락·손목이 꺾이는 방향과 관절이 잡혀 있지 않고 면이 말려 들어간다".
+## 원인: 다트를 겨누려고 손을 다트 축 둘레로 돌린 각(roll_offset −75°)을 팔이 아니라 손목 혼자 떠안아
+## 손목이 옆으로 거의 90° 꺾였다 — 손목 살이 S 자로 접히고 가늘게 말려 들어갔다(선형 블렌드 스키닝의 부피 줄어듦).
+## 해결(사람 손목 정상 범위 — 굽힘·젖힘 약 60~75°, 엄지 쪽 약 15~20°, 새끼 쪽 약 30°)보다 조금 좁게 자르고,
+## 넘치는 각은 아래팔 방향(= 팔꿈치 자리)이 맡는다. 비틀림은 손목에 두지 않고 아래팔 뼈가 모두 가진다(twist_share = 1).
+const WRIST_FLEX: float = 40.0
+const WRIST_EXTEND: float = 40.0
+const WRIST_RADIAL: float = 10.0
+const WRIST_ULNAR: float = 20.0
+
 
 ## 뼈 번호와 쉬는 자세를 한 번만 읽어 둔다.
 class Chain:
@@ -24,6 +34,8 @@ class Chain:
 	var fore_axis_local: Vector3 = Vector3.UP
 	var upper_length: float = 0.0
 	var fore_length: float = 0.0
+	## 쉬는 자세(살이 접히지 않는 자세)에서 손 뼈 자기 좌표로 본 "손목 → 팔꿈치" 방향. 손목 한계의 기준(0°)이다.
+	var wrist_neutral: Vector3 = Vector3.DOWN
 
 	func valid() -> bool:
 		return upper >= 0 and fore >= 0 and hand >= 0
@@ -41,6 +53,7 @@ static func chain(rig: Skeleton3D) -> Chain:
 	c.upper_length = fore_rest.origin.length()
 	c.fore_length = hand_rest.origin.length()
 	c.fore_axis_local = hand_rest.origin.normalized()
+	c.wrist_neutral = (hand_rest.basis.orthonormalized().inverse() * -c.fore_axis_local).normalized()
 	# 쉬는 자세에서도 팔꿈치가 몸 앞쪽으로 살짝(약 8°) 굽어 있다 → 그 굽힘 축이 해부학적인 팔꿈치 축이다.
 	var to_fore: Vector3 = fore_rest.origin.normalized()
 	var to_hand: Vector3 = fore_rest.basis * hand_rest.origin.normalized()
@@ -83,6 +96,34 @@ static func pose(rig: Skeleton3D, c: Chain, elbow: Vector3, wrist: Vector3, hing
 	rig.set_bone_pose_rotation(c.fore, (upper_turn.inverse() * fore_turn).get_rotation_quaternion())
 	rig.set_bone_pose_rotation(c.hand, (fore_turn.inverse() * hand_turn).get_rotation_quaternion())
 	rig.set_bone_pose_scale(c.hand, Vector3.ONE * hand_scale)
+
+
+## 손 방향이 정해졌을 때 아래팔이 갈 수 있는 방향(손목 → 팔꿈치)을 돌려준다.
+##   hand    손 뼈 방향(회전, 부르는 쪽 좌표)
+##   want    팔이 가고 싶은 방향(손목 → 팔꿈치, 같은 좌표) — 어깨를 고정해 푼 팔꿈치 쪽
+##   neutral 손 뼈 기준 쉬는 자세 방향(Chain.wrist_neutral)
+##   palm    손 뼈 기준 손바닥 축(x = 새끼 → 엄지, y = 손목 → 손끝, z = 손바닥 안쪽 — approved_dart_grip.PALM)
+## 손바닥 축으로 본 굽힘(손바닥 쪽·손등 쪽)과 옆 꺾임(엄지 쪽·새끼 쪽)을 따로 잘라 다시 만든다.
+static func limit_forearm(hand: Basis, want: Vector3, neutral: Vector3, palm: Basis) -> Vector3:
+	var to_palm: Basis = (hand * palm).orthonormalized()
+	var v: Vector3 = (to_palm.inverse() * want).normalized()
+	var n: Vector3 = (palm.orthonormalized().inverse() * neutral).normalized()
+	# 방향 = Rz(옆) · Rx(굽힘) · (0, −1, 0). 굽힘 a 가 작아지면 손바닥 쪽(굽힘), 옆 b 가 작아지면 엄지 쪽(요측).
+	var a0: float = asin(clampf(-n.z, -1.0, 1.0))
+	var b0: float = atan2(n.x, -n.y)
+	var a: float = clampf(asin(clampf(-v.z, -1.0, 1.0)), a0 - deg_to_rad(WRIST_FLEX), a0 + deg_to_rad(WRIST_EXTEND))
+	var b: float = clampf(wrapf(atan2(v.x, -v.y) - b0, -PI, PI), -deg_to_rad(WRIST_RADIAL), deg_to_rad(WRIST_ULNAR)) + b0
+	return (to_palm * Vector3(cos(a) * sin(b), -cos(a) * cos(b), -sin(a))).normalized()
+
+
+## 손목이 지금 몇 도 꺾였나(시험·조정용): [손바닥·손등 굽힘, 엄지·새끼 옆 꺾임] 도. 쉬는 자세 = [0, 0].
+static func wrist_angles(hand: Basis, toward_elbow: Vector3, neutral: Vector3, palm: Basis) -> Vector2:
+	var to_palm: Basis = (hand * palm).orthonormalized()
+	var v: Vector3 = (to_palm.inverse() * toward_elbow).normalized()
+	var n: Vector3 = (palm.orthonormalized().inverse() * neutral).normalized()
+	var bend: float = asin(clampf(-v.z, -1.0, 1.0)) - asin(clampf(-n.z, -1.0, 1.0))
+	var side: float = wrapf(atan2(v.x, -v.y) - atan2(n.x, -n.y), -PI, PI)
+	return Vector2(rad_to_deg(bend), rad_to_deg(side))
 
 
 ## turn 의 자기 축(local)이 가리키는 방향을 target 방향으로 가장 짧게 돌린다.

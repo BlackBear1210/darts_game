@@ -1,3 +1,15 @@
+# 2026-11-29 저녁 · 글꼴 · 손 관절 · 코인 · 모니터
+
+- **글꼴은 `ui/lounge_style.gd` `font(kind)` 한 곳**(heading·body = 주아, logo = Impact 계열). 새 UI 는 `Style.font(...)` 를 쓰고 SystemFont 를 새로 만들지 말 것.
+  글꼴을 안 정한 Control·Label3D 는 `Style.use_everywhere()`(main.gd 시작 시)로 주아가 된다 — F6 단독 장면처럼 main.gd 를 안 거치면 엔진 기본 글꼴이다.
+- 주아에 없는 글자(●▲■◆ × · 화살표 · 드문 한글)는 맑은 고딕으로 대체된다. **배포 zip 에 `art/fonts/OFL.txt` 를 꼭 넣을 것**(Godot 내보내기가 .txt 를 안 넣음).
+- 1인칭 손 손목 범위는 `fp_arm_ik.gd` `WRIST_FLEX/EXTEND/RADIAL/ULNAR`. 자세를 새로 넣으면 `FirstPersonHandView.last_wrist`(굽힘, 옆 °)로 범위 끝에 붙는지 볼 것.
+  손가락 굽힘은 `approved_dart_grip._turn_part`(관절 중심 둘레 회전) — 정점을 직선으로 섞으면 면이 다시 말려 들어간다.
+- 코인 주인: `TokenStacks.set_pile_owner(seat, 이름)`(Node.set_owner 와 다른 이름). 받침 반지름은 카드 칸에 닿지 않는 0.139m.
+- 벽 점수판 케이스는 `score_wall.gd` `_ready`·`_build_header`·`_build_chin`. 옆 폭(SIDE 0.065)을 늘리면 오른쪽이 다트 머신 옆판에 묻힌다. [변경·검증 기록](2026-11-29_저녁_코인주인_손관절_주아글꼴_기계모니터.md)
+
+---
+
 # 2026-11-29 · 버튼 모양 · 로비 머신
 
 - 버튼·판 모양은 `ui/darty_shapes.gd` 의 `ShapeBox`(StyleBox 를 스크립트로 그림)이고, 어느 버튼이 어떤 모양인지는 `ui/lounge_style.gd` `theme()` 한 곳에서 정한다.

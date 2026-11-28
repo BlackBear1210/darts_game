@@ -1269,6 +1269,8 @@ func _apply_tokens(data: Dictionary) -> void:
 		var count: int = clampi(int(counts[key]), -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
 		token_counts[id] = count
 		if token_stacks != null:
+			# 2026-11-29: 더미 옆에 주인 이름표(자리 색)를 같이 단다 — "코인이 누구 것인지 모르겠다".
+			token_stacks.set_pile_owner(actor.identity.seat, actor.identity.display_name)
 			token_stacks.set_count(actor.identity.seat, count, str((reasons as Dictionary).get(key, "sync")))
 
 

@@ -13,7 +13,7 @@
 | 다트판(아트) | `art/pub/pub_builder.gd`, `art/board_spec.gd` | 표준 규격 수치 + 팀 `BoardLayout` 비율 | 아니오 | 기존 판 이미지 없음 |
 | 쇼케이스 효과음 | `art/showcase/synth_audio.gd` | 사인파·난수 즉석 합성 | 아니오 | 녹음·샘플 없음 |
 | 아이콘 | `icon.svg` | 팀 프로젝트 기본 | — | |
-| 화면 글꼴 | (엔진 내장 + OS 글꼴 대체) | Godot 기본 글꼴 | 엔진 구성요소 | 한글은 OS 글꼴로 대체 표시됨 — 출시 전 재배포 가능한 한글 글꼴 결정 필요 |
+| 화면 글꼴 — 주아(Jua) (2026-11-29) | `art/fonts/Jua-Regular.ttf` (+ `OFL.txt`, 안내 `art/fonts/README.md`) · 연결 `ui/lounge_style.gd` `FONT_FILES` · `use_everywhere()` | 배달의민족(우아한형제들) 디자인 · Google Fonts 배포본(`google/fonts` `ofl/jua`) | 예 (**SIL OFL 1.1** — 상업 게임 동봉 가능) | **배포물에 저작권 줄 + `OFL.txt` 동봉** · 글꼴만 따로 판매 금지 · 수정 배포 시 이름 변경. fsType 0(임베딩 제한 없음). 주아에 없는 글자(●▲■◆ ×·화살표·드문 음절)는 OS 글꼴(맑은 고딕)로 대체 표시. 로고 영문은 OS 글꼴(Impact 계열) 그대로 |
 | 캐릭터 V08 원본 | 저장소 `output/character_v08/` | 팀원 블렌더 작업 | 별도 확인 | 게임 리소스 아님(Godot 프로젝트 밖) |
 | 엔진 | Godot 4.6.3.stable.official.7d41c59c4 | 공식 배포본 | 예 (MIT + 구성요소) | 아래 고지 참고 |
 | 펍 가구 41종 (도면 v3, 2026-10-31) | `art/vendor/rg_poly/meshes/*.res` (굽기: `rg_poly_baker.gd`, 목록: `rg_poly_catalog.gd`) | **RG Poly** — Kitchen & Restaurant Pack · Medieval Megapack (itch.io Creator Bundle Vol.1, 다른 작업자가 전달한 `에셋.zip`) | 예 (**CC0** — 묶음 안내 `plan.txt` 기준. zip 안에는 라이선스 파일이 없어 itch.io 팩 페이지에서 한 번 더 확인할 것) | 원본 `.glb`·텍스처는 저장소에 넣지 않는다. 쓰는 모델만 면마다 한 색(정점 색, 펍 팔레트로 당김)으로 구운 메시만 넣었다. 목록·측정값: `docs/MAP_PLAN_2026-10-31.md` |
@@ -44,6 +44,7 @@ Godot는 MIT 라이선스로 상업 게임에 쓸 수 있지만, 배포물 안�
 
 ## 출시 전에 따로 정할 것
 
+- 배포 zip 에 글꼴 고지(`art/fonts/OFL.txt`, 주아 저작권 줄) 넣기 — Godot 내보내기는 `.txt` 를 자동으로 안 넣는다(`art/fonts/README.md`).
 - DARTY / The Social Club 이름과 로고의 상표 사용 가능성(검색·등록 안 함).
 - 팀원 작업물·AI 생성 서비스·외부 에셋의 상업 이용·재배포 조건.
 - 판매 국가·스토어의 연령 등급(음주 묘사 포함)과 정책.

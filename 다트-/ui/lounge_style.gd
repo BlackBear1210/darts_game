@@ -45,11 +45,18 @@ const SHADOW := Vector2(0, 4)
 ## 다트와 방해 카드 게임이라는 정체성". 모양만 이 파일 밖에 두고 색은 여기 상수를 그대로 쓴다.
 const Shapes = preload("res://ui/darty_shapes.gd")
 
+## [2026-11-29 글꼴] 사용자 "UI 는 이쁜데 글씨체가 문제 — 더 볼륨감 있는 글씨". 제목·본문 = 주아(Jua, 배달의민족).
+##   SIL Open Font License 1.1 → 게임에 넣어 팔아도 된다. 지킬 것: art/fonts/OFL.txt 를 배포물에 같이 넣기 ·
+##   글꼴 파일만 따로 팔지 않기 · 글꼴을 고쳐 다시 내면 "Jua" 이름을 쓰지 않기(art/fonts/README.md).
+##   주아에 없는 글자(●▲■◆ × · 화살표, 드문 한글 음절)는 맑은 고딕 굵게로 채운다(_system_font).
+##   로고(영문 DARTY·숫자)는 그대로 Impact 계열.
 const FONT_FILES := {
 	"logo": "res://art/fonts/darty_logo.ttf",
-	"heading": "res://art/fonts/darty_heading.ttf",
-	"body": "res://art/fonts/darty_body.ttf",
+	"heading": "res://art/fonts/Jua-Regular.ttf",
+	"body": "res://art/fonts/Jua-Regular.ttf",
 }
+## 제목은 주아를 조금 더 굵게(획 두께 비율 · 0 = 원래 굵기).
+const HEADING_EMBOLDEN: float = 0.16
 
 static var _fonts: Dictionary = {}
 static var _theme: Theme
@@ -62,16 +69,17 @@ static func font(kind: String) -> Font:
 	var result: Font
 	var path: String = FONT_FILES.get(kind, "")
 	if not path.is_empty() and ResourceLoader.exists(path):
-		result = load(path) as Font
+		var file := load(path) as Font
+		if file != null:
+			var face := FontVariation.new()
+			face.base_font = file
+			var backups: Array[Font] = [_system_font(kind)]
+			face.fallbacks = backups
+			if kind == "heading":
+				face.variation_embolden = HEADING_EMBOLDEN
+			result = face
 	if result == null:
-		var system := SystemFont.new()
-		match kind:
-			"logo":
-				system.font_names = PackedStringArray(["Impact", "Arial Black", "Malgun Gothic", "sans-serif"])
-			_:
-				system.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "sans-serif"])
-				system.font_weight = 700
-		system.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+		var system := _system_font(kind)
 		result = system
 		if kind == "heading":
 			# 맑은 고딕 Bold 도 제목으로는 얇다. 획을 조금 두껍게 만든다.
@@ -81,6 +89,29 @@ static func font(kind: String) -> Font:
 			result = heavy
 	_fonts[kind] = result
 	return result
+
+
+## 운영체제 글꼴(글꼴 파일이 없을 때 · 주아에 없는 글자 채우기).
+static func _system_font(kind: String) -> SystemFont:
+	var system := SystemFont.new()
+	match kind:
+		"logo":
+			system.font_names = PackedStringArray(["Impact", "Arial Black", "Malgun Gothic", "sans-serif"])
+		_:
+			system.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "sans-serif"])
+			system.font_weight = 700
+	system.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	return system
+
+
+## 글꼴을 따로 안 정한 모든 글자(경기 HUD·로비 Control, 맵 안 Label3D)도 본문 글꼴로 보이게 한다.
+## 엔진 기본 테마의 기본 글꼴을 실행 중에만 바꾼다(편집기·파일은 그대로). main.gd 가 시작할 때 한 번 부른다.
+static func use_everywhere() -> void:
+	var body := font("body")
+	ThemeDB.fallback_font = body
+	var engine_theme := ThemeDB.get_default_theme()
+	if engine_theme != null:
+		engine_theme.default_font = body
 
 
 static func theme() -> Theme:
