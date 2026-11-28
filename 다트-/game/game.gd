@@ -44,6 +44,13 @@ const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 const BodyHit = preload("res://game/dart/body_hit.gd")
 const StunStars = preload("res://game/card_round/fx/stun_stars.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
+## 다트 머신(윗머리 LED 전광판 · 남은 다트 창 — _sync_machine). class_name 이 없어 preload 로 부른다.
+const DartMachine = preload("res://art/dart_machine/dart_machine.gd")
+## 테이블 위 토큰 코인 더미(2026-11-28 사용자 요청 "자기 원형 테이블에 황금 코인이 쌓여 가게 · 서로 얼마나 있는지 보이게").
+## 지갑(PlayerWallet)은 각자 기계에 있어서, 각 화면이 자기 개수를 방장에게 알리고 방장이 모두의 개수를 다시 보낸다(_send_tokens).
+const TokenStacks = preload("res://game/table/token_stacks.gd")
+## 남에게 보이는 토큰 개수의 범위(이 밖의 값은 잘라서 보인다 — 잘못된 값이 와도 코인을 수만 개 만들지 않는다).
+const TOKEN_SHOW_LIMIT: int = 9999
 ## 벌칙으로 묶였을 때 보는 자리(2026-11-25). 레인 왼쪽 옆, 과녁보다 조금 앞·위에서 판을 본다 —
 ## 던지는 사람과 날아오는 다트가 함께 보이고, 방이 돌지 않아 어지럽지 않다.
 const PUNISH_VIEW := Vector3(-2.9, 2.6, TableView.BOARD_CENTER.z + 3.2)
@@ -52,6 +59,10 @@ const PUNISH_VIEW := Vector3(-2.9, 2.6, TableView.BOARD_CENTER.z + 3.2)
 var strapped_id: int = 0
 var token_change: int = 0
 var _tokens_claimed_match: int = 0
+## 자리마다 보이는 토큰 수(peer id → 개수). 방장이 모아 "tokens" 이벤트로 모두에게 보낸다(보이기만 — 판정 무관).
+var token_counts: Dictionary = {}
+## 테이블 위 코인 더미(game/table/token_stacks.gd). 화면이 없는 서버·검사에서는 만들지 않는다(null).
+var token_stacks: Node3D
 ## 묶인 동안 방장에게 마지막으로 보낸 회전 방향(0 = 아직 안 보냄). 같은 방향을 거듭 보내지 않는다.
 var _punish_turn_sent: int = 0
 ## 몸으로 막은 사람이 옆으로 튕기는 세기(m/s). 감속 9 m/s² 라 약 0.9m 밀려난다 —
@@ -201,6 +212,10 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		player_list.name = "PlayerList"
 		player_list.game = self
 		add_child(player_list)
+		# 2026-11-28: 자리마다 토큰 코인 더미. 개수는 방장이 보내는 "tokens" 이벤트로 채운다(_apply_tokens).
+		token_stacks = TokenStacks.new()
+		token_stacks.name = "TokenStacks"
+		add_child(token_stacks)
 	for player in controller.state.players:
 		var view := PLAYER_SCENE.instantiate() as PlayerView
 		view.name = "Player_%d" % player.peer_id
@@ -236,6 +251,8 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 	var me := actors.get(local_peer_id) as PlayerView
 	if me != null and not me.identity.is_bot:
 		_send_look.call_deferred(me.look, false)
+		# 내 토큰 수도 알린다 → 방장이 모두의 개수를 다시 보낸다(늦게 들어온 사람도 남의 코인 더미를 받는다).
+		_send_tokens.call_deferred("sync")
 
 
 ## 싱글 플레이(연습 방) 방장만: 봇 수다·헤클링 담당을 붙인다.
@@ -652,6 +669,8 @@ func _receive_action(sender: int, action: String, payload: Array) -> void:
 		_accept_seat(sender)
 	elif action == "look":
 		_accept_look(sender, payload)
+	elif action == "tokens":
+		_accept_tokens(sender, payload)
 
 
 # ─────────────────────────────── 꾸미기 방(2026-11-15) ───────────────────────────────
@@ -711,6 +730,9 @@ func _on_wardrobe_closed(look: Dictionary) -> void:
 		# 1인칭 팔도 같은 차림(옷 색 소매 · 캐릭터 피부).
 		_hand.set_look(int(clean.shirt), int(clean.character))
 	_send_look(clean, false)
+	# 꾸미기 방에서 물건을 샀으면 토큰이 줄었다 → 내 코인 더미가 김처럼 증발하며 줄어든다(모두의 화면에서).
+	if PlayerWallet.tokens != int(token_counts.get(controller.local_peer_id, PlayerWallet.tokens)):
+		_send_tokens("shop")
 	if is_inside_tree() and DisplayServer.get_name() != "headless" and controller.state.phase != MatchState.Phase.FINISHED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -960,6 +982,9 @@ func _process(delta: float) -> void:
 	throw_input.enabled = (can_aim or can_stray) and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true
 	_animate_hand(delta)
+	# 조준 집중(2026-11-28): 좌클릭 충전 중에는 1인칭 손패가 화면 아래로 비켜 과녁을 가리지 않는다(HUD 와 같은 값).
+	if _fan != null and lounge_hud != null and lounge_hud.has_method("aim_focus"):
+		_fan.tuck = lounge_hud.aim_focus()
 	if _card_screen != null: _card_screen.light_board(camera, table.board)
 	# 머리 위 이름표 왼쪽 마이크(보이기만, 화면마다 따로): 조용 · 말하는 중 · 내가 음소거한 사람. 봇은 목소리가 없어 숨긴다.
 	var voice: VoiceChat = session.voice if session != null else null
@@ -997,6 +1022,10 @@ func _apply_state() -> void:
 			actor.queue_free()
 			actors.erase(id)
 			_controls.erase(id)
+			# 나간 사람 자리의 코인 더미도 치운다.
+			token_counts.erase(id)
+			if token_stacks != null:
+				token_stacks.remove_seat(actor.identity.seat)
 		else:
 			(actors[id] as PlayerView).show_state(player, id == turn_id and controller.state.phase in MatchController.DART_PHASES)
 	if seat_cards != null:
@@ -1012,11 +1041,7 @@ func _apply_state() -> void:
 	var shooter := state.active_player() if state.phase in MatchController.DART_PHASES else null
 	table.show_scores(state.players, shooter.peer_id if shooter != null else 0, state.punish_target)
 	if table.machine != null:
-		if shooter == null:
-			table.machine.set_readout("", 0)
-		else:
-			table.machine.set_readout(shooter.display_name, shooter.score, PlayerLook.COLORS[shooter.seat],
-				Vector2i(state.match_id, state.turn_id), shooter.peer_id == controller.local_peer_id)
+		_sync_machine(table.machine, state, shooter)
 	if _shown_turn != controller.state.turn_id:
 		_shown_turn = controller.state.turn_id
 		_clear_darts()
@@ -1030,6 +1055,42 @@ func _apply_state() -> void:
 		_shown_block = key
 		_show_body_hit(victim_id, hit.get("target", Vector3.ZERO))
 	_show_score_popup(hit)
+
+
+## 다트 머신 표시창 두 개(2026-11-28 사용자 요청). 모든 화면이 같은 스냅샷을 보고 같은 글을 만든다.
+## 윗머리 LED 전광판: 차례 = 던지는 사람 이름만 · 카드 라운드 = 라운드 안내 · 벌칙 = 꼴찌 이름 · 경기 끝 = 1위와 꼴찌.
+## 아래 창: 차례 = 남은 다트(던질 때마다 하나씩 사라진다) · 그 밖 = 짧은 안내 글.
+func _sync_machine(machine: DartMachine, state: MatchState, shooter: MatchPlayer) -> void:
+	var amber: Color = DartMachine.Pedestal.Marquee.AMBER
+	var warning: Color = DartMachine.Pedestal.Marquee.WARNING
+	if shooter != null:
+		var mine: bool = shooter.peer_id == controller.local_peer_id
+		var loser: MatchPlayer = state.find_player(state.punish_target) if state.punish_target != 0 else null
+		if loser != null:
+			# 벌칙 라운드: 누가 졌는지와 지금 던지는 사람을 번갈아 보인다.
+			machine.show_banner([{"text": "꼴찌 · %s" % loser.display_name, "color": warning},
+				{"text": shooter.display_name, "color": DartMachine.Pedestal.Marquee.led_color(PlayerLook.COLORS[shooter.seat]), "chase": mine}])
+		else:
+			machine.show_turn(shooter.display_name, PlayerLook.COLORS[shooter.seat], mine)
+		machine.show_darts(state.darts_left, Vector2i(state.match_id, state.turn_id))
+		return
+	match state.phase:
+		MatchState.Phase.TABLE, MatchState.Phase.CARDS:
+			var gather: String = "테이블로 모여요!" if state.phase == MatchState.Phase.TABLE else "ROUND %d / %d" % [state.round_number, controller.config.rounds]
+			machine.show_banner([{"text": "카드 충전 라운드", "color": amber}, {"text": gather, "color": amber}])
+			machine.show_counter_caption("카드 고르는 중")
+		MatchState.Phase.FINISHED:
+			var ranking: Array[Dictionary] = state.ranking()
+			var lines: Array[Dictionary] = []
+			if not ranking.is_empty():
+				lines.append({"text": "1위 · %s" % (ranking[0].player as MatchPlayer).display_name, "color": amber})
+				if ranking.size() > 1:
+					lines.append({"text": "꼴찌 · %s" % (ranking[-1].player as MatchPlayer).display_name, "color": warning})
+			machine.show_banner(lines if not lines.is_empty() else [{"text": "경기 끝", "color": amber}])
+			machine.show_counter_caption("경기 끝")
+		_:
+			machine.show_banner([{"text": "DARTY", "color": amber}])
+			machine.show_counter_caption("READY")
 
 
 ## 벌칙(2026-11-23 사용자 요청): 꼴찌를 돌아가는 점수 과녁판에 묶는다.
@@ -1085,20 +1146,106 @@ func _punish_camera() -> void:
 
 ## 경기가 끝나면 내 토큰을 한 번만 정산한다(app/player_wallet.gd).
 ## 순위·벌칙 맞은 횟수는 방장이 보낸 같은 값이므로 모든 화면이 같은 결과를 낸다.
+## 2026-11-28: 정산한 뒤 바뀐 개수를 방장에게 알린다("match" → 늘면 코인이 떨어져 쌓이고, 꼴찌가 잃으면 불꽃처럼 터진다).
+## 방장은 지갑이 없는 봇의 코인 더미도 같은 보상표로 바꿔 보낸다(_settle_bot_tokens).
 func _claim_tokens() -> void:
 	var state := controller.state
 	if state.phase != MatchState.Phase.FINISHED or state.match_id == _tokens_claimed_match:
 		return
-	if controller.local_peer_id == 0:
-		return
 	_tokens_claimed_match = state.match_id
+	if multiplayer.is_server():
+		_settle_bot_tokens(state)
+	if controller.local_peer_id == 0:
+		return  # 전용 서버: 내 지갑은 없다(봇 정산만).
 	for row: Dictionary in state.ranking():
 		var player: MatchPlayer = row.player
 		if player.peer_id != controller.local_peer_id:
 			continue
 		token_change = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_hits)
 		PlayerWallet.grant(token_change)
+		_send_tokens("match")
 		return
+
+
+# ─────────────────────────── 토큰 코인 더미(2026-11-28) ───────────────────────────
+# 흐름: 각 화면 _send_tokens(내 개수) → 방장 _accept_tokens(범위 자르기) → _broadcast_tokens(모두의 개수 + 이유)
+#       → 모든 화면 _apply_tokens → token_stacks.set_count(자리, 개수, 이유). 판정·점수와는 관계없다(보이기만).
+
+## 내 토큰 수를 방장에게 알린다. reason: "sync"(들어올 때 = 움직임 없이 맞춤) · "match"(경기 정산) · "shop"(물건 삼 = 증발).
+func _send_tokens(reason: String) -> void:
+	if controller.local_peer_id == 0:
+		return
+	var payload: Array = [controller.state.match_id, PlayerWallet.tokens, reason]
+	if multiplayer.is_server():
+		_accept_tokens(controller.local_peer_id, payload)
+	elif session != null:
+		session.request_game_action.rpc_id(1, "tokens", payload)
+
+
+## 방장: 한 사람의 토큰 수를 받는다. 지갑은 그 사람 기계에 있어 값을 그대로 믿고, 보이는 범위만 자른다.
+func _accept_tokens(sender: int, payload: Array) -> void:
+	if payload.size() != 3 or int(payload[0]) != controller.state.match_id:
+		return
+	var actor := actors.get(sender) as PlayerView
+	if actor == null or actor.identity.is_bot:
+		return
+	var reason := str(payload[2])
+	if not reason in ["sync", "match", "shop"]:
+		reason = "sync"
+	token_counts[sender] = clampi(int(payload[1]), -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
+	_broadcast_tokens({sender: reason})
+
+
+## 방장: 경기가 끝나면 봇 코인 더미도 사람과 같은 보상표로 바꾼다(봇은 지갑이 없다 — 보이기만).
+func _settle_bot_tokens(state: MatchState) -> void:
+	var reasons: Dictionary = {}
+	for row: Dictionary in state.ranking():
+		var player: MatchPlayer = row.player
+		var actor := actors.get(player.peer_id) as PlayerView
+		if actor == null or not actor.identity.is_bot:
+			continue
+		var before: int = int(token_counts.get(player.peer_id, _bot_start_tokens(player.peer_id)))
+		var change: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_hits)
+		token_counts[player.peer_id] = clampi(before + change, -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
+		reasons[player.peer_id] = "match"
+	if not reasons.is_empty():
+		_broadcast_tokens(reasons)
+
+
+## 봇이 처음 들고 있는 토큰(4~26개). peer id 로 정해서 같은 봇은 늘 같은 개수다.
+func _bot_start_tokens(peer_id: int) -> int:
+	return 4 + absi(peer_id * 7919) % 23
+
+
+## 방장: 모두의 개수(+ 이번에 바뀐 사람의 이유)를 보낸다. 아직 개수가 없는 봇은 시작 개수를 넣는다.
+func _broadcast_tokens(reasons: Dictionary) -> void:
+	for id: int in actors:
+		if (actors[id] as PlayerView).identity.is_bot and not token_counts.has(id):
+			token_counts[id] = _bot_start_tokens(id)
+	for id: Variant in token_counts.keys():
+		if not actors.has(id):
+			token_counts.erase(id)
+	var data := {"match_id": controller.state.match_id, "counts": token_counts.duplicate(), "reasons": reasons}
+	_apply_tokens(data)
+	if session != null:
+		session.receive_game_event.rpc("tokens", data)
+
+
+## 모든 화면: 방장이 보낸 개수로 자리마다 코인 더미를 맞춘다. 이유가 없는 사람은 "sync"(움직임 없이 — 이미 맞으면 그대로).
+func _apply_tokens(data: Dictionary) -> void:
+	var counts: Variant = data.get("counts", {})
+	var reasons: Variant = data.get("reasons", {})
+	if not (counts is Dictionary) or not (reasons is Dictionary):
+		return
+	for key: Variant in counts:
+		var id: int = int(key)
+		var actor := actors.get(id) as PlayerView
+		if actor == null:
+			continue
+		var count: int = clampi(int(counts[key]), -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
+		token_counts[id] = count
+		if token_stacks != null:
+			token_stacks.set_count(actor.identity.seat, count, str((reasons as Dictionary).get(key, "sync")))
 
 
 ## 과녁(또는 벽)에 꽂힌 한 발의 점수를 그 자리에 3D 글자로 띄운다. 판정은 방장이 이미 끝냈다(MatchState.last_hit = 결과).
@@ -1408,6 +1555,7 @@ func _receive_game_event(kind: String, data: Dictionary) -> void:
 		"player_fall": _play_fall(data)
 		"card_fx": card_world.play(data)
 		"looks": _apply_looks(data)
+		"tokens": _apply_tokens(data)
 
 
 ## 몸에 맞은 사람 머리 위의 스턴 별과 소리. 판정은 방장이 했고 여기서는 보이기만 한다.

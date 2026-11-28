@@ -1,3 +1,25 @@
+# 2026-11-29 · 버튼 모양 · 로비 머신
+
+- 버튼·판 모양은 `ui/darty_shapes.gd` 의 `ShapeBox`(StyleBox 를 스크립트로 그림)이고, 어느 버튼이 어떤 모양인지는 `ui/lounge_style.gd` `theme()` 한 곳에서 정한다.
+  새 버튼은 `theme_type_variation` 만 고르면 된다(AccentButton = 다트 · SecondaryButton = 팔각 · DangerButton = 경고 띠 · ChoiceButton = 고르는 카드).
+  한 버튼만 입장권으로 바꿀 때는 `Style.ticket(button, 색)`.
+- `ShapeBox` 에 값을 더하면 `@export` 로 둔다 — 테마가 hover/pressed 를 `duplicate()` 로 만들어서, export 가 아니면 복사본에 안 넘어간다.
+- 다트 포인터는 마우스를 올린 버튼의 `rotation` 을 0 으로 되돌린다. 버튼을 기울이려면 감싼 Control 을 기울일 것(`front_door._choice_card` 참고).
+- 로비 머신·영사막은 `lobby_backdrop._show_machine()` 이 채운다. 경기 밖에서 영사막에 줄을 띄울 때는 `ScoreWall.show_rows(줄들)`.
+- 로비 카메라를 바꾸면 윗머리 전광판(화면 위)과 아래 창 남은 다트(화면 오른쪽 아래)가 둘 다 보이는지 확인할 것. [변경·검증 기록](2026-11-29_로비머신_모양다양화_방해카드부채.md)
+
+---
+
+# 2026-11-28 밤 · LED 전광판 · 토큰 코인 더미
+
+- 머신 윗머리 표시기는 `led_marquee.gd`(LED 전광판), 아래 창은 `dart_counter.gd`(남은 다트)로 바뀌었다. 예전 `StatusText`·`ScoreText` Label3D 는 없다.
+  글은 `DartMachine.show_turn` / `show_banner` 로만 바꾸고, 판 전체를 번쩍이는 연출은 넣지 않는다(사용자가 "깜빡임"으로 싫어함).
+- 좌클릭 충전 중 `LoungeHUD.aim_focus()` 만큼 HUD 가 흐려진다. 새 HUD 요소는 `_update_focus` 목록에 넣는다.
+- 토큰 개수는 방장이 모아 "tokens" 이벤트로 뿌린다. 토큰이 바뀌는 새 길이면 `GameView._send_tokens("match"|"shop"|"sync")`.
+- UI 색은 `ui/lounge_style.gd` 상수만 쓴다(차콜 네이비·파치먼트·샌드 골드·세이지·브론즈·슬레이트·버건디). [변경·검증 기록](2026-11-28_LED전광판_조준집중_토큰코인_차분한UI.md)
+
+---
+
 # 2026-11-28 · 조준점과 다트머신
 
 점수 표시기는 스냅샷 변경 시에만 그린다. 펍 옷장 코너나 오른쪽 안내판을 편집한 뒤에는 pub_builder.gd의 --game-room-only로 경기 방을 다시 생성한다. [변경·검증 기록](2026-11-28_조준점_전자점수판.md)

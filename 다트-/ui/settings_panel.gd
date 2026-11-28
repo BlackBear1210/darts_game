@@ -88,13 +88,15 @@ func _ready() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 14)
 	column.add_child(buttons)
+	# [2026-11-28 차분한 톤] 방 나가기 = 버건디(DangerButton) · 닫기 = 슬레이트 · 적용하고 닫기 = 샌드 골드(AccentButton).
+	# 예전에는 방 나가기와 닫기가 같은 어두운 버튼이라 색으로 구별되지 않았다.
 	if session != null and session.local_peer_id != 0:
-		Style.secondary(buttons, "방 나가기", func() -> void: leave_requested.emit(); _close())
+		Style.button(buttons, "방 나가기", func() -> void: leave_requested.emit(); _close(), "DangerButton").custom_minimum_size.x = 170
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(gap)
 	Style.secondary(buttons, "닫기 · Esc", _close).custom_minimum_size.x = 180
-	Style.button(buttons, "적용하고 닫기", _apply).custom_minimum_size.x = 260
+	Style.button(buttons, "적용하고 닫기", _apply, "AccentButton").custom_minimum_size.x = 260
 	_draft = RoomSettings.from_snapshot(session.room.settings.to_snapshot()) if session != null else RoomSettings.new()
 	_root.add_child(preload("res://ui/dart_cursor.gd").new())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -181,9 +183,15 @@ func _personal() -> void:
 	controls.add_child(picker)
 	Style.row(_body, "모양 · 색상", controls)
 	# 토큰(2026-11-23). 경기 결과 말고도 아무 때나 확인할 수 있는 자리 — 꾸미기 방까지 걸어가지 않아도 된다.
+	# [2026-11-28] 토큰 묶음도 파치먼트 카드 안에: 큰 개수 + 코인 그림 + 버는 법(시안).
 	Style.section(_body, "토큰", Style.GOLD)
-	Style.heading(_body, "가진 토큰 %d개" % PlayerWallet.tokens, 30, Style.PINK if PlayerWallet.tokens < 0 else Style.GOLD)
-	var wallet_note := Style.label(_body, "경기 순위로 번다 · 1등 +10 · 2등 +5 · 3등 0 · 꼴찌는 벌칙에서 맞은 횟수 × %d 차감(빚도 가능). 라운지 꾸미기 방에서 모자·안경·옷 같은 물건을 산다." % PlayerWallet.PUNISH_COST, 16, Style.MUTED)
+	var wallet := Style.section_rows(_body)
+	var amount := HBoxContainer.new()
+	amount.add_theme_constant_override("separation", 10)
+	wallet.add_child(amount)
+	Style.label(amount, "가진 토큰 %d개" % PlayerWallet.tokens, 30, Style.BURGUNDY if PlayerWallet.tokens < 0 else Style.CARD_INK)
+	Style.coin(amount, 30)
+	var wallet_note := Style.label(wallet, "경기 순위로 번다 · 1등 +10 · 2등 +5 · 3등 0 · 꼴찌는 벌칙에서 맞은 횟수 × %d 차감(빚도 가능). 라운지 꾸미기 방에서 모자·안경·옷 같은 물건을 산다. 테이블 위 코인 더미로 서로의 토큰이 보인다." % PlayerWallet.PUNISH_COST, 16, Color(Style.CARD_INK, 0.75))
 	wallet_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	Style.section(_body, "사운드", Style.PINK)
 	Style.row(_body, "전체 볼륨 %", _slider(Preferences.master * 100, 0, 100, 5, func(v: float) -> void: Preferences.master = v / 100; Preferences.apply()))

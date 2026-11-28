@@ -5,6 +5,11 @@ extends SubViewportContainer
 ## 투척선 뒤에서 어깨 너머로 과녁을 본다. 캐릭터 한 명이 주기적으로 다트를 던져 과녁에 꽂는다(게임 소개 화면).
 ## [클릭] 화면에서 과녁을 클릭하면(다트 포인터가 empty_target 으로 넘김) 내 다트가 진짜로 날아가 꽂히고 점수가 뜬다.
 ## 판정은 경기와 같은 BoardScorer 를 쓰지만 로비 장식일 뿐 어떤 기록에도 남지 않는다.
+## [2026-11-29 머신·점수판] 사용자 "로비 화면의 다트머신과 점수판도 업데이트된 걸로". 예전 로비에서는 머신 아래 창이
+## "READY", 벽 영사막이 "경기 대기"로 멈춰 있었다. 이제 경기와 같은 새 화면을 연습 다트에 맞춰 움직인다:
+##   윗머리 LED = "DARTY" ↔ "다트를 던져라!" ↔ "판을 뒤집어라!"(내가 맞히면 그 자리 이름을 2.6초)
+##   아래 창 = 이번 3발 중 남은 다트(한 발마다 하나씩 날아감, 과녁이 비면 다시 3발)
+##   벽 영사막 = 연습 점수판(나 · 연습 상대의 누적 점수와 방금 맞힌 자리)
 
 signal scored(text: String, screen: Vector2)
 ## 펍을 다 지었을 때(그 전에는 검은 화면이고 과녁 클릭도 안 받는다).
@@ -21,15 +26,23 @@ const DART_SCENE: PackedScene = preload("res://game/dart/dart.tscn")
 ## 펍이 나타나며 밝아지는 시간(초).
 const FADE_IN: float = 0.6
 const Sfx = preload("res://art/audio/sfx.gd")
+const Marquee = preload("res://art/dart_machine/led_marquee.gd")
+## 연습 한 번(과녁이 비기 전까지) 다트 수 · 내가 맞힌 자리를 전광판에 띄우는 시간(초) · 점수판 이름.
+const DARTS_PER_VISIT: int = 3
+const HIT_BANNER_SECONDS: float = 2.6
+const MY_NAME := "나"
+const RIVAL_NAME := "연습 상대"
 
 ## 카메라: 투척선 뒤 오른쪽 어깨 높이에서 과녁 왼쪽을 본다 → 과녁이 화면 오른쪽 1/3 에 크게 걸린다.
 const CAMERA_AT := Vector3(1.0, 2.25, -3.4)
 ## 보는 곳은 과녁 면 위의 한 점으로 둔다(과녁이 옮겨 가면 구도가 따라온다).
-const LOOK_OFFSET := Vector3(-2.0, -0.4, 0.2)
+## [2026-11-29] 높이 −0.4 → 0.0: 머신 윗머리 LED 전광판이 화면 위로 잘려 안 보였다(로비 머신을 새 화면으로 보이려고 올림).
+const LOOK_OFFSET := Vector3(-2.0, 0.0, 0.2)
 ## 구도 기준: 과녁이 3.8m 앞에 있을 때 시야각 52°. 2026-11-02 과녁이 7.2m 뒤로 가면서 멀어졌으므로
 ## "거리 × tan(시야각/2)" 를 이 값과 같게 두어 과녁이 화면에서 차지하는 크기를 지킨다(멀리서 당겨 찍기).
+## [2026-11-29] 52° → 60°: 윗머리 전광판과 아래 "남은 다트" 창이 한 화면에 같이 들어오도록 조금 넓혔다(과녁은 약 12% 작아짐).
 const FRAME_DISTANCE: float = 3.8
-const FRAME_FOV: float = 52.0
+const FRAME_FOV: float = 60.0
 ## 던지는 캐릭터(등을 보이며 과녁을 겨눈다).
 const THROWER_SEAT: int = 1
 const THROWER_AT := Vector3(-1.5, 0.0, -2.5)
@@ -62,6 +75,12 @@ var _packed: PackedScene
 var _hidden_seconds: float = 0.0
 ## 밝히기 tween — 놓아줄 때 멈춰야 검게 둔 화면을 다시 밝히지 않는다.
 var _fade: Tween
+## 로비 머신 상태(펍을 놓아줬다 다시 지어도 이어서 보인다). 시험이 읽는다.
+var visit: int = 0
+var darts_left: int = DARTS_PER_VISIT
+var practice_totals: Dictionary = {"me": 0, "rival": 0}
+var _practice_last: Dictionary = {"me": "", "rival": ""}
+var _banner_left: float = 0.0
 
 
 func _ready() -> void:
@@ -102,6 +121,8 @@ func _build(table_scene: PackedScene) -> void:
 	_viewport.add_child(_table)
 	_darts_root = Node3D.new()
 	_viewport.add_child(_darts_root)
+	# 머신·영사막을 지금 연습 상태로 맞춘다(새 화면 — 대기 글이 아니라 움직이는 로비 머신).
+	_show_machine()
 	_camera = Camera3D.new()
 	_camera.fov = _framed_fov()
 	_viewport.add_child(_camera)
@@ -191,6 +212,11 @@ func _process(delta: float) -> void:
 		_last_quality = Preferences.quality
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_time += delta
+	# 내가 맞힌 자리를 잠깐 띄운 뒤 전광판을 대기 글로 되돌린다.
+	if _banner_left > 0.0:
+		_banner_left -= delta
+		if _banner_left <= 0.0 and _table != null:
+			_table.machine.show_banner(_idle_lines())
 	# 손으로 든 카메라처럼 아주 천천히 흔들린다.
 	_camera.position = CAMERA_AT + Vector3(sin(_time * 0.31) * 0.06, sin(_time * 0.47) * 0.03, 0.0)
 	_camera.look_at(_look_at() + Vector3(sin(_time * 0.23) * 0.05, 0.0, 0.0))
@@ -251,6 +277,13 @@ func _throw(from: Vector3, aim: Vector2, duration: float, screen := Vector2.INF)
 	if _darts_root.get_child_count() >= MAX_DARTS:
 		for child in _darts_root.get_children():
 			child.queue_free()
+	# 남은 다트 창: 과녁이 비었으면(새 연습) 3발로 다시 채우고, 던질 때마다 하나씩 날려 보낸다.
+	if darts_left <= 0 or _darts_root.get_child_count() >= MAX_DARTS:
+		visit += 1
+		darts_left = DARTS_PER_VISIT
+		_table.machine.show_darts(darts_left, Vector2i(visit, 0))
+	darts_left -= 1
+	_table.machine.show_darts(darts_left, Vector2i(visit, 0))
 	var board: BoardView = _table.board
 	var target: Vector3 = board.to_global(Vector3(aim.x, aim.y, 0.0) * BoardLayout.RADIUS)
 	var dart := DART_SCENE.instantiate() as DartView
@@ -263,8 +296,54 @@ func _throw(from: Vector3, aim: Vector2, duration: float, screen := Vector2.INF)
 		if not is_inside_tree() or _table == null:
 			return
 		Sfx.play(self, "thunk", -9.0 if screen == Vector2.INF else -3.0)
+		_count_practice(aim, board.layout, screen != Vector2.INF)
 		if screen != Vector2.INF:
 			scored.emit(describe(aim, board.layout), screen))
+
+
+## 윗머리 LED 대기 글(돌아가며 보인다). 첫 줄만 가장자리 LED 가 돈다.
+static func _idle_lines() -> Array[Dictionary]:
+	var lines: Array[Dictionary] = [
+		{"text": "DARTY", "color": Marquee.AMBER, "chase": true},
+		{"text": "다트를 던져라!", "color": Color("ffe3b0")},
+		{"text": "판을 뒤집어라!", "color": Marquee.WARNING},
+	]
+	return lines
+
+
+## 머신 세 화면을 지금 연습 상태로 맞춘다(지을 때 · 다시 지을 때).
+func _show_machine() -> void:
+	if _table == null or _table.machine == null:
+		return
+	_table.machine.show_banner(_idle_lines())
+	_table.machine.show_darts(darts_left, Vector2i(visit, 0))
+	_show_practice()
+
+
+## 꽂힌 다트 한 발을 연습 점수판에 더한다. mine = 내가 과녁을 클릭해 던진 다트.
+func _count_practice(aim: Vector2, layout: BoardLayout, mine: bool) -> void:
+	var who := "me" if mine else "rival"
+	practice_totals[who] = mini(9999, int(practice_totals[who]) + BoardScorer.score(aim, layout))
+	_practice_last[who] = describe(aim, layout)
+	_show_practice()
+	if mine:
+		# 내가 맞힌 자리를 전광판에 크게(가장자리 LED 가 돈다) → HIT_BANNER_SECONDS 뒤 대기 글로.
+		var banner: Array[Dictionary] = [{"text": describe(aim, layout), "color": Marquee.AMBER, "chase": true}]
+		_table.machine.show_banner(banner)
+		_banner_left = HIT_BANNER_SECONDS
+
+
+## 벽 영사막 = 연습 점수판(나 · 연습 상대). 꼬리표 = 방금 맞힌 자리(내 줄은 처음엔 안내).
+func _show_practice() -> void:
+	if _table == null or _table.scores == null:
+		return
+	var mine: String = _practice_last.me if not String(_practice_last.me).is_empty() else "과녁을 클릭!"
+	var rows: Array[Dictionary] = [
+		{"seat": 0, "label": MY_NAME, "score": str(practice_totals.me), "tag": mine, "color": PlayerLook.COLORS[0]},
+		{"seat": THROWER_SEAT, "label": RIVAL_NAME, "score": str(practice_totals.rival), "tag": _practice_last.rival,
+			"color": PlayerLook.COLORS[THROWER_SEAT]},
+	]
+	_table.scores.show_rows(rows)
 
 
 ## 맞힌 자리를 말로 바꾼다(불·트리플·더블·숫자). 정규화 좌표 = 과녁 반지름 1.

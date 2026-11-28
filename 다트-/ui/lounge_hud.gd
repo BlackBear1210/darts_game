@@ -9,6 +9,8 @@ extends CanvasLayer
 ##   가운데 위  라운드 칸(◆ 카드 충전 · ● 다트) · 지금 단계 → 다음 단계 · 남은 초(큰 숫자 + 막대) — ui/round_banner.gd
 ##   오른쪽 아래 꺼내 든 카드 설명(그림 · 이름 · 효과 · 대상 · 준비 막대) — 카드 라운드 시연과 같은 자리
 ##   화면 전체  장난 효과(인형에 얼굴 가림 · 가챠 먹물)
+## 2026-11-28 조준 집중(상황별 UI): 좌클릭을 꾹 눌러 충전하는 동안 위 배너·효과 로그·킬로그·카드 그림·키 안내가 옅어지고
+##   화면 가장자리가 살짝 어두워진다 → 다트판과 머신 표시창만 또렷하게 남는다. 손을 떼면 다시 돌아온다(_update_focus).
 ## 글자 크기·색·카드 모양은 ui/lounge_style.gd 한 곳에서 온다. 모듈(score_list · kill_feed · round_banner)은 씬 없이 .new() 로 붙는다.
 const Style = preload("res://ui/lounge_style.gd")
 const ScoreList = preload("res://ui/score_list.gd")
@@ -33,6 +35,13 @@ const HINT_TOAST_SECONDS: float = 1.6
 ## 화면 가장자리 여백(px). 왼쪽 위 점수판·오른쪽 위 방 정보·킬로그가 같이 쓴다.
 const EDGE: float = 28.0
 const TOP: float = 26.0
+## 조준 집중(2026-11-28 사용자 요청 "Contextual UI"). 충전 중 주변 HUD 의 불투명도 · 옅어지는/돌아오는 시간 ·
+## 가장자리 어둡기(0~1). 카드를 고를 때는 모두 그대로 보이고, 좌클릭을 꾹 누르는 동안만 옅어진다.
+## 0.14 = 거의 안 보이지만 "있다"는 것은 알 정도(완전히 지우면 손을 뗐을 때 튀어나와 보인다).
+const FOCUS_ALPHA: float = 0.14
+const FOCUS_IN_SECONDS: float = 0.18
+const FOCUS_OUT_SECONDS: float = 0.35
+const FOCUS_VIGNETTE: float = 0.5
 
 var game: GameView
 var _root: Control
@@ -80,6 +89,9 @@ var _link_dialog: AcceptDialog
 var _url: LineEdit
 var _link_error: Label
 var _time: float = 0.0
+## 조준 집중 정도(0 = 평소, 1 = 충전 중). 손 부채(game.gd)도 이 값을 읽어 아래로 비켜 준다.
+var _focus: float = 0.0
+var _vignette: TextureRect
 ## Tab 으로 고른 PICK 카드 대상(peer ID).
 var _pick: int = 0
 var _hint_toast: Label
@@ -122,6 +134,7 @@ func _ready() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.draw.connect(_draw_overlay)
 	_root.add_child(_overlay)
+	_build_vignette()
 	_build_scoreboard()
 	_banner = RoundBanner.new()
 	_banner.name = "RoundBanner"
@@ -165,6 +178,34 @@ func _build_scoreboard() -> void:
 	_effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_effects.custom_minimum_size.x = 340
 	_effects.visible = false
+
+
+## 조준 집중 때 화면 가장자리를 어둡게 하는 둥근 그늘(가운데는 투명). 그림 파일 없이 GradientTexture2D 로 만든다.
+func _build_vignette() -> void:
+	var shade := Gradient.new()
+	shade.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	shade.colors = PackedColorArray([Color(Style.INK, 0.0), Color(Style.INK, 0.0), Color(Style.INK, 1.0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = shade
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.05, 1.05)
+	texture.width = 256
+	texture.height = 256
+	_vignette = TextureRect.new()
+	_vignette.name = "AimFocusVignette"
+	_vignette.texture = texture
+	_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette.visible = false
+	_root.add_child(_vignette)
+
+
+## 조준 집중 정도(0~1). game.gd 가 손 부채를 내릴 때 읽는다.
+func aim_focus() -> float:
+	return _focus
 
 
 ## 오른쪽 위: 방 이름·접속 방식(라운지만) → 초대 코드 복사 버튼(방장·라운지만) → 킬로그(ui/kill_feed.gd).
@@ -412,6 +453,8 @@ func _process(delta: float) -> void:
 	var testing: bool = game.controller.card_test_active
 	var waiting: bool = room.phase == RoomState.Phase.LOBBY and not testing
 	var finished: bool = state.phase == MatchState.Phase.FINISHED and not testing
+	var aiming: bool = game.throw_input.charging or (game.has_method("prop_charge") and game.prop_charge() >= 0.0)
+	_focus = move_toward(_focus, 1.0 if aiming else 0.0, delta / (FOCUS_IN_SECONDS if aiming else FOCUS_OUT_SECONDS))
 	_update_scores(state, waiting)
 	_update_phase(state, room, waiting, finished, delta)
 	_banner.position = Vector2((width - _banner.size.x) / 2, 18)
@@ -432,7 +475,8 @@ func _process(delta: float) -> void:
 	_phase_detail.visible = waiting
 	_phase_panel.visible = waiting or _effects.visible
 	_room.visible = waiting
-	_feed.visible = not game.throw_input.charging and not finished
+	# 충전 중에도 킬로그를 숨기지 않고 옅게만 한다(예전엔 눌렀다 떼면 통째로 껐다 켜져 깜빡였다) — _update_focus.
+	_feed.visible = not finished
 	if not waiting: _feed.position.y = TOP
 	# 오른쪽 위는 위에서부터 "적용 중" 카드 그림 → 킬로그 순서다(2026-11-25). 카드 줄이 자리를 먼저 잡는다.
 	_update_active_cards(state, width, waiting or finished)
@@ -472,6 +516,18 @@ func _process(delta: float) -> void:
 	_overlay.visible = has_overlay
 	if has_overlay:
 		_overlay.queue_redraw()
+	_update_focus()
+
+
+## 조준 집중: 주변 HUD 를 옅게, 가장자리를 어둡게. 조준점·충전 막대·졸림 경고(조준점 바로 아래)는 그대로 둔다.
+## 차례 알림 팝업은 자기 나타남·사라짐 알파 위에 곱한다(_update_turn_popup 이 매 프레임 새로 정한다).
+func _update_focus() -> void:
+	var fade: float = lerpf(1.0, FOCUS_ALPHA, smoothstep(0.0, 1.0, _focus))
+	for item: CanvasItem in [_banner, _feed, _active_cards, _phase_panel, _prompt_box, _card_panel, _hint_toast]:
+		item.modulate.a = fade
+	_turn_popup.modulate.a *= fade
+	_vignette.visible = _focus > 0.0
+	_vignette.modulate.a = smoothstep(0.0, 1.0, _focus) * FOCUS_VIGNETTE
 
 
 func _update_effects(state: MatchState, hidden: bool) -> void:

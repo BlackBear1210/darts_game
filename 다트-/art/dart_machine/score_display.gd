@@ -1,28 +1,32 @@
 extends Node2D
-## 벽 영사막과 머신 표시창. 숫자는 7세그먼트, 한글 이름은 메뉴와 같은 글꼴로 그린다.
+## 벽 영사막. 숫자는 7세그먼트, 한글 이름은 메뉴와 같은 글꼴로 그린다.
+## 2026-11-28: 머신 윗머리 면(이름 + 점수 + "이번 차례" 황동 팝업)은 LED 전광판(led_marquee.gd)으로 옮겼다.
+## 7세그먼트 숫자는 머신 아래 남은 다트 창(dart_counter.gd)도 같이 쓴다(draw_digits).
+## 2026-11-29: 초록 유리 + 연두 숫자(예전 영사막)를 머신 새 화면과 같은 톤으로 바꿨다(사용자 "점수판도 업데이트된 걸로").
+##   차콜 유리 · 호박색 7세그먼트(남은 다트 창과 같은 색) · 제목 옆 작은 과녁 · 제목 아래 카드 체크무늬 띠 ·
+##   자리 색 팔각 칩(카드 분류 배지 모양) · "차례"=세이지 / "벌칙"=버건디 꼬리표. 로비에서는 연습 점수판으로도 쓴다.
 const Style = preload("res://ui/lounge_style.gd")
-const GLASS := Color("112622")
-const LIT := Color("b5ff94")
-const OFF := Color("233c32")
-const IVORY := Color("faf1d6")
-const BRASS := Color("e7c483")
-const LINE := Color("527163")
+const Shapes = preload("res://ui/darty_shapes.gd")
+const GLASS := Color("15181f")
+const GLASS_TOP := Color("1d212b")
+const LIT := Color("ffb347")
+const OFF := Color("2a1c10")
+const IVORY := Color("efe8d8")
+const BRASS := Color("cfa55b")
+const LINE := Color("8a6d45")
 const DIGITS := [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
 static var _bar := PackedVector2Array([Vector2(-0.19, 0), Vector2(-0.14, -0.045), Vector2(0.14, -0.045),
 	Vector2(0.19, 0), Vector2(0.14, 0.045), Vector2(-0.14, 0.045)])
 const CENTERS := [Vector2(0.25,0.06), Vector2(0.47,0.28), Vector2(0.47,0.72), Vector2(0.25,0.94),
 	Vector2(0.03,0.72), Vector2(0.03,0.28), Vector2(0.25,0.50)]
 var rows: Array[Dictionary] = []
-var status := ""
-var _wall := false
 var _surface: SubViewport
 
 
-func mount(parent: Node3D, at: Vector3, dimensions: Vector2, wall: bool) -> void:
-	_wall = wall
+func mount(parent: Node3D, at: Vector3, dimensions: Vector2) -> void:
 	_surface = SubViewport.new()
 	_surface.name = "DisplayTexture"
-	_surface.size = Vector2i(432, 624) if wall else Vector2i(768, 128)
+	_surface.size = Vector2i(432, 624)
 	_surface.disable_3d = true
 	_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 	parent.add_child(_surface)
@@ -41,11 +45,10 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, wall: bool) -> void
 	parent.add_child(screen)
 
 
-func present(next: Array[Dictionary], caption: String = "") -> void:
-	if rows == next and status == caption:
+func present(next: Array[Dictionary]) -> void:
+	if rows == next:
 		return
 	rows = next
-	status = caption
 	queue_redraw()
 	_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -56,67 +59,83 @@ static func score_text(value: float) -> String:
 
 func _draw() -> void:
 	if not _surface: return
+	var width := float(_surface.size.x)
 	draw_rect(Rect2(Vector2.ZERO, Vector2(_surface.size)), GLASS)
-	if _wall:
-		_wall_face()
-	else:
-		_machine_face()
-
-
-func _wall_face() -> void:
-	_text("경기 점수", Vector2(20, 55), 45, IVORY)
-	_text("SCORE", Vector2(285, 52), 28, BRASS)
-	draw_rect(Rect2(18, 69, 396, 3), LINE)
+	draw_rect(Rect2(0, 0, width, 76), GLASS_TOP)
+	# 제목: 작은 과녁(초록 고리 · 빨간 점) + "경기 점수" + 오른쪽 호박색 SCORE.
+	_bull(Vector2(34, 40), 15.0)
+	_text("경기 점수", Vector2(60, 55), 42, IVORY)
+	_text("SCORE", Vector2(300, 52), 26, LIT)
+	# 제목 아래 카드 체크무늬 띠(우리 카드 그림 맨 아래 띠와 같은 무늬).
+	_checker(Rect2(16, 78, width - 32, 12), 6.0, Color(Shapes.SUIT_RED, 0.9))
 	if rows.is_empty():
-		_text("경기 대기", Vector2(20, 170), 42, IVORY)
+		_text("경기 대기", Vector2(24, 170), 40, IVORY)
+		_text("과녁을 맞혀 보세요", Vector2(24, 220), 26, Color(IVORY, 0.55))
 		return
-	var step := minf(169.0, 530.0 / rows.size())
+	var step := minf(169.0, 520.0 / rows.size())
 	for i in rows.size():
 		var row := rows[i]
-		var top := 82.0 + i * step
+		var top := 96.0 + i * step
 		var color: Color = row.color
-		draw_rect(Rect2(17, top + 7, 8, step - 16), color)
-		_text(row.label, Vector2(42, top + 43), 39, IVORY, 365)
-		_text(row.tag, Vector2(42, top + 99), 32, BRASS)
-		_number(row.score, Vector2(405, top + 55), 62, 275)
-		draw_rect(Rect2(35, top + step - 2, 370, 2), LINE)
+		# 자리 색 팔각 칩(카드 분류 배지 모양).
+		var chip := Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, Rect2(16, top + 16, 26, 26), 8.0)
+		draw_colored_polygon(chip, color)
+		_text(row.label, Vector2(54, top + 41), 37, IVORY, 360)
+		var tag: String = row.tag
+		if tag == "차례" or tag == "벌칙":
+			# 꼬리표 알약: 차례 = 세이지, 벌칙 = 버건디(머신 위험 버튼과 같은 색).
+			var pill := Color(Style.SAGE) if tag == "차례" else Color(Style.BURGUNDY)
+			var pill_rect := Rect2(52, top + 58, 92, 40)
+			draw_colored_polygon(Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, pill_rect, 9.0), pill)
+			_text(("▶ " if tag == "차례" else "☠ ") + tag, Vector2(62, top + 88), 25, IVORY)
+		elif not tag.is_empty():
+			_text(tag, Vector2(54, top + 92), 26, BRASS, 220)
+		_number(row.score, Vector2(410, top + 52), 60, 200)
+		draw_rect(Rect2(16, top + step - 3, width - 32, 1), Color(LINE, 0.5))
 
 
-func _machine_face() -> void:
-	var playing := not rows.is_empty()
-	var row: Dictionary = rows[0] if playing else {}
-	var light: Color = row.get("color", BRASS)
-	if not status.is_empty():
-		draw_rect(Rect2(0, 0, 419, 128), BRASS)
-		_text(status, Vector2(18, 49), 44, GLASS)
-		_text(row.label, Vector2(19, 109), 53, GLASS, 390)
-	else:
-		draw_rect(Rect2(0, 0, 10, 128), light)
-		_text("투척자" if playing else "DARTY", Vector2(25, 41), 31, BRASS)
-		_text(row.get("label", "경기 대기"), Vector2(24, 108), 57, IVORY, 376)
-	draw_rect(Rect2(423, 13, 3, 102), LINE)
-	_number(row.get("score", "–"), Vector2(737, 19), 88, 281)
+## 작은 과녁 그림(제목 옆).
+func _bull(center: Vector2, radius: float) -> void:
+	draw_circle(center, radius, Shapes.SUIT_GREEN)
+	draw_circle(center, radius * 0.72, IVORY)
+	draw_circle(center, radius * 0.5, Shapes.SUIT_RED)
+	draw_circle(center, radius * 0.2, IVORY)
+
+
+## 두 줄 체크무늬 띠.
+func _checker(area: Rect2, cell: float, color: Color) -> void:
+	var count := int(area.size.x / cell)
+	for row in range(2):
+		for column in range(count):
+			if (row + column) % 2 == 0:
+				draw_rect(Rect2(area.position.x + column * cell, area.position.y + row * cell, cell, cell), color)
 
 
 func _text(value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1) -> void:
 	draw_string(Style.font("body"), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
 
 
-## 소수점은 좁은 한 칸, 음수 부호는 가운데 가로 막대 하나를 쓴다.
 func _number(value: String, right: Vector2, height: float, max_width: float) -> void:
+	draw_digits(self, value, right, height, max_width, LIT, OFF)
+
+
+## 7세그먼트 숫자를 canvas 에 그린다. right = 오른쪽 위 모서리. 소수점은 좁은 한 칸, 음수 부호는 가운데 가로 막대 하나를 쓴다.
+## 숫자가 아닌 글자(예: "–")는 가운데 막대 하나로 그린다.
+static func draw_digits(canvas: CanvasItem, value: String, right: Vector2, height: float, max_width: float,
+		lit: Color, off: Color) -> void:
 	var units := 0.0
 	for ch in value: units += 0.21 if ch == "." else 0.67
 	var scale_px := minf(height, max_width / maxf(units, 0.21))
 	var pos := right + Vector2(-units * scale_px, (height - scale_px) * 0.5)
 	for ch in value:
 		if ch == ".":
-			draw_circle(pos + Vector2(0.07, 0.93) * scale_px, 0.063 * scale_px, LIT, true, -1, true)
+			canvas.draw_circle(pos + Vector2(0.07, 0.93) * scale_px, 0.063 * scale_px, lit, true, -1, true)
 			pos.x += 0.21 * scale_px
 			continue
 		var mask: int = DIGITS[int(ch)] if ch.is_valid_int() else 0x40
 		for i in 7:
 			var angle := PI / 2 if i in [1,2,4,5] else 0.0
-			draw_set_transform(pos + CENTERS[i] * scale_px, angle, Vector2.ONE * scale_px)
-			draw_colored_polygon(_bar, LIT if (mask & (1 << i)) != 0 else OFF)
-		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+			canvas.draw_set_transform(pos + CENTERS[i] * scale_px, angle, Vector2.ONE * scale_px)
+			canvas.draw_colored_polygon(_bar, lit if (mask & (1 << i)) != 0 else off)
+		canvas.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 		pos.x += 0.67 * scale_px

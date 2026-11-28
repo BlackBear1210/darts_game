@@ -3,7 +3,6 @@ extends Node3D
 const Kit = preload("res://art/mesh_kit.gd")
 const BoardChaos = preload("res://game/board/board_chaos.gd")
 const Pedestal = preload("res://art/dart_machine/dart_pedestal.gd")
-const Display = preload("res://art/dart_machine/score_display.gd")
 const Drive = preload("res://art/dart_machine/dart_drive.gd")
 const FlipGuard = preload("res://art/dart_machine/flip_guard.gd")
 ## 과녁 중심 높이(m). 2026-11-24 사용자 요청으로 2.9 → 2.6 으로 내렸다 — 눈높이 1.65m 에서 너무 올려다봐야 했다.
@@ -26,12 +25,11 @@ var _auto_closed := false
 var _auto_age := 0.0
 var _close := 0.0
 var _shown: Dictionary = {}
-var _turn_name := ""
-var _score := 0.0
-var _seat_color := Color.WHITE
-var _turn := Vector2i(-1, -1)
-var _turn_caption := ""
-var _caption_timer: Timer
+## 표시창 두 개에 마지막으로 넣은 내용. 테마를 바꿔 캐비닛을 다시 지으면(build) 그대로 다시 넣는다.
+var _lines: Array[Dictionary] = [{"text": "DARTY", "color": Pedestal.Marquee.AMBER}]
+var _darts_left: int = -1
+var _darts_turn := Vector2i(-1, -1)
+var _counter_caption: String = "READY"
 
 
 func _ready() -> void:
@@ -39,12 +37,6 @@ func _ready() -> void:
 	if board != null:
 		board.position.y = BOARD_Y
 		board.scale = Vector3.ONE * BOARD_SCALE
-	_caption_timer = Timer.new()
-	_caption_timer.one_shot = true
-	_caption_timer.timeout.connect(func() -> void:
-		_turn_caption = ""
-		_update_readout())
-	add_child(_caption_timer)
 	build(arcade_skin)
 
 
@@ -79,7 +71,11 @@ func build(arcade_finish: bool) -> void:
 	_gate.position.y = BOARD_Y
 	_parts.add_child(_gate)
 	_gate.build(wood, armor, armor_edge, bronze)
-	_update_readout()
+	_cabinet.header.show_lines(_lines)
+	if _counter_caption.is_empty():
+		_cabinet.counter.show_darts(_darts_left, true)
+	else:
+		_cabinet.counter.show_caption(_counter_caption)
 	show_chaos(_shown if not _shown.is_empty() else BoardChaos.rest(), 0.0)
 
 
@@ -93,33 +89,40 @@ func show_chaos(shape: Dictionary, _delta: float) -> void:
 	_close = float(shape.get("shutter", 0))
 
 
-func set_readout(display_name: String, total: float, seat_color: Color = Color.WHITE,
-		turn: Vector2i = Vector2i(-1, -1), mine: bool = false) -> void:
-	if display_name == _turn_name and is_equal_approx(total, _score) and turn == _turn and seat_color == _seat_color:
-		return
-	if turn != _turn:
-		_turn = turn
-		_turn_caption = ""
-		_caption_timer.stop()
-		if not display_name.is_empty():
-			_turn_caption = "내 차례!" if mine else "이번 차례"
-			_caption_timer.start(2.8)
-	_seat_color = seat_color
-	_turn_name = display_name
-	_score = total
-	_update_readout()
+## 윗머리 전광판: 지금 던지는 사람 이름만 크게(2026-11-28 — 점수는 벽 영사막이 맡는다).
+## mine = 내 차례 → 판을 번쩍이는 대신 가장자리 LED 가 돈다. 같은 사람·같은 표시면 전광판은 그대로다.
+func show_turn(display_name: String, seat_color: Color, mine: bool) -> void:
+	show_banner([{"text": display_name, "color": Pedestal.Marquee.led_color(seat_color), "chase": mine}])
 
 
-func _update_readout() -> void:
-	if _cabinet == null:
+## 윗머리 전광판에 여러 줄을 돌려 가며 보인다(카드 라운드 안내 · 꼴찌 알림 · 대기). {text, color, chase}
+func show_banner(lines: Array[Dictionary]) -> void:
+	_lines = lines
+	if _cabinet != null:
+		_cabinet.header.show_lines(lines)
+
+
+## 아래 창: 지금 차례의 남은 다트. turn 이 바뀌면 새 차례로 보고 날려 보내는 연출 없이 맞춘다.
+func show_darts(left: int, turn: Vector2i) -> void:
+	var fresh: bool = turn != _darts_turn or not _counter_caption.is_empty()
+	if not fresh and left == _darts_left:
 		return
-	_cabinet.turn_text.text = "READY" if _turn_name.is_empty() else _turn_name.left(9)
-	var number := Display.score_text(_score)
-	_cabinet.score_text.text = "—" if _turn_name.is_empty() else number
-	var rows: Array[Dictionary] = []
-	if not _turn_name.is_empty():
-		rows.append({"label": _turn_name, "score": number, "color": _seat_color})
-	_cabinet.header.present(rows, _turn_caption)
+	_darts_turn = turn
+	_darts_left = left
+	_counter_caption = ""
+	if _cabinet != null:
+		_cabinet.counter.show_darts(left, fresh)
+
+
+## 아래 창: 차례가 아닐 때 안내 글.
+func show_counter_caption(text: String) -> void:
+	if _counter_caption == text:
+		return
+	_counter_caption = text
+	_darts_turn = Vector2i(-1, -1)
+	_darts_left = -1
+	if _cabinet != null:
+		_cabinet.counter.show_caption(text)
 
 
 func slide_shutter(closed: bool) -> void:

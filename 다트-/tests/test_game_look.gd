@@ -78,7 +78,10 @@ func _check_table_scene() -> void:
 	var leaves := table.machine.find_child("LeftConcertina", true, false) as Node3D
 	assert(leaves.visible and leaves.get_child_count() == BoardChaos.SHUTTER_LEAVES)
 	table.machine.show_chaos(BoardChaos.rest(), 0.0)
-	assert(table.machine.find_child("StatusText", true, false) is Label3D)
+	# 2026-11-28: 머신 아래 글자판(StatusText Label3D)은 남은 다트 창(DartCounterGlass)으로,
+	# 윗머리 표시기는 LED 전광판(LedGlass)으로 바뀌었다.
+	assert(table.machine.find_child("DartCounterGlass", true, false) is MeshInstance3D)
+	assert(table.machine.find_child("LedGlass", true, false) is MeshInstance3D)
 	table.set_chalk_scores("점 수\n\n● 시험  42")
 	assert((table.find_child("ChalkScores", true, false) as Label3D).text.contains("42"))
 	table.queue_free()

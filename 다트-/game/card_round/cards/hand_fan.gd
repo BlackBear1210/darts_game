@@ -35,7 +35,11 @@ const ROW_ARC_DROP: float = 0.04
 const ROW_ARC_RAISE: float = 0.09
 ## 꺼내 든 카드의 그림자는 뒤 카드들 위로 넓게 떨어진다(크기 배율).
 const LIFTED_SHADOW_GROW: float = 1.6
+## 조준 집중(2026-11-28): tuck = 1 이면 1인칭 손패 줄이 카드 높이의 이만큼 화면 아래로 내려간다(윗부분만 살짝 보인다).
+const TUCK_DROP: float = 0.68
 var row_camera: Camera3D
+## 0 = 평소, 1 = 좌클릭 충전 중(game.gd 가 HUD 의 조준 집중 값을 넣는다). 화면 줄 손패에만 쓴다.
+var tuck: float = 0.0
 
 func configure_screen_row(camera: Camera3D) -> void:
 	row_camera = camera
@@ -140,6 +144,7 @@ func _process(delta: float) -> void:
 			var arc: float = -deg_to_rad(ROW_ARC_STEP_DEGREES) * (i - (count - 1) * 0.5)
 			var tilt: float = deg_to_rad(ROW_TILT_DEGREES)
 			center.y += height * (ROW_ARC_DROP * from_middle * from_middle - ROW_ARC_RAISE)
+			center.y += height * TUCK_DROP * smoothstep(0.0, 1.0, tuck)
 			if lifted:
 				center.y -= height * 0.17
 				depth -= ROW_LIFT_DEPTH

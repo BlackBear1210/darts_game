@@ -6,6 +6,12 @@ extends Control
 ## 과녁을 클릭하면 연습 다트가 진짜로 날아가 꽂히고 점수가 뜬다(기록 없음).
 ##
 ## [페이지] home → (싱글) create / (멀티) multi → create 또는 join. 페이지는 _page 에 이름을 두고 매번 새로 만든다.
+##
+## [2026-11-29 모양 다양화 — 사용자 "너무 일정한 모양 · 다트와 방해 카드 게임이라는 정체성"]
+##   싱글·멀티 메뉴 = 입장권 모양 카드(양옆 반원 홈 + 안쪽 선 + 아래 체크무늬 띠, 카드 분류 색으로 서로 다르게),
+##   아이콘 = 동그라미 대신 카드 그림의 팔각 배지, 오른쪽 = 카드 모서리 숫자처럼 "1P"·"2-4P".
+##   멀티 화면 선택 카드 = 테이블에 놓인 카드처럼 서로 반대로 살짝 기울임, 페이지 제목 아래 = 다트판 겹링 띠.
+##   첫 화면 왼쪽 = 실제 방해 카드 세 장 부채(lobby/card_fan.gd · 다트로 맞히면 새로 뽑힘).
 
 signal host_requested(settings: RoomSettings, player_name: String, password: String, port: int)
 signal join_requested(player_name: String, address: String, port: int, code: String, password: String)
@@ -18,6 +24,10 @@ const Icon = preload("res://ui/ui_icon.gd")
 const Logo = preload("res://ui/darty_logo.gd")
 const Backdrop = preload("res://lobby/lobby_backdrop.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
+const Shapes = preload("res://ui/darty_shapes.gd")
+const CardFan = preload("res://lobby/card_fan.gd")
+## 카드 부채를 보이는 가장 좁은 화면 폭(px). 그보다 좁으면 가운데 메뉴와 겹쳐서 숨긴다.
+const FAN_MIN_WIDTH: float = 1440.0
 const THEME_NAMES: Array[String] = ["따뜻한 펍", "네온 오락실"]
 const THEME_NOTES: Array[String] = ["나무 바·당구대·바텐더", "인형뽑기·가챠·농구 오락기"]
 const PRESET_ICONS: Array[String] = ["casual", "party", "classic"]
@@ -38,6 +48,7 @@ var _join_password: LineEdit
 var _port_value: Label
 var _popups: Array[Dictionary] = []
 var _pointer: Control
+var _fan: Control
 
 
 ## 화면 가장자리를 어둡게 감싸 글자가 3D 배경 위에서도 읽히게 한다(비네팅 + 아래 그라데이션).
@@ -114,6 +125,15 @@ func _ready() -> void:
 		add_child(_backdrop)
 		_backdrop.scored.connect(_show_score_popup)
 	add_child(Shade.new())
+	# 방해 카드 부채: 화면 왼쪽 가운데(어두운 벽 쪽). 메뉴보다 먼저 넣어 메뉴가 위에 그려진다.
+	_fan = CardFan.new()
+	_fan.name = "CardFan"
+	add_child(_fan)
+	_fan.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	_fan.offset_left = 70
+	_fan.offset_right = 70 + _fan.custom_minimum_size.x
+	_fan.offset_top = -_fan.custom_minimum_size.y * 0.5 + 40
+	_fan.offset_bottom = _fan.custom_minimum_size.y * 0.5 + 40
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -152,16 +172,25 @@ func _corner_items() -> void:
 	login.add_child(badge)
 	login.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# 토큰(2026-11-23): 로그인 버튼 위에 지금 잔액. 경기를 하지 않아도 여기서 바로 보인다.
-	var tokens := Style.label(self, "토큰 %d개" % PlayerWallet.tokens, 19, Style.PINK if PlayerWallet.tokens < 0 else Style.GOLD)
+	# [2026-11-28] 글자 앞에 토큰 코인 그림(테이블 위 큰 코인과 같은 모양)을 붙였다(사용자 "토큰에 아이콘을 넣어서").
+	#   예전에는 TIP 줄(-130)과 거의 같은 높이(-132)라 홈 화면에서 두 줄이 겹쳐 보였다 → TIP 을 한 줄 위로 올렸다.
+	var wallet := HBoxContainer.new()
+	wallet.name = "TokenWallet"
+	wallet.alignment = BoxContainer.ALIGNMENT_END
+	wallet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wallet.add_theme_constant_override("separation", 8)
+	add_child(wallet)
+	wallet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	wallet.offset_left = -440
+	wallet.offset_right = -52
+	wallet.offset_top = -134
+	wallet.offset_bottom = -102
+	Style.coin(wallet, 24)
+	var tokens := Style.label(wallet, "토큰 %d개" % PlayerWallet.tokens, 19, Style.PINK if PlayerWallet.tokens < 0 else Style.GOLD)
 	tokens.name = "TokenCount"
-	tokens.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	tokens.offset_left = -440
-	tokens.offset_right = -48
-	tokens.offset_top = -132
-	tokens.offset_bottom = -102
-	tokens.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tokens.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tokens.add_theme_color_override("font_outline_color", Style.INK)
-	tokens.add_theme_constant_override("outline_size", 6)
+	tokens.add_theme_constant_override("outline_size", 5)
 	var version := Style.label(self, "DARTY  ·  프로토타입 2026.10  ·  LAN 1–4명", 17, Style.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	version.offset_left = 48
@@ -170,12 +199,14 @@ func _corner_items() -> void:
 	version.offset_bottom = -36
 	var tip := Style.label(self, "TIP  ·  오른쪽 과녁을 클릭하면 연습 다트가 진짜로 날아가요", 17, Style.GOLD)
 	tip.name = "BoardTip"
-	tip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	tip.offset_left = -640
-	tip.offset_right = -48
-	tip.offset_top = -130
-	tip.offset_bottom = -100
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# [2026-11-29] 오른쪽 아래 → 왼쪽 아래(버전 줄 위). 로비 구도를 넓혀 머신 아래 "남은 다트" 창이 오른쪽 아래에 보이게 됐는데
+	#   TIP 글자가 그 창을 덮었다.
+	tip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	tip.offset_left = 48
+	tip.offset_right = 700
+	tip.offset_top = -104
+	tip.offset_bottom = -74
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tip.add_theme_color_override("font_outline_color", Style.INK)
 	tip.add_theme_constant_override("outline_size", 6)
 
@@ -184,8 +215,10 @@ func _process(delta: float) -> void:
 	var tip := get_node_or_null("BoardTip") as Label
 	if tip != null:
 		tip.visible = _page == "home" and _backdrop != null
+	if _fan != null:
+		_fan.visible = _page == "home" and size.x >= FAN_MIN_WIDTH
 	# 경기를 마치고 돌아오면 바뀐 토큰을 다시 쓴다.
-	var tokens := get_node_or_null("TokenCount") as Label
+	var tokens := get_node_or_null("TokenWallet/TokenCount") as Label
 	if tokens != null:
 		tokens.text = "토큰 %d개" % PlayerWallet.tokens
 		tokens.add_theme_color_override("font_color", Style.PINK if PlayerWallet.tokens < 0 else Style.GOLD)
@@ -217,9 +250,26 @@ func _clear(title: String, subtitle: String) -> void:
 	if _page == "home":
 		_logo.replay()
 		return
-	var heading := Style.heading(_content, title, 46, Style.CREAM)
+	# [2026-11-29] 제목 명판: 모서리 깎은 어두운 판(안쪽 금선). 뒤 3D 펍의 벽 점수판이 제목 바로 뒤에 걸려 있어
+	# 글자가 섞여 읽히지 않았다 → 제목·밑줄·설명을 판 하나에 담는다(페이지마다 같은 자리에 "간판"이 걸린 느낌).
+	var plaque := PanelContainer.new()
+	plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var plate := Style.shape(Shapes.ShapeBox.Shape.CHAMFER, Color(Style.INK, 0.82), Color(Style.BRONZE, 0.6), 16.0).margins(46, 14, 46, 16)
+	plate.frame = Color(Style.GOLD, 0.16)
+	plate.frame_inset = 6.0
+	plate.shadow_size = 14.0
+	plaque.add_theme_stylebox_override("panel", plate)
+	_content.add_child(plaque)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", 6)
+	plaque.add_child(words)
+	var heading := Style.heading(words, title, 46, Style.CREAM)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := Style.label(_content, subtitle, 19, Style.MUTED)
+	# 제목 아래 다트판 겹링 띠(빨강·초록 + 가운데 불스아이) — 페이지마다 "다트 게임" 표시.
+	var stripe := Shapes.RingStripe.new(420.0)
+	stripe.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	words.add_child(stripe)
+	var sub := Style.label(words, subtitle, 19, Style.MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
@@ -231,8 +281,11 @@ func show_home() -> void:
 	menu.custom_minimum_size.x = 600
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_content.add_child(menu)
-	_menu_button(menu, "single", "싱글 플레이", "혼자 연습 · 봇 0~3명과 한 판", func() -> void: _create(true))
-	_menu_button(menu, "multi", "멀티 플레이", "2~4명 · 방 만들기 / 초대 코드로 참가", _multi)
+	# 카드 분류 색: 싱글 = 초록(과녁 카드), 멀티 = 빨강(방해 카드). 오른쪽 글 = 카드 모서리 숫자처럼 인원.
+	_menu_button(menu, "single", "싱글 플레이", "혼자 연습 · 봇 0~3명과 한 판", func() -> void: _create(true),
+		Shapes.SUIT_GREEN, "1P")
+	_menu_button(menu, "multi", "멀티 플레이", "2~4명 · 방 만들기 / 초대 코드로 참가", _multi,
+		Shapes.SUIT_RED, "2-4P")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	menu.add_child(row)
@@ -246,10 +299,13 @@ func show_home() -> void:
 	_status_label(menu)
 
 
-## 큰 메뉴 버튼: 왼쪽 아이콘 동그라미 + 굵은 제목 + 작은 설명. 글자 노드는 클릭을 통과시킨다(버튼이 받는다).
-func _menu_button(parent: Node, icon_id: String, title: String, detail: String, action: Callable) -> Button:
+## 큰 메뉴 버튼: 왼쪽 팔각 배지 + 굵은 제목 + 작은 설명 + 오른쪽 모서리 숫자. 글자 노드는 클릭을 통과시킨다(버튼이 받는다).
+## [2026-11-29] 입장권 모양 카드(Style.ticket) — accent = 카드 분류 색(배지·안쪽 선·아래 체크무늬 띠), corner = 오른쪽 큰 글자.
+func _menu_button(parent: Node, icon_id: String, title: String, detail: String, action: Callable,
+		accent: Color = Shapes.SUIT_GREEN, corner: String = "") -> Button:
 	var button := Style.button(parent, "", action)
-	button.custom_minimum_size = Vector2(600, 98)
+	button.custom_minimum_size = Vector2(600, 104)
+	Style.ticket(button, accent)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 18)
@@ -257,27 +313,34 @@ func _menu_button(parent: Node, icon_id: String, title: String, detail: String, 
 	row.offset_left = 26
 	row.offset_right = -26
 	button.add_child(row)
-	var disc := Panel.new()
-	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	disc.custom_minimum_size = Vector2(64, 64)
+	# [2026-11-29] 동그라미 → 카드 그림 왼쪽 위와 같은 팔각 배지(분류 색) + 미색 아이콘.
+	var disc := Shapes.Octagon.new(accent, 66.0)
 	disc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	disc.add_theme_stylebox_override("panel", Style.flat(Style.INK, Style.INK, 0, 32, 0))
 	row.add_child(disc)
 	var icon := Icon.make(icon_id, 40, Style.CREAM)
-	icon.position = Vector2(12, 12)
+	icon.position = Vector2(13, 13)
 	disc.add_child(icon)
 	var words := VBoxContainer.new()
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_theme_constant_override("separation", 0)
 	row.add_child(words)
-	var heading := Style.label(words, title, 32, Style.INK)
+	var heading := Style.label(words, title, 32, Style.CARD_INK)
 	heading.add_theme_font_override("font", Style.font("heading"))
-	Style.label(words, detail, 17, Color(Style.INK, 0.72))
-	var arrow := Style.label(row, "→", 34, Style.INK)
-	arrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	Style.label(words, detail, 17, Color(Style.CARD_INK, 0.72))
+	# 오른쪽: 카드 모서리 숫자처럼 큰 글자(인원) + 그 아래 작은 다트(→ 대신 "던져서 들어간다").
+	var index := VBoxContainer.new()
+	index.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	index.alignment = BoxContainer.ALIGNMENT_CENTER
+	index.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	index.add_theme_constant_override("separation", 2)
+	row.add_child(index)
+	var number := Style.label(index, corner if not corner.is_empty() else "→", 30, accent)
+	number.add_theme_font_override("font", Style.font("logo"))
+	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var dart := Icon.make("dart", 26, Color(Style.CARD_INK, 0.7))
+	dart.size_flags_horizontal = Control.SIZE_SHRINK_END
+	index.add_child(dart)
 	return button
 
 
@@ -298,8 +361,10 @@ func _multi() -> void:
 	row.add_theme_constant_override("separation", 22)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_content.add_child(row)
-	_choice_card(row, "multi", "방 만들기", "내가 방장 · 규칙과 맵을 정해요", func() -> void: _create(false))
-	_choice_card(row, "login", "초대받은 방 참가", "초대 코드를 붙여 넣어요", _join)
+	# 테이블에 놓인 카드 두 장처럼 서로 반대로 살짝 기울인다(빨강 = 내가 여는 판, 남색 = 초대받은 자리).
+	_choice_card(row, "multi", "방 만들기", "내가 방장 · 규칙과 맵을 정해요", func() -> void: _create(false),
+		Shapes.SUIT_RED, -2.2)
+	_choice_card(row, "login", "초대받은 방 참가", "초대 코드를 붙여 넣어요", _join, Shapes.SUIT_NAVY, 2.2)
 	var back := Style.secondary(_content, "돌아가기", show_home)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.custom_minimum_size.x = 260
@@ -308,22 +373,38 @@ func _multi() -> void:
 
 
 ## 큰 정사각 선택 카드(멀티 화면).
-func _choice_card(parent: Node, icon_id: String, title: String, detail: String, action: Callable) -> Button:
-	var card := Style.button(parent, "", action)
-	card.custom_minimum_size = Vector2(340, 250)
+## [2026-11-29] 입장권 모양 카드 + 왼쪽 위 팔각 배지 + 테이블에 놓인 듯한 기울기(tilt 도).
+## 다트 포인터가 마우스를 올린 버튼의 rotation 을 0 으로 되돌리므로, 기울기는 버튼 바깥 자리(slot)에 준다.
+func _choice_card(parent: Node, icon_id: String, title: String, detail: String, action: Callable,
+		accent: Color = Shapes.SUIT_RED, tilt: float = 0.0) -> Button:
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.custom_minimum_size = Vector2(340, 260)
+	slot.pivot_offset = slot.custom_minimum_size * 0.5
+	slot.rotation_degrees = tilt
+	parent.add_child(slot)
+	var card := Style.button(slot, "", action)
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Style.ticket(card, accent, 14.0)
+	var badge := Shapes.Octagon.new(accent, 40.0)
+	badge.position = Vector2(18, 16)
+	card.add_child(badge)
+	var mark := Icon.make("card", 24, Style.CREAM)
+	mark.position = Vector2(8, 8)
+	badge.add_child(mark)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.add_theme_constant_override("separation", 10)
 	card.add_child(column)
-	var icon := Icon.make(icon_id, 76, Style.INK)
+	var icon := Icon.make(icon_id, 76, Style.CARD_INK)
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(icon)
-	var heading := Style.label(column, title, 32, Style.INK)
+	var heading := Style.label(column, title, 32, Style.CARD_INK)
 	heading.add_theme_font_override("font", Style.font("heading"))
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var note := Style.label(column, detail, 17, Color(Style.INK, 0.7))
+	var note := Style.label(column, detail, 17, Color(Style.CARD_INK, 0.7))
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return card
 
@@ -406,9 +487,10 @@ func _create(solo: bool, reset: bool = true) -> void:
 	var back := Style.secondary(actions, "돌아가기", show_home if solo else _multi)
 	back.custom_minimum_size.x = 240
 	_attach_icon(back, "back")
+	# 확정 버튼은 샌드 골드(AccentButton, 2026-11-28) — 다른 파치먼트 카드들과 구별된다.
 	var go := Style.button(actions, "방 만들고 입장하기  →", func() -> void:
 		settings.sanitize()
-		host_requested.emit(settings, player_name, password, port))
+		host_requested.emit(settings, player_name, password, port), "AccentButton")
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go.custom_minimum_size.y = 66
 	go.add_theme_font_size_override("font_size", 26)
@@ -432,10 +514,15 @@ func _option_card(parent: Node, group: ButtonGroup, icon_id: String, title: Stri
 	row.offset_right = -14
 	row.add_theme_constant_override("separation", 14)
 	card.add_child(row)
-	var ink: Color = Style.INK if selected else Style.CREAM
-	var icon := Icon.make(icon_id, 44, ink)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
+	var ink: Color = Style.CARD_INK if selected else Style.CREAM
+	# [2026-11-29] 아이콘을 팔각 배지(카드 분류 색) 안에 넣는다 — 줄마다 배지 색이 달라 같은 모양 카드가 덜 반복돼 보인다.
+	var suits: Array[Color] = [Shapes.SUIT_GREEN, Shapes.SUIT_RED, Shapes.SUIT_PLUM, Shapes.SUIT_NAVY]
+	var badge := Shapes.Octagon.new(suits[group.get_buttons().size() % suits.size()] if group != null else Shapes.SUIT_GREEN, 54.0)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(badge)
+	var icon := Icon.make(icon_id, 36, Style.CREAM)
+	icon.position = Vector2(9, 9)
+	badge.add_child(icon)
 	var words := VBoxContainer.new()
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -522,7 +609,7 @@ func _join() -> void:
 	var go := Style.button(actions, "참가하기  →", func() -> void:
 		var parts := _code.text.strip_edges().split("-")
 		var code: String = parts[-1] if parts.size() == 4 else _code.text.strip_edges()
-		join_requested.emit(player_name, _address.text, port, code, _join_password.text))
+		join_requested.emit(player_name, _address.text, port, code, _join_password.text), "AccentButton")
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go.custom_minimum_size.y = 62
 	go.add_theme_font_size_override("font_size", 24)

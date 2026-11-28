@@ -1,5 +1,6 @@
 extends SceneTree
-## 스냅샷이 벽면 영사막과 머신 헤더에 같은 점수·차례를 표시하는지 본다.
+## 스냅샷이 벽면 영사막과 머신 표시창에 같은 차례를 표시하는지 본다.
+## 2026-11-28: 머신 윗머리는 LED 전광판(이름만 · 황동 팝업 없음), 아래 창은 남은 다트.
 var main: Node
 
 
@@ -44,7 +45,8 @@ func _run() -> void:
 	game._apply_state()
 	var sorted: Array = state.players.duplicate()
 	sorted.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.seat < b.seat)
-	var header = game.table.machine._cabinet.header
+	var machine = game.table.machine
+	var header = machine._cabinet.header
 	for index in sorted.size():
 		var player: MatchPlayer = sorted[index]
 		var row := wall.face.rows[index]
@@ -52,13 +54,15 @@ func _run() -> void:
 		assert(float(row.score) == player.score)
 		assert(row.tag == ("차례" if player == active else ""))
 		if player == active:
-			assert(header.rows[0].score == row.score)
-			assert(header.rows[0].label == player.display_name)
-	assert(header.status == ("내 차례!" if active.peer_id == game.controller.local_peer_id else "이번 차례"))
-	game.table.machine._caption_timer.timeout.emit()
-	assert(header.status.is_empty() and not header.rows.is_empty())
+			# 전광판에는 이름만 크게 쓴다(점수는 벽 영사막이 맡는다).
+			assert(header.current_text() == player.display_name, "전광판: %s" % header.current_text())
+	assert(header.lines.size() == 1, "차례 중에는 이름 한 줄만 보인다")
+	assert(bool(header.lines[0].get("chase", false)) == (active.peer_id == game.controller.local_peer_id), "내 차례만 가장자리 LED 가 돈다")
+	var shown: Array = header.lines.duplicate(true)
+	state.players[0].score += 10.0
 	game._apply_state()
-	assert(header.status.is_empty(), "같은 차례의 점수 갱신은 팝업을 다시 켜지 않는다")
+	assert(header.lines == shown, "같은 차례의 점수 갱신은 전광판을 다시 바꾸지 않는다(깜빡임 없음)")
+	assert(machine._cabinet.counter.left == state.darts_left and machine._cabinet.counter.caption.is_empty(), "아래 창 = 남은 다트")
 	# 이름표에도 차례가 붙는다(점수판을 안 보고 있어도 알게).
 	var actor := game.actors[active.peer_id] as PlayerView
 	assert("차례" in actor._label.text, "지금 던지는 사람 이름표: %s" % actor._label.text)
@@ -69,8 +73,10 @@ func _run() -> void:
 	game._apply_state()
 	var victim_tag: String = wall.face.rows.back().tag
 	assert("벌칙" in victim_tag, "벌칙 대상 판: %s" % victim_tag)
+	assert(str(header.lines[0].text) == "꼴찌 · %s" % victim.display_name, "전광판이 꼴찌를 알린다: %s" % header.lines[0].text)
 	state.phase = MatchState.Phase.FINISHED
 	game._apply_state()
-	assert(header.status.is_empty() and header.rows.is_empty())
+	assert(str(header.lines[0].text).begins_with("1위 · "), "경기 끝 전광판: %s" % header.lines[0].text)
+	assert(machine._cabinet.counter.caption == "경기 끝")
 	print("PASS: wall scoreboards per player, turn and punishment marked, HUD score list off during the match")
 	quit()

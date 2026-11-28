@@ -23,7 +23,7 @@ func _ready() -> void:
 	var lens := Kit.cylinder(head, "Lens", 0.055, 0.04, Vector3(0.075, 0, -0.13),
 		Kit.material("ProjectorLens", "c5f3b4", 0.15, 0.5), 12)
 	lens.rotation.x = PI / 2.0
-	face.mount(self, Vector3(0, 0, 0.033), SIZE, true)
+	face.mount(self, Vector3(0, 0, 0.033), SIZE)
 
 
 func show_players(players: Array, active_id: int, punish_id: int) -> void:
@@ -36,3 +36,9 @@ func show_players(players: Array, active_id: int, punish_id: int) -> void:
 			"tag": tag, "color": PlayerLook.COLORS[posmod(player.seat, PlayerLook.COLORS.size())]})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.seat < b.seat)
 	face.present(rows)
+
+
+## 경기 밖에서 줄을 그대로 보인다(2026-11-29 로비 연습 점수판 — lobby/lobby_backdrop.gd).
+## 줄 = {seat, label, score(글), tag, color}. 같은 줄이면 다시 그리지 않는다(present 가 거른다).
+func show_rows(next: Array[Dictionary]) -> void:
+	face.present(next)

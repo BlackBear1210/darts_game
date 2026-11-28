@@ -1,6 +1,8 @@
 extends Node3D
-## 월넛 측판, 발판, 고정 마키와 매립형 차례·점수 표시창.
+## 월넛 측판, 발판, 고정 마키와 매립형 표시창 두 개(윗머리 LED 전광판 · 아래 남은 다트 창).
 const Kit = preload("res://art/mesh_kit.gd")
+const Marquee = preload("res://art/dart_machine/led_marquee.gd")
+const Counter = preload("res://art/dart_machine/dart_counter.gd")
 const HALF_WIDTH := 1.20
 const TOP := 4.56
 const BACK := -1.12
@@ -8,11 +10,15 @@ const KICK_HEIGHT := 1.22
 const KICK_FRONT := 1.12
 const TOE_HEIGHT := 0.15
 const UPPER_FRONT := -0.70
+## 윗머리 전광판을 아래로 숙이는 각도(2026-11-28 사용자 요청 "살짝 아래로 기울여서 잘 보이게").
+## 판 가운데(4.57m)와 투척선 눈높이(1.65m, 약 9m 앞)를 잇는 선이 약 18° 내려가므로 그 쪽으로 대부분 돌린다.
+## 위쪽 모서리가 앞으로 나오는 방향(+X 축 양의 회전)이다. 천장(4.8m)에는 닿지 않는다.
+const HEADER_TILT_DEGREES: float = 15.0
 
 static var _grain: ImageTexture
-var turn_text: Label3D
-var score_text: Label3D
-var header := preload("res://art/dart_machine/score_display.gd").new()
+## 윗머리 LED 전광판(누구 차례 · 카드 라운드 · 꼴찌)과 아래 남은 다트 창. DartMachine 이 글을 넣는다.
+var header := Marquee.new()
+var counter := Counter.new()
 var _travel_index: MeshInstance3D
 
 static func walnut() -> StandardMaterial3D:
@@ -99,8 +105,9 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 	brand.shaded = false
 	# 기존 명판 바로 위에 돌출된 별도 모듈을 단다. 상단은 펍 천장(4.8m) 아래다.
 	var cap := Kit.rounded_box(self, "ScoreHeader", Vector3(2.37, 0.419, 0.23), Vector3(0, 4.57, -0.39), metal, 0.035, 3)
+	cap.rotation.x = deg_to_rad(HEADER_TILT_DEGREES)
 	Kit.rounded_box(cap, "Gasket", Vector3(2.30, 0.397, 0.035), Vector3(0, 0, 0.119), trim, 0.02, 2)
-	header.mount(cap, Vector3(0, 0, 0.14), Vector2(2.24, 0.373), false)
+	header.mount(cap, Vector3(0, 0, 0.14), Vector2(2.24, 0.373))
 	Kit.rounded_box(self, "TaskLight", Vector3(1.15, 0.035, 0.056), Vector3(0, 4.239, -0.446), lamp, 0.016)
 
 
@@ -117,10 +124,8 @@ func _build_readout(trim: Material, frame: Material, metal: Material) -> void:
 	Kit.rounded_box(console, "Bezel", Vector3(1.92, 0.353, 0.065), Vector3.ZERO, metal, 0.030)
 	Kit.rounded_box(console, "Seal", Vector3(1.85, 0.306, 0.041), Vector3(0, 0, 0.033), frame, 0.020)
 	Kit.rounded_box(console, "SmokedGlass", Vector3(1.77, 0.257, 0.021), Vector3(0, 0, 0.052), trim, 0.010)
-	turn_text = Kit.label(console, "StatusText", "DARTY", Vector3(-0.39, 0.014, 0.071), 52, Color("fff2cf"), 0.00146)
-	score_text = Kit.label(console, "ScoreText", "—", Vector3(0.40, 0.014, 0.071), 64, Color("ffcd82"), 0.00188)
-	turn_text.shaded = false
-	score_text.shaded = false
+	# 유리 바로 앞(0.0625m 면 + 1.5mm)에 남은 다트 창을 붙인다. 판 비율 = Counter.SIZE 비율.
+	counter.mount(console, Vector3(0, 0, 0.064), Vector2(1.70, 0.2214))
 
 
 ## 양 측판과 전후면에 길이 방향 나뭇결을 입힌다.
