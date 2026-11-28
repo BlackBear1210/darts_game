@@ -27,6 +27,9 @@ const MatchCards = preload("res://game/match/match_cards.gd")
 ## 위 가운데 라운드·남은 시간 표시(2026-10-31 저녁 — 다트 라운드 → 다음 카드 충전 라운드).
 const RoundBanner = preload("res://ui/round_banner.gd")
 const SectorPicker = preload("res://ui/sector_picker.gd")
+## 값 고르기 두 칸(정밀 조정·홀짝, 2026-11-28) — 화면 아래 가운데.
+const ChoicePicker = preload("res://ui/choice_picker.gd")
+const BoardChaos = preload("res://game/board/board_chaos.gd")
 ## 이번 라운드에 쓴 카드(2026-11-28 A 보완안). 예전 '적용 중' 카드 줄(active_cards.gd)을 대신한다.
 const UsedCards = preload("res://ui/used_cards.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
@@ -37,6 +40,9 @@ const FLIGHT_BOARD_GAP: float = 1.6
 ## 과녁이 화면 가장자리 이만큼(px) 안쪽에 없으면 대신 조준점 오른쪽 위(화면 비율)로 날린다.
 const FLIGHT_MARGIN: float = 80.0
 const FLIGHT_FALLBACK := Vector2(0.62, 0.4)
+## 값 고르기 두 칸의 자리: 화면 가운데(조준점)에서 아래로(px) · 손패 부채 오른쪽 끝과의 간격(px).
+const CHOICE_BELOW_CENTER: float = 112.0
+const CHOICE_FAN_GAP: float = 16.0
 ## 내 차례 알림이 떠 있는 시간(초).
 const TURN_POPUP_SECONDS: float = 2.2
 ## 카드별 "지금 쓸 수 있나" 조건 — 방장(MatchCards._use)과 같은 함수(2026-11-21).
@@ -130,6 +136,11 @@ var _sector_confirmed: int = -1
 ## 팝업에서 칸을 고른 카드와 그 칸. 고른 칸이 상태로 돌아오면(손님은 한 박자 늦다) 그 카드를 바로 쓴다.
 var _use_after_pick: int = -1
 var _use_after_sector: int = -1
+## 값 고르기 두 칸(정밀 조정 +5/−5 · 홀짝 홀/짝).
+var _choice_picker: ChoicePicker
+## 구역 카드를 든 동안 조준점이 가리키는 과녁 칸(0~19, -1 = 과녁 칸이 아님). 2026-11-28 사용자 요청
+## "구역 고르는 HUD 가 불편하다" → 과녁의 칸을 조준하면 그 칸이 파랗게 켜지고 F 로 바로 쓴다(판 팝업 없이).
+var aim_sector: int = -1
 
 
 func _ready() -> void:
@@ -154,6 +165,10 @@ func _ready() -> void:
 	_build_bottom()
 	_build_turn_popup()
 	_build_picker()
+	_choice_picker = ChoicePicker.new()
+	_choice_picker.name = "ChoicePicker"
+	_choice_picker.visible = false
+	_root.add_child(_choice_picker)
 	_build_result()
 	_build_link_dialog()
 
@@ -379,6 +394,42 @@ func _needs_sector_pick(me: MatchPlayer) -> bool:
 	return me.pending_card >= 0 and _picks_sector(me.pending_card) and me.pending_card != _sector_confirmed
 
 
+## 구역 카드를 든 동안 조준점(화면 가운데)이 가리키는 과녁 칸(0~19). 숫자 띠까지 칸으로 본다 — 적힌 숫자를 겨눠도 된다.
+## 회전·분리·이동 중이면 지금 보이는 모양을 되돌려 원래 칸을 찾는다(점수 판정과 같은 BoardChaos.locate). 가운데 불·과녁 밖 = -1.
+func _aimed_sector(me: MatchPlayer) -> int:
+	if me.pending_card < 0 or not _picks_sector(me.pending_card) or _picker.visible: return -1
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or game.throw_input == null: return -1
+	var aim: Vector2 = game.throw_input.aim_at(get_viewport().get_visible_rect().size * 0.5)
+	if not aim.is_finite(): return -1
+	var shape: Dictionary = game.controller.chaos_shape()
+	shape.cover = false
+	var original: Vector2 = BoardChaos.locate(aim, shape, BoardChaos.PRINT_RADIUS)
+	if not original.is_finite() or original.length() <= BoardLayout.OUTER_BULL: return -1
+	return BoardLayout.sector_at(original)
+
+
+## 지금 던지는 사람의 과녁 숫자(숫자 섞기 반영). 없으면 기본 배치.
+func _board_numbers() -> Array[int]:
+	var active: MatchPlayer = game.controller.state.active_player()
+	return active.layout.numbers if active != null else BoardLayout.DEFAULT_NUMBERS
+
+
+## 두 값 카드의 칸 글자(왼쪽 = 0, 오른쪽 = 1). 규칙(RoundRules.use)과 같은 순서다.
+static func choice_options(type: int) -> Array[String]:
+	match str(Catalog.card(type).get("choice", "")):
+		"adjust": return ["+5", "−5"]
+		"parity": return ["홀", "짝"]
+	return []
+
+
+## 과녁에 파랗게 표시할 칸(GameView 가 매 프레임 묻는다). 구역 카드를 든 동안은 조준한 칸 → 직접 고른 칸 순서,
+## 규칙이 넣어 둔 무작위 기본 칸은 보이지 않는다(고르지도 않은 칸이 켜져 헷갈렸다). 구역 카드가 아니면 -1.
+func shown_sector(me: MatchPlayer) -> int:
+	if me == null or me.pending_card < 0 or not _picks_sector(me.pending_card): return -1
+	if aim_sector >= 0: return aim_sector
+	return int(me.card_effects.get("choice", -1)) if me.pending_card == _sector_confirmed else -1
+
+
 ## 내 차례 알림(2026-11-24). 화면 위쪽 1/3 에 크게 뜬다 — 조준점과 아래 키 안내를 가리지 않는 자리다.
 func _build_turn_popup() -> void:
 	_turn_popup = VBoxContainer.new()
@@ -518,6 +569,10 @@ func _process(delta: float) -> void:
 	_charge.visible = charge >= 0.0
 	_charge.value = charge * 100.0
 	_charge.position = Vector2((width - 180) / 2, height / 2 + 34)
+	# 값 고르기 두 칸: 조준점 아래(과녁 아래 가장자리 밖), 왼쪽 아래 손패 부채와 겹치지 않게 그 오른쪽으로 비킨다.
+	_choice_picker.size = _choice_picker.get_combined_minimum_size()
+	var fan_right: float = HandFan.HAND_RECT.end.x * width + CHOICE_FAN_GAP
+	_choice_picker.position = Vector2(maxf((width - _choice_picker.size.x) / 2, fan_right), height / 2 + CHOICE_BELOW_CENTER)
 	_drowsy_hint.visible = Preferences.visual_effects and game.throw_input.enabled and me != null and bool(me.card_effects.get("drowsy", false))
 	_drowsy_hint.position = Vector2((width - _drowsy_hint.size.x) / 2, height / 2 + 58)
 	var has_overlay := _drowsy_hint.visible
@@ -641,7 +696,10 @@ func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: 
 func _update_cards(state: MatchState, waiting: bool, finished: bool) -> void:
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	_card_panel.visible = false
+	_choice_picker.visible = false
+	aim_sector = -1
 	if waiting or finished or me == null or not _card_phase(state): return
+	aim_sector = _aimed_sector(me)
 	if me.pending_card >= 0:
 		# 카드를 꺼내 들면 오른쪽 아래 카드 패널이 이름·대상·"F 로 쓰기"를 다 보여 준다 → 아래 한 줄 안내는 숨긴다(겹침 방지).
 		_show_card_panel(me, _target_name(state, me))
@@ -674,12 +732,14 @@ func _counter_targets(state: MatchState, me: MatchPlayer) -> Array[int]:
 
 
 ## PICK 카드 대상 후보 = 나 말고 모두. 처음 고른 사람은 지금 던지는 사람(내가 던지는 중이면 첫 사람).
+## 나도 고를 수 있는 카드(왕머리 — 카드 목록 "pick_self")는 맨 끝에 나를 붙인다(2026-11-28).
 func _pick_targets(state: MatchState, me: MatchPlayer) -> Array[int]:
 	var ids: Array[int] = []
 	var active: MatchPlayer = state.active_player()
 	if active != null and active.peer_id != me.peer_id: ids.append(active.peer_id)
 	for player in state.players:
 		if player.peer_id != me.peer_id and not ids.has(player.peer_id): ids.append(player.peer_id)
+	if me.pending_card >= 0 and bool(Catalog.card(me.pending_card).get("pick_self", false)): ids.append(me.peer_id)
 	return ids
 
 
@@ -708,10 +768,25 @@ func _target_name(state: MatchState, me: MatchPlayer) -> String:
 		return state.find_player(victim).display_name + _tab_hint() if victim != 0 else "막을 카드가 없음"
 	if int(Catalog.card(me.pending_card).target) == Catalog.Target.PICK:
 		var picked: int = _pick_target(state, me)
+		if picked == me.peer_id: return "나" + _tab_hint()
 		return state.find_player(picked).display_name + _tab_hint() if picked != 0 else "대상 없음"
 	var active: MatchPlayer = state.active_player()
 	if active == null: return "대상 없음"
+	# 2026-11-28 사용자 요청 "대상 안내를 확실하게": '나에게' 카드를 남의 차례에 쓰면 그 사람을 돕고,
+	# 방해 카드를 내 차례에 쓰면 나에게 걸린다 — 그럴 때는 한 번 더 적어 준다(글자색은 _backfires 로 분홍).
+	if _backfires(state, me):
+		return "나 (내 차례라 나에게 걸려요)" if active == me else "%s (지금 던지는 사람 · 상대를 돕게 돼요)" % active.display_name
 	return "나 (지금 던지는 사람)" if active == me else "%s (지금 던지는 사람)" % active.display_name
+
+
+## 꺼내 든 카드가 쓴 사람에게 손해로 걸리는가: '나에게'(SELF) 카드를 남의 차례에, 방해(OPPONENT) 카드를 내 차례에 쓸 때.
+func _backfires(state: MatchState, me: MatchPlayer) -> bool:
+	var active: MatchPlayer = state.active_player()
+	if active == null or me.pending_card < 0 or bool(Catalog.card(me.pending_card).get("aim", false)): return false
+	match int(Catalog.card(me.pending_card).target):
+		Catalog.Target.SELF: return active != me
+		Catalog.Target.OPPONENT: return active == me and Catalog.usable_on_turn(me.pending_card, true)
+	return false
 
 
 ## "(Tab 바꾸기)" 는 정말 바꿀 수 있을 때만 붙인다. 고를 사람이 한 명뿐이면 Tab 은 플레이어 목록이다.
@@ -731,23 +806,38 @@ func _show_card_panel(me: MatchPlayer, target: String) -> void:
 	_card_art.texture = CardFaces.face(type)
 	_card_name.text = str(Catalog.card(type).name)
 	_card_info.text = "%s · %s" % [Catalog.category_name(type), Catalog.timing_text(type)]
+	# 차례 제한이 있는 카드는 언제든 한 줄 더(2026-11-28 사용자 요청 "내 차례에 못 쓰는 안내").
+	if not Catalog.turn_text(type).is_empty(): _card_info.text += " · " + Catalog.turn_text(type)
 	_card_text.text = str(Catalog.card(type).text)
 	_card_target.text = "대상 · " + target
+	_card_target.add_theme_color_override("font_color", Style.PINK if _backfires(game.controller.state, me) else Style.MINT)
 	_choice_label.visible = Catalog.card(type).has("choice")
+	var two_way: bool = str(Catalog.card(type).get("choice", "")) in ["adjust", "parity"]
+	var use_key: String = OS.get_keycode_string(Preferences.interact_key)
 	if _choice_label.visible:
 		var choice: int = int(me.card_effects.get("choice", -1))
-		var value: String = "선택 필요"
-		if choice >= 0:
-			if str(Catalog.card(type).choice) == "adjust": value = "+5" if choice == 0 else "−5"
-			elif str(Catalog.card(type).choice) == "parity": value = "홀" if choice == 0 else "짝"
+		if two_way:
+			# 두 값 카드는 화면 아래 가운데 큰 두 칸(ChoicePicker)이 보여 준다 — 여기는 고른 값만 짧게.
+			var options: Array[String] = choice_options(type)
+			_choice_label.text = "고른 값 · %s" % (options[choice] if choice >= 0 else "아직 안 고름 (Z · X)")
+			_choice_picker.visible = true
+			_choice_picker.show_choice(options, choice,
+				"Z · X 로 고르기" if choice < 0 else "%s 로 쓰기 · Z · X 로 바꾸기" % use_key)
+		else:
+			var board: Array[int] = _board_numbers()
+			if aim_sector >= 0:
+				_choice_label.text = "조준한 칸 · %d (과녁에 파랗게)" % board[aim_sector]
+			elif me.pending_card == _sector_confirmed and choice >= 0:
+				_choice_label.text = "고른 칸 · %d" % board[choice]
 			else:
-				var active: MatchPlayer = game.controller.state.active_player()
-				value = "%d번째 칸 · %d" % [choice + 1, active.layout.numbers[choice]] if active != null else "선택 필요"
-		_choice_label.text = "Z ◀  %s  ▶ X" % value
+				_choice_label.text = "과녁의 칸을 조준하거나 %s 로 판 띄우기" % use_key
 	# 2026-11-21: 준비 시간 0(Rules.READY_SECONDS) → 꺼내면 바로 "F 로 쓰기". 0 나누기를 피한다.
 	var ratio: float = 1.0 if Rules.READY_SECONDS <= 0.0 else clampf((_time - _pending_since) / Rules.READY_SECONDS, 0.0, 1.0)
 	_card_bar.value = ratio * 100.0
-	_card_status.text = "준비 중…" if ratio < 1.0 else "%s 로 %s" % [OS.get_keycode_string(Preferences.interact_key), "구역 고르기" if _needs_sector_pick(me) else "쓰기"]
+	var action: String = "쓰기"
+	if _picks_sector(type) and aim_sector >= 0: action = "%d 칸에 쓰기" % _board_numbers()[aim_sector]
+	elif _needs_sector_pick(me): action = "구역 고르기"
+	_card_status.text = "준비 중…" if ratio < 1.0 else "%s 로 %s" % [use_key, action]
 	_card_status.add_theme_color_override("font_color", Style.GOLD if ratio < 1.0 else Style.MINT)
 	var blocked: String = _blocked_card_reason(me)
 	_card_bar.visible = blocked.is_empty()
@@ -762,7 +852,7 @@ func _blocked_card_reason(me: MatchPlayer) -> String:
 		if game.controller.state.active_player() != me: return "자기 차례에 사용하는 카드입니다"
 	if me.pending_card >= 0 and Catalog.card(me.pending_card).has("choice"):
 		if game.controller.state.phase != MatchState.Phase.AIMING: return "발사 전에 사용하는 카드입니다"
-		if int(me.card_effects.get("choice", -1)) < 0: return "Z · X로 값을 먼저 선택하세요"
+		if int(me.card_effects.get("choice", -1)) < 0: return "Z 또는 X 로 값을 먼저 고르세요"
 	var state: MatchState = game.controller.state
 	var active: MatchPlayer = state.active_player()
 	if active == null or me.pending_card < 0: return ""
@@ -977,7 +1067,7 @@ func _prompt_for(focus: Dictionary) -> Array:
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	var card_keys: Array = []
 	if me != null and _card_phase(state) and not me.hand.is_empty():
-		card_keys = [[key, "구역 고르기" if _needs_sector_pick(me) else "카드 쓰기"]] if me.pending_card >= 0 else [["휠 · Q · E", "카드 꺼내기"]]
+		card_keys = [[key, "%d 칸에 쓰기" % _board_numbers()[aim_sector] if aim_sector >= 0 else ("구역 고르기" if _needs_sector_pick(me) else "카드 쓰기")]] if me.pending_card >= 0 else [["휠 · Q · E", "카드 꺼내기"]]
 		if not _blocked_card_reason(me).is_empty(): card_keys = [["Q · E", "다른 카드 선택"]]
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
@@ -1058,7 +1148,16 @@ func use_lifted_card() -> bool:
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	if me == null or me.pending_card < 0: return false
 	if not _blocked_card_reason(me).is_empty(): return true
-	# 구역 카드는 F 로 먼저 팝업을 띄운다(칸을 고르면 _update_picker 가 이어서 쓴다).
+	# 구역 카드: 과녁의 칸을 조준하고 있으면 그 칸으로 바로 쓴다(값이 상태로 돌아오면 _update_picker 가 이 함수를 다시 불러 쓴다).
+	# 이미 그 칸이 상태에 들어와 있으면 다시 보내지 않고 아래로 내려가 쓴다 — 안 그러면 보내기만 되풀이한다.
+	var aimed_ready: bool = me.pending_card == _sector_confirmed and int(me.card_effects.get("choice", -1)) == aim_sector
+	if _picks_sector(me.pending_card) and aim_sector >= 0 and not aimed_ready:
+		game.controller.request_card("choice", aim_sector)
+		_sector_confirmed = me.pending_card
+		_use_after_pick = me.pending_card
+		_use_after_sector = aim_sector
+		return true
+	# 조준한 칸이 없으면 F 로 판 팝업을 띄운다(칸을 고르면 _update_picker 가 이어서 쓴다).
 	# 막힌 카드(발사 뒤·이미 적용 중)는 위에서 걸러 팝업부터 뜨지 않게 한다.
 	if _needs_sector_pick(me):
 		_picker_request = me.pending_card
@@ -1106,9 +1205,12 @@ func _bar(fill: Color, thickness: int) -> ProgressBar:
 
 func _cycle_choice(me: MatchPlayer, step: int) -> void:
 	if me.pending_card < 0 or not Catalog.card(me.pending_card).has("choice"): return
-	var count: int = 2 if str(Catalog.card(me.pending_card).choice) in ["adjust", "parity"] else 20
+	var two_way: bool = str(Catalog.card(me.pending_card).choice) in ["adjust", "parity"]
+	var count: int = 2 if two_way else 20
 	var previous: int = int(me.card_effects.get("choice", -1))
 	var chosen: int = (0 if step > 0 else count - 1) if previous < 0 else posmod(previous + step, count)
+	# 두 값 카드는 넘기기가 아니라 바로 고르기다: Z = 왼쪽 칸(+5 · 홀), X = 오른쪽 칸(−5 · 짝) — 화면 두 칸 아래 키캡과 같다.
+	if two_way: chosen = 0 if step < 0 else 1
 	game.controller.request_card("choice", chosen)
 	# Z·X 로 직접 골랐으면 F 는 팝업 없이 바로 쓴다.
 	_sector_confirmed = me.pending_card

@@ -80,7 +80,10 @@ const DART_HITS_TO_FALL: int = 2
 const STRAY_HIT_STUN: float = 1.0
 ## 고무 다트: 과녁에 맞고 튕겨 다시 꽂히기까지(초)와 튕겨 가는 거리(과녁 반지름 비율). 시연값.
 const RUBBER_SECONDS: float = 0.35
-const RUBBER_REACH := Vector2(0.15, 0.35)
+## 비행 계산(solve_throw)이 과녁 모양을 볼 시각(지금부터 초). 음수 = 계산한 비행 시간 그대로. _solve 가 다시 계산할 때만 쓴다.
+var solve_landing_in: float = -1.0
+## 2026-11-28 사용자 요청 "튕기는 게 잘 안 보인다": 예전 0.15~0.35 에서 40% 넓혔다.
+const RUBBER_REACH := Vector2(0.21, 0.49)
 ## 다트를 던질 수 있는 단계(조준·비행·정산). 카드 충전·테이블 집합·대기 중에는 다트를 꺼내지 않는다.
 const DART_PHASES: Array[MatchState.Phase] = [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT, MatchState.Phase.SETTLING]
 
@@ -316,6 +319,18 @@ func restart_turn() -> void:
 	_begin_turn()
 
 
+## 이번 차례에 남은 투척 시간(초).
+func time_left() -> float:
+	return maxf(_turn_end - _now(), 0.0)
+
+
+## 무효로 타이머 감소를 되돌린다: 줄였던 시간을 다시 붙인다.
+func add_time(seconds: float) -> void:
+	_turn_end += seconds
+	if state.phase == MatchState.Phase.AIMING:
+		_phase_end = _turn_end
+
+
 ## 타이머 감소 카드: 남은 조준 시간을 ratio 배로 줄인다(그래도 floor_seconds 는 남긴다). 줄인 뒤 남은 초.
 func cut_timer(ratio: float, floor_seconds: float) -> float:
 	var left: float = maxf(_turn_end - _now(), 0.0)
@@ -364,6 +379,10 @@ func _solve(peer_id: int, aim: Vector2, charge: float) -> Dictionary:
 		if not _flight_input.has("pattern"): _flight_input.pattern = CardCatalog.special_offsets(_random)
 		offsets.assign(_flight_input.pattern)
 	var flights: Array[Dictionary] = []
+	# 날아가는 중에 다시 계산하면(redirect_flight) 꽂히는 시각은 그대로(_phase_end)다 → 비행 계산(solve_throw)도
+	# 과녁 모양을 그 시각으로 봐야 한다. 예전엔 "지금 + 처음부터 다시 잰 비행 시간"으로 봐서, 비행 중에 분리·회전 카드가
+	# 걸리면 조각에 맞았다고 계산한 다트가 실제 꽂히는 순간엔 틈이라 0점이 되기도 했다(2026-11-28 피자 분리 판정).
+	solve_landing_in = maxf(0.0, _phase_end - _now()) if state.phase == MatchState.Phase.FLIGHT else -1.0
 	for index in range(offsets.size()):
 		var offset: Vector2 = offsets[index]
 		var one: Dictionary = _call_solve(adjusted + offset, charge, peer_id, CardCatalog.POWER_SPEED_MULTIPLIER if mods.get("power", false) else 1.0, pierce)
@@ -376,6 +395,7 @@ func _solve(peer_id: int, aim: Vector2, charge: float) -> Dictionary:
 		one["power"] = bool(mods.get("power", false))
 		one["pierce"] = pierce
 		flights.append(one)
+	solve_landing_in = -1.0
 	var data: Dictionary = flights[0].duplicate()
 	data["flights"] = flights
 	data.points = 0
@@ -512,7 +532,11 @@ func _begin_cards(before: String = "") -> void:
 	var dealt: int = 0
 	for player in state.players:
 		while player.hand.size() < CardHandRules.HAND_LIMIT:
-			var type: int = _draw_card()
+			# 같은 카드는 손패에 SAME_CARD_LIMIT 장까지(2026-11-29).
+			var full: Array[int] = []
+			for held: int in player.hand:
+				if player.hand.count(held) >= CardHandRules.SAME_CARD_LIMIT and held not in full: full.append(held)
+			var type: int = _draw_card(full)
 			if type < 0: break
 			player.hand.append(type)
 			dealt += 1
@@ -526,10 +550,10 @@ func _begin_cards(before: String = "") -> void:
 
 
 ## 카드 한 장 뽑기(방 설정 비율). 무효(×0)가 나오면 다시 뽑는다 — 무효는 _deal_single_nullify 로만 들어온다. 못 뽑으면 -1.
-func _draw_card() -> int:
+func _draw_card(exclude: Array[int] = []) -> int:
 	var nullify: int = CardCatalog.type_of(NULLIFY_ID)
 	for attempt in range(REDRAW_LIMIT):
-		var type: int = room_settings.draw_card(_random) if room_settings.social_lobby else CardCatalog.random_type(_random)
+		var type: int = room_settings.draw_card(_random, exclude) if room_settings.social_lobby else CardCatalog.random_type(_random)
 		if type != nullify:
 			return type
 	return -1

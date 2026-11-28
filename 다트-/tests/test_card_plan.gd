@@ -91,11 +91,14 @@ func _run() -> void:
 	restored.apply_snapshot(layout.to_snapshot())
 	_check(restored.to_snapshot() == layout.to_snapshot(), "점수 표 스냅샷 왕복")
 	layout.reset()
-	var shape: Dictionary = Chaos.pose(1.2, -1, 1.0, -1, 1.5, 1.5, 0.75, Vector2.UP)
+	# 이동 나이 = 왕복 주기의 1/4 → 가장 멀리 간 자리(진폭). 2026-11-28 주기·진폭을 바꿔도 같은 뜻으로 검사한다.
+	var shape: Dictionary = Chaos.pose(1.2, -1, 1.0, -1, 1.5, 1.5, Chaos.MOVE_PERIOD / 4.0, Vector2.UP)
 	var original := Vector2(0.35, 0.45)
 	var shown: Vector2 = (original + Chaos.offset_at(original, shape)).rotated(shape.angle) + Vector2(shape.move)
 	_check(Chaos.locate(shown, shape).distance_to(original) < 0.0001, "회전+피자+좌우+상하+이동 역변환")
-	_check(is_equal_approx(Chaos.half_split_amount(1.5), 0.18) and is_equal_approx(Vector2(shape.move).length(), 0.25), "분리 1.5초·이동 진폭")
+	_check(is_equal_approx(Chaos.half_split_amount(Chaos.HALF_SPLIT_OPEN), Chaos.HALF_SPLIT_MAX) and is_equal_approx(Vector2(shape.move).length(), Chaos.MOVE_AMPLITUDE), "분리 다 벌어짐·이동 진폭")
+	# 2026-11-28 사용자 요청 값: 축 분리 더 넓고 빠르게, 이동 80% 멀리·2배 빠르게, 회전 2배.
+	_check(Chaos.HALF_SPLIT_MAX > 0.18 and Chaos.HALF_SPLIT_OPEN < 1.5 and is_equal_approx(Chaos.MOVE_AMPLITUDE, 0.45) and is_equal_approx(Chaos.MOVE_PERIOD, 1.5) and is_equal_approx(Chaos.SPIN_SPEED, 1.8), "분리·이동·회전 새 값")
 	var right_shutter: Dictionary = Chaos.pose(-1, 1, -1, 1, -1, -1, -1, Vector2.RIGHT, 1)
 	_check(Chaos.score(Vector2(0.4, 0.1), right_shutter, layout) == 0 and Chaos.score(Vector2(-0.4, 0.1), right_shutter, layout) > 0, "오른쪽 셔터 판정")
 	var random := RandomNumberGenerator.new()
@@ -176,9 +179,21 @@ func _run() -> void:
 	var flight_count: int = controller._pending_hit.flights.size()
 	_check(flight_count in [2, 3] and controller._pending_hit.points == flight_count * 20, "특수 다트는 2~3개 실제 비행과 점수 합산")
 	_match_use(controller, 0, "power_up")
-	_check(controller._pending_hit.flights.size() == flight_count and is_equal_approx(controller._pending_hit.flights[0].speed, 1.3), "비행 중 힘 증가는 묶음 패턴 보존·속도 1.3배")
+	_check(controller._pending_hit.flights.size() == flight_count and is_equal_approx(controller._pending_hit.flights[0].speed, 2.0), "비행 중 힘 증가는 묶음 패턴 보존·속도 2배")
 	_match_use(controller, 0, "dart_size")
 	_check(controller._pending_hit.flights.all(func(flight: Dictionary) -> bool: return flight.large), "비행 중 크기 증가도 모든 다트에 반영")
+	# 2026-11-28 사용자 "특수 다트로 추가된 다트도 과녁에 맞으면 점수가 들어가게": 실제로 꽂히는 순간(_land_dart)의 점수가
+	# 모든 발의 칸 점수 합인지 본다(위 검사는 비행 계산의 points 만 더한다).
+	controller.cards.developer_clear_effects()
+	_match_use(controller, 0, "special_dart")
+	controller._launch(1, Vector2(0.3, 0.1), 0.5, 2)
+	var landing_flights: Array = controller._pending_hit.flights.duplicate(true)
+	var expected_total: int = 0
+	for flight: Dictionary in landing_flights:
+		expected_total += BoardScorer.score(Vector2(float(flight.x), float(flight.y)), controller.state.active_player().layout)
+	controller._land_dart()
+	_check(landing_flights.size() >= 2 and expected_total > 0 and is_equal_approx(float(controller.state.last_hit.points), expected_total),
+		"특수 다트: 추가 다트도 꽂힌 칸 점수가 모두 들어간다(%d발 · 기대 %d · 실제 %s)" % [landing_flights.size(), expected_total, controller.state.last_hit.points])
 	controller.queue_free()
 	await process_frame
 	print("FAIL: card plan" if failed else "PASS: card plan arithmetic, decimal wins, random distributions, score table, composed geometry, area, round lifetime and hand shuffle")

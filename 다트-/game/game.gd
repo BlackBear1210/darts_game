@@ -16,8 +16,11 @@ var _screen_fx: CanvasLayer
 ## 카드별 코드는 이 두 파일에만 있다 — 게임 화면(GameView)은 붙이고 불러 주기만 한다.
 const CardWorld = preload("res://game/match/card_world.gd")
 const CardScreenEffects = preload("res://game/match/card_screen_effects.gd")
+## 바람 카드가 걸린 동안 레인에 흐르는 바람 줄기(2026-11-29).
+const WindStreaks = preload("res://game/match/wind_streaks.gd")
 var card_world: Node3D
 var _card_screen: CanvasLayer
+var _wind_streaks: Node3D
 var _last_quality: int = -1
 ## 아수라장 다트 머신(2026-11-07): 과녁 회전·피자 분리·셔터의 모양 계산(판정과 화면이 같은 함수).
 ## 예전 "가림판" 카드의 파란 상자(_cover)는 머신 셔터가 대신한다.
@@ -254,6 +257,9 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 			_card_screen = CardScreenEffects.new()
 			_card_screen.name = "CardScreenEffects"
 			add_child(_card_screen)
+			_wind_streaks = WindStreaks.new()
+			_wind_streaks.name = "WindStreaks"
+			add_child(_wind_streaks)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_apply_state()
@@ -369,6 +375,13 @@ func _sync_hand_fan() -> void:
 					_fan.set_card(slot, hand[slot])
 			else:
 				_fan.remove_card(slot)
+	# 지금 차례에 못 쓰는 카드(남의 차례 전용·내 차례 전용)는 어둡게 — 다트 단계에만(2026-11-28).
+	var dimmed: Array[int] = []
+	var thrower: MatchPlayer = controller.state.active_player() if controller.state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT] else null
+	if me != null and thrower != null:
+		for slot in range(hand.size()):
+			if hand[slot] >= 0 and not CardCatalog.usable_on_turn(hand[slot], thrower == me): dimmed.append(slot)
+	_fan.dimmed_slots = dimmed
 	var pending_slot: int = me.pending_slot if me != null else -1
 	if pending_slot != _fan.lifted_slot:
 		if pending_slot >= 0: _fan.lift(pending_slot)
@@ -960,11 +973,16 @@ func _process(delta: float) -> void:
 	if Preferences.visual_effects and dizzy > 0:
 		var strength: float = dizzy * (0.15 if Preferences.reduced_motion else 1.0)
 		var time: float = Time.get_ticks_msec() / 1000.0
-		camera.rotation.z += sin(time * 1.7) * deg_to_rad(15.0) * strength
+		# 2026-11-28 사용자 요청: 좌우로 20% 더 기울게(15° → 18°).
+		camera.rotation.z += sin(time * 1.7) * deg_to_rad(18.0) * strength
 		camera.h_offset = sin(time * 1.13) * 0.12 * strength
 	# 화면 카드(정전·딸꾹질·유체이탈·망원경·원샷). 조준(아래 aim_at)보다 먼저 — 카메라가 흔들리면 조준도 흔들린다.
 	if _card_screen != null:
 		_card_screen.apply(camera, local, state.active_player(), delta)
+	if _wind_streaks != null:
+		var thrower: MatchPlayer = state.active_player() if state.phase in MatchController.DART_PHASES else null
+		var push: float = float(thrower.card_effects.get("push", 0.0)) if thrower != null and Preferences.visual_effects else 0.0
+		_wind_streaks.show_wind(push, delta)
 	_apply_charge_zoom(delta)
 	_punish_camera()
 	if seat_cards != null:
@@ -987,10 +1005,8 @@ func _process(delta: float) -> void:
 		if current != null:
 			table.board.show_layout(current.layout)
 	_show_chaos(delta)
-	var marked_sector: int = -1
-	if local.identity.pending_card >= 0:
-		var card: Dictionary = CardCatalog.card(local.identity.pending_card)
-		if str(card.get("choice", "")) == "sector": marked_sector = int(local.identity.card_effects.get("choice", -1))
+	# 구역 카드를 든 동안: 조준한 칸 → 직접 고른 칸(LoungeHud.shown_sector, 2026-11-28 조준해서 고르기).
+	var marked_sector: int = lounge_hud.shown_sector(local.identity) if lounge_hud != null else -1
 	# 이미 쓴 지목 카드(구역 지목 = 무작위 · 더블 오어 낫싱)가 노리는 칸 — 모두의 화면에 보인다.
 	if marked_sector < 0 and state.active_player() != null:
 		marked_sector = int(state.active_player().card_effects.get("marked_sector", -1))
@@ -1009,7 +1025,6 @@ func _process(delta: float) -> void:
 	# 조준 집중(2026-11-28): 좌클릭 충전 중에는 1인칭 손패가 화면 아래로 비켜 과녁을 가리지 않는다(HUD 와 같은 값).
 	if _fan != null and lounge_hud != null and lounge_hud.has_method("aim_focus"):
 		_fan.tuck = lounge_hud.aim_focus()
-	if _card_screen != null: _card_screen.light_board(camera, table.board)
 	# 머리 위 이름표 왼쪽 마이크(보이기만, 화면마다 따로): 조용 · 말하는 중 · 내가 음소거한 사람. 봇은 목소리가 없어 숨긴다.
 	var voice: VoiceChat = session.voice if session != null else null
 	for id: int in actors:
@@ -1295,9 +1310,22 @@ func _show_score_popup(hit: Dictionary) -> void:
 	var bust: bool = str(hit.get("reason", "")).begins_with("버스트")
 	# 지뢰를 밟았거나(지뢰 심기) 점수를 뺏겼으면(가로채기·반띵) 한마디를 바꿔 "MISS"로 보이지 않게 한다(2026-11-21).
 	var note: String = ""
-	if int(hit.get("mine_hits", 0)) > 0: note = "MINE!"
+	if int(hit.get("mine_hits", 0)) > 0:
+		note = "MINE!"
+		_explode_mine(hit.target)
 	elif float(hit.get("taken", 0.0)) > 0.0: note = "%s TAKEN" % ScorePopup.number_text(-float(hit.taken))
+	# 갈라진 과녁의 틈(보조판)에 꽂혔다 → "MISS" 대신 "GAP!"(2026-11-28 사용자 요청 "피자 분리 판정을 확실하게").
+	elif (hit.get("flights", [hit]) as Array).all(func(flight: Dictionary) -> bool: return bool(flight.get("infill_hit", false))): note = "GAP!"
 	ScorePopup.spawn(self, hit.target, float(hit.get("points", 0)), table.board.global_basis.z, bust, note, TableView.CEILING_HEIGHT)
+
+
+## 지뢰가 터졌다(모든 화면): 큰 불꽃 + 쾅 소리 + 과녁이 크게 흔들린다. 지뢰 위치는 터질 때 처음 드러난다.
+func _explode_mine(at: Vector3) -> void:
+	BurstFx.spawn(self, "explosion", at, table.board.global_basis.z * 1.5)
+	BurstFx.spawn(self, "sparks", at, table.board.global_basis.z)
+	Sfx.play_at(self, "crack", at, 4.0, 0.5)
+	Sfx.play_at(self, "pop", at, 0.0, 0.6)
+	_board_shake = 2.5
 
 
 ## [개발자 모드] 나를 투척선 뒤로 옮긴다. 방장이 자리를 소유하므로 방장 화면에서만 뜻이 있다.
@@ -1396,6 +1424,12 @@ func _setup_card_world() -> void:
 func freeze_player(peer_id: int, seconds: float) -> void:
 	if multiplayer.is_server():
 		_stun_until[peer_id] = maxf(float(_stun_until.get(peer_id, 0.0)), controller._now() + seconds)
+
+
+## [방장] 무효로 속박을 되돌렸다 — 바로 다시 움직일 수 있다.
+func unfreeze_player(peer_id: int) -> void:
+	if multiplayer.is_server():
+		_stun_until.erase(peer_id)
 
 
 func _frozen(peer_id: int) -> bool:
@@ -1615,7 +1649,8 @@ func _show_throw(data: Dictionary) -> void:
 	for flight: Dictionary in data.get("flights", [data]):
 		var dart := DART_SCENE.instantiate() as DartView
 		_darts.add_child(dart)
-		dart.size_multiplier = DartView.LARGE_SIZE if bool(flight.get("large", false)) else 1.0
+		dart.size_multiplier = DartView.LARGE_FLIGHT_SIZE if bool(flight.get("large", false)) else 1.0
+		dart.launch_size = DartView.LARGE_SIZE if bool(flight.get("large", false)) else -1.0
 		# 힘 증가 카드: 다트 뒤로 바람 줄기가 빨려 들어가듯 흐른다(겉모습 — 빠르기는 방장 계산 그대로).
 		dart.powered = bool(flight.get("power", false))
 		dart.pierced = bool(flight.get("pierce", false))
@@ -1664,7 +1699,7 @@ func _redirect_throw(data: Dictionary) -> void:
 			_flying_darts.append(dart)
 		var dart: DartView = _flying_darts[index]
 		if is_instance_valid(dart):
-			dart.size_multiplier = DartView.LARGE_SIZE if bool(flight.get("large", false)) else 1.0
+			dart.size_multiplier = DartView.LARGE_FLIGHT_SIZE if bool(flight.get("large", false)) else 1.0
 			dart.pierced = bool(flight.get("pierce", false))
 			dart.victim_id = int(flight.get("victim", 0))
 			var remaining := float(data.remaining)
@@ -1699,12 +1734,21 @@ func _on_dart_landed(at: Vector3, hit_board: bool, dart: DartView = null) -> voi
 	if dart != null and is_instance_valid(dart) and absf(at.z - TableView.BOARD_CENTER.z) < 0.03:
 		var radius: float = BoardLayout.RADIUS * TableView.BOARD_SCALE
 		table.board.pin(dart, Vector2(at.x - TableView.BOARD_CENTER.x, at.y - TableView.BOARD_CENTER.y) / radius, dart.pierced)
+	elif dart != null and is_instance_valid(dart) and hit_board and _in_board_gap(at):
+		# 머신 구멍 안, 과녁 면보다 뒤(갈라진 틈 사이 보조판)에 꽂힌 0점 다트는 빠져 떨어진다 — 모인 조각에 꽂힌 것처럼 보이지 않게.
+		dart.drop_out()
 	if hit_board:
 		_board_shake = 1.0
 		BurstFx.spawn(self, "cork", at, table.board.global_basis.z)
 		Sfx.play_at(self, "thunk", at, 0.0, randf_range(0.92, 1.08))
 	else:
 		Sfx.play_at(self, "bounce", at, -4.0)
+
+
+## 다트가 멈춘 자리가 머신 구멍 안이면서 과녁 면보다 뒤(갈라진 틈 사이 보조판)인가.
+func _in_board_gap(at: Vector3) -> bool:
+	var from_center := Vector2(at.x - TableView.BOARD_CENTER.x, at.y - TableView.BOARD_CENTER.y)
+	return at.z < TableView.BOARD_CENTER.z - 0.03 and from_center.length() <= BoardChaos.WINDOW_RADIUS * BoardLayout.RADIUS * TableView.BOARD_SCALE
 
 
 func _clear_darts() -> void:
@@ -1787,7 +1831,8 @@ func solve_dart(aim: Vector2, charge: float, peer_id: int = 0, speed_multiplier:
 			return _flight_result(start, collision.position, maxf(hit_time, 0.01), Vector2.INF, 0, reason)
 		if crosses_board or crosses_infill:
 			var hit := Vector2(point.x - TableView.BOARD_CENTER.x, point.y - TableView.BOARD_CENTER.y) / radius
-			var shape: Dictionary = controller.cards.shape_now(time) if controller.cards != null and controller.state.active_player() != null else BoardChaos.rest()
+			var shape_time: float = controller.solve_landing_in if controller.solve_landing_in >= 0.0 else time
+			var shape: Dictionary = controller.cards.shape_now(shape_time) if controller.cards != null and controller.state.active_player() != null else BoardChaos.rest()
 			if crosses_board:
 				var guarded := not pierce and BoardChaos.covered(hit, shape)
 				shape.cover = false

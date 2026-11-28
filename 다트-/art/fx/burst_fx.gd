@@ -33,6 +33,8 @@ const KINDS := {
 	"confetti": {"count": 42, "size": Vector3(0.035, 0.002, 0.026), "speed": Vector2(1.0, 3.0), "up": 3.0, "life": 2.6, "rest": true, "colors": ["ff6b5b", "37d9bf", "ffc845", "9b77b9", "4e92bd", "fff3dc"]},
 	"stars": {"count": 6, "size": Vector3(0.05, 0.05, 0.05), "speed": Vector2(0.6, 1.0), "up": 1.2, "life": 0.9, "rest": false, "colors": ["ffe66b", "fff3dc"]},
 	"sparks": {"count": 16, "size": Vector3(0.018, 0.018, 0.018), "speed": Vector2(1.5, 3.5), "up": 1.0, "life": 0.5, "rest": false, "colors": ["ffe66b", "ff9a3c", "fff3dc"]},
+	# 지뢰가 터질 때(2026-11-28 사용자 요청 "지뢰 구역을 꽂으면 터지는 효과"): 불꽃보다 크고 많이, 빨강·주황·노랑 + 그을음.
+	"explosion": {"count": 34, "size": Vector3(0.045, 0.045, 0.045), "speed": Vector2(2.0, 5.0), "up": 1.4, "life": 0.85, "rest": false, "colors": ["fff1a8", "ffb02e", "ff6a1a", "e0361b", "3a3330"]},
 }
 
 static var _materials: Dictionary = {}
@@ -71,7 +73,7 @@ func _build(kind: String, push: Vector3, tint: Color) -> void:
 	var direction := push.normalized() if push.length() > 0.01 else Vector3.ZERO
 	for index in range(int(spec.count)):
 		var piece := MeshInstance3D.new()
-		piece.mesh = box if kind not in ["splash", "stars", "sparks"] else _round_mesh(spec.size.x)
+		piece.mesh = box if kind not in ["splash", "stars", "sparks", "explosion"] else _round_mesh(spec.size.x)
 		var color: Color = Color(colors[index % colors.size()]) if not colors.is_empty() else tint
 		if kind == "glass":
 			color = tint.lerp(Color.WHITE, rng.randf_range(0.0, 0.35))
@@ -266,7 +268,7 @@ static func _material(color: Color, kind: String) -> StandardMaterial3D:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		if kind == "glass":
 			material.albedo_color.a = 0.8
-	if kind in ["stars", "sparks", "glint"]:
+	if kind in ["stars", "sparks", "glint", "explosion"]:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.emission_enabled = true
 		material.emission = color

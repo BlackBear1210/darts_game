@@ -17,7 +17,8 @@ extends RefCounted
 
 ## 회전: 최고 속도(라디안/초)와 그 속도까지 서서히 올라가는 시간(초). 0.9 rad/s ≈ 52°/s → 약 7초에 한 바퀴.
 ## 3발 동안 숫자가 눈에 따라갈 수 있는 빠르기로 시작값을 잡았다(시연값 — 직접 던져 보고 조정).
-const SPIN_SPEED: float = 0.9
+## 2026-11-28 사용자 요청: 예전 0.9 의 2배(약 3.5초에 한 바퀴).
+const SPIN_SPEED: float = 1.8
 const SPIN_RAMP: float = 0.6
 ## 분리: 조각 수와 최대 벌어짐(정규화). 요청서 출발값 0.28m ÷ F5 득점 반지름 0.75m(0.30 × 배율 2.5).
 const GROUP_COUNT: int = 5
@@ -29,15 +30,17 @@ const SPLIT_OPEN: float = 0.8
 const SPLIT_PERIOD: float = 2.6
 const SPLIT_LOW: float = 0.35
 ## 축별 분리 거리와 이동 주기.
-const HALF_SPLIT_MAX: float = 0.18
-const HALF_SPLIT_OPEN: float = 1.5
+## 2026-11-28 사용자 요청 "조금 더 · 더 빠르게 벌어지게": 0.18 → 0.24, 다 벌어지기까지 1.5초 → 0.75초.
+const HALF_SPLIT_MAX: float = 0.24
+const HALF_SPLIT_OPEN: float = 0.75
 ## 한 칸은 18도. 칸 양옆의 철사 경계까지 반 칸 움직여 정렬한다.
 const SEAM_ANGLE := PI / 20.0
 const INDEX_SECONDS := 0.34
 const ZOOM_SECONDS := 0.70
 const INSERT_SECONDS := 0.38
-const MOVE_AMPLITUDE: float = 0.25
-const MOVE_PERIOD: float = 3.0
+## 과녁 이동: 2026-11-28 사용자 요청 — 거리 80% 늘림(0.25 → 0.45), 2배 빠르게(왕복 3초 → 1.5초).
+const MOVE_AMPLITUDE: float = 0.45
+const MOVE_PERIOD: float = 1.5
 const LARGE_RADIUS: float = 0.06
 const AREA_SAMPLES: int = 4096
 static var _area_points := PackedVector2Array()

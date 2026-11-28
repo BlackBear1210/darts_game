@@ -1,3 +1,44 @@
+# 2026-11-29 인수인계 — 무효 되돌리기 구조(Git 에 안 올림)
+
+- 새 카드가 쓰는 순간 무언가를 바꾼다면(과녁·손패·사람·시간) **`effect.undo` 에 되돌릴 값을 적고 `MatchCards._undo` 에 한 갈래**를 더할 것.
+  안 그러면 무효가 상태만 NULLIFIED 로 바꾸고 흔적이 남는다. 끝난 뒤에도 되돌릴 카드면 `RoundRules.UNDO_AFTER_DONE` 에 이름을 넣는다.
+- 과녁 카드는 `BoardLayout.apply_card_change` 의 반환값(perm·numbers·overrides·blocked·hidden)으로 다시 쌓는다 — 숫자 섞기는 자리 순서(perm)라
+  앞 카드를 지워도 뒤 섞기를 다시 걸 수 있다.
+- 차례 바꾸기는 차례를 다시 시작해 다트 턴 번호가 바뀌므로, 쓴 뒤 `effect.turn_serial` 을 새 번호로 고쳐 둔다(`_swap_turn`).
+- 멀티 테스트(`tests/run_multiplayer.py`)는 팀원 11-29 커밋 뒤로 방장이 켜지는 데 ~15초라 기본 12초 대기에서 실패한다(코드 오류 아님).
+
+---
+
+# 2026-11-29 인수인계 — 다트 머신 받침 낮춤(Git 에 안 올림)
+
+- 받침 높이는 `DartPedestal.DECK_DROP`(0.33m) 하나로 내린다. 과녁이 가장 크게·멀리 움직일 때 아래 끝(0.98m)보다 데크(0.95m)가 낮아야
+  과녁이 받침에 묻히지 않는다. `BoardChaos.WINDOW_RADIUS` 나 `BOARD_Y` 를 바꾸면 이 높이도 다시 맞출 것.
+
+---
+
+# 2026-11-29 인수인계 — 과녁 크게 ×1.5 · 기본 방 파티(Git 에 안 올림)
+
+- "머신 구멍"은 그림이 아니라 `BoardChaos.WINDOW_RADIUS`(2.16) 원이다. 과녁 크기·분리·이동이 이 안에 들도록 `fit_window` 가
+  분리·이동 폭을 줄인다(판정도 줄어든 모양 그대로). 캐비닛 폭(양옆 1.2m)보다 커서 화면상으로는 캐비닛 밖으로 나갈 수 있다.
+- 방 만들기 기본 = 파티(`FrontDoor.DEFAULT_PRESET`). 다른 곳의 `RoomSettings.new()` 는 여전히 캐주얼 기본값이다.
+
+---
+
+# 2026-11-28 인수인계 — 카드 정리 피드백 반영(Git 에 안 올림)
+
+- **사용자 지시: 깃에 올리지 말 것.** 작업 트리에만 있다(커밋·푸시 안 함).
+- 차례 제한은 `CardCatalog.turn_rule()`("others"·"mine") 한 곳이다. `MatchCardActions.context_problem`·손패 어둡게(`GameView._sync_hand_fan` →
+  `HandFan.dimmed_slots` → `CardView.set_dim`)·카드 설명(`turn_text`)이 같이 읽는다. 새 차례 제한 카드는 카드 목록에 `"turn"` 만 적으면 된다.
+- `CardView.set_dim` 은 앞면 재질을 어두운 짝(`dim_material_for`)으로 바꾼다 — `material_overlay` 는 1인칭 부채에서 안 보였다.
+- 구역 카드 조준 고르기: `LoungeHud.aim_sector`(매 프레임 `_aimed_sector`) → 과녁 표시는 `LoungeHud.shown_sector` 를 `GameView` 가 읽는다.
+  규칙이 꺼낼 때 넣는 무작위 기본 칸은 이제 과녁에 안 보인다(직접 고르거나 조준한 칸만).
+- 두 값 카드 Z·X 는 넘기기가 아니라 바로 고르기다(Z = 0번 +5·홀, X = 1번 −5·짝 — `RoundRules.use` 의 choice 순서와 같다).
+- 비행 계산이 과녁 모양을 볼 시각: `MatchController.solve_landing_in`(다시 계산할 때만 ≥ 0). `GameView.solve_dart` 가 읽는다.
+- 화면 확인 스크립트: `.godot/card_fix_capture.gd`(Git 제외) → `output/card-fix-20261128/*.png`.
+- 카드 정리 페이지: `output/card-catalog-v01/`(`src/build.py` 의 CHANGED·LATER 표), 카드 JSON 은 `.godot/export_cards.gd` 로 뽑는다.
+
+---
+
 # 2026-11-29 저녁 · 글꼴 · 손 관절 · 코인 · 모니터
 
 - **글꼴은 `ui/lounge_style.gd` `font(kind)` 한 곳**(heading·body = 주아, logo = Impact 계열). 새 UI 는 `Style.font(...)` 를 쓰고 SystemFont 를 새로 만들지 말 것.
@@ -31,6 +72,9 @@
 - 좌클릭 충전 중 `LoungeHUD.aim_focus()` 만큼 HUD 가 흐려진다. 새 HUD 요소는 `_update_focus` 목록에 넣는다.
 - 토큰 개수는 방장이 모아 "tokens" 이벤트로 뿌린다. 토큰이 바뀌는 새 길이면 `GameView._send_tokens("match"|"shop"|"sync")`.
 - UI 색은 `ui/lounge_style.gd` 상수만 쓴다(차콜 네이비·파치먼트·샌드 골드·세이지·브론즈·슬레이트·버건디). [변경·검증 기록](2026-11-28_LED전광판_조준집중_토큰코인_차분한UI.md)
+
+---
+
 
 ---
 

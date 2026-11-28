@@ -34,6 +34,10 @@ const MOUSE_SLOW: float = 0.4
 const MOUSE_FAST: float = 2.2
 const MOUSE_SWITCH_SECONDS := Vector2(0.5, 1.3)
 
+## 졸림 한 번(감았다 뜨기)의 길이(초)와 덜 감을 때 깊이(1 = 완전히 감음).
+const DROWSY_CYCLE: float = 2.6
+const DROWSY_PARTIAL: float = 0.82
+
 ## 지금 걸린 맞힌 벌(내 화면). turn_effects.gd 가 정한다.
 var penalty: Penalty = Penalty.NONE
 var drowsy: bool = false
@@ -77,14 +81,16 @@ func _process(delta: float) -> void:
 	_smear_rect.visible = _astigmatism > 0.01
 	sway = move_toward(sway, 1.0 if penalty == Penalty.SWAY else 0.0, delta * 0.8)
 	_update_mouse()
-	# 졸림: 2.6초마다 천천히 감겼다가 번쩍 뜬다.
+	# 졸림: DROWSY_CYCLE 초마다 천천히 감겼다가 번쩍 뜬다. 2026-11-28 사용자 요청 — 한 번은 완전히 감아 아무것도 안 보이고,
+	# 다음 번은 예전처럼 가운데 틈을 남기고 덜 감는다. 이 둘을 번갈아 한다.
 	var target: float = 0.0
 	if drowsy:
-		var cycle: float = fmod(_time, 2.6) / 2.6
-		target = smoothstep(0.35, 0.85, cycle) * 0.82 if cycle < 0.9 else 0.0
+		var cycle: float = fmod(_time, DROWSY_CYCLE) / DROWSY_CYCLE
+		target = smoothstep(0.3, 0.75, cycle) * drowsy_depth(_time) if cycle < 0.9 else 0.0
 	var closing: bool = target > eyelid and eyelid > 0.1
-	eyelid = move_toward(eyelid, target, delta * (0.9 if target > eyelid else 6.0))
-	var height: float = get_viewport().get_visible_rect().size.y * 0.5 * eyelid
+	eyelid = move_toward(eyelid, target, delta * (1.4 if target > eyelid else 6.0))
+	# 다 감으면 위아래 눈꺼풀이 조금 겹치게 덮는다(가운데 한 줄 틈이 비치지 않게).
+	var height: float = get_viewport().get_visible_rect().size.y * 0.5 * eyelid * (1.02 if eyelid > 0.97 else 1.0)
 	_top.offset_bottom = height
 	_bottom.offset_top = -height
 	_sleep_blur = move_toward(_sleep_blur, 0.35 if drowsy and closing else 0.0, delta * 5.0)
@@ -92,6 +98,11 @@ func _process(delta: float) -> void:
 	_smear_rect.visible = _astigmatism > 0.01 or _sleep_blur > 0.01
 	_top.visible = eyelid > 0.005
 	_bottom.visible = _top.visible
+
+
+## 이번 졸림에서 눈을 얼마나 감나: 짝수 번째는 완전히(1), 홀수 번째는 틈을 남기고(DROWSY_PARTIAL).
+static func drowsy_depth(time: float) -> float:
+	return 1.0 if int(floor(time / DROWSY_CYCLE)) % 2 == 0 else DROWSY_PARTIAL
 
 
 ## 마우스 벌: 정해진 간격마다 감도를 느림·빠름 사이에서 갑자기 바꾼다(같은 쪽이 두 번 연달아 나오지 않게 번갈아).

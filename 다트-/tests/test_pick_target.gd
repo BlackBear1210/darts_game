@@ -44,6 +44,10 @@ func _check(id: String, mine: bool) -> void:
 	var state: MatchState = controller.state
 	var me: MatchPlayer = await _lift(id, mine)
 	assert(me.pending_card == Catalog.type_of(id), "%s 를 꺼내 들지 못했다" % id)
+	# 소매치기는 내 손패가 7장 가득이면 못 쓴다(2026-11-28 사용자 요청) → 가득일 때 막히는지 보고, 한 칸 비워서 검사한다.
+	if id == "pickpocket":
+		assert(me.hand.size() == CardHandRules.HAND_LIMIT and "가득" in hud._blocked_card_reason(me), "소매치기: 손패가 가득이면 막혀야 한다 — %s" % hud._blocked_card_reason(me))
+		me = await _lift(id, mine, true)
 	# 소매치기는 손패가 있는 사람만 고를 수 있다 → 봇 손패를 채워 둔다.
 	for player in state.players:
 		if player.peer_id != 1 and player.hand.is_empty(): player.hand.append(Catalog.type_of("plus_10"))
@@ -69,15 +73,35 @@ func _check(id: String, mine: bool) -> void:
 		if id == "pickpocket": changed = player.hand.size() < int(hands[player.peer_id])
 		if changed: landed.append(player.peer_id)
 	assert(landed == [chosen], "%s (내 차례 %s): %d 에게 걸려야 하는데 %s" % [id, mine, chosen, landed])
+	# 왕머리는 나도 고를 수 있다(2026-11-28 사용자 요청) — 후보 맨 끝이 나이고, 나를 고르면 내 머리만 커진다.
+	if id == "big_head":
+		me = await _lift(id, mine)
+		picks = hud._pick_targets(state, me)
+		assert(picks.back() == 1, "왕머리 후보에 내가 있어야 한다: %s" % [picks])
+		hud._pick = 1
+		assert(hud._target_name(state, me).begins_with("나"), "나를 고르면 대상이 '나'로 보여야 한다")
+		var head_before: Dictionary = {}
+		for player in state.players: head_before[player.peer_id] = float(player.card_effects.get("head_scale", 1.0))
+		hud.use_lifted_card()
+		await create_timer(0.4).timeout
+		var grown: Array[int] = []
+		for player in state.players:
+			if not is_equal_approx(float(player.card_effects.get("head_scale", 1.0)), float(head_before[player.peer_id])): grown.append(player.peer_id)
+		assert(grown == [1], "왕머리를 나에게 쓰면 내 머리만 커져야 한다: %s" % [grown])
+		controller.cards.developer_clear_effects()
 
 
-## 내 손패 첫 칸에 카드를 놓고 꺼내 든다. mine = 내 차례로 둘 것인가.
-func _lift(id: String, mine: bool) -> MatchPlayer:
+## 내 손패 첫 칸에 카드를 놓고 꺼내 든다. mine = 내 차례로 둘 것인가. free_slot = 둘째 칸을 비워 둔다(소매치기).
+func _lift(id: String, mine: bool, free_slot: bool = false) -> MatchPlayer:
 	var cards: RefCounted = controller.cards
 	var seat: int = cards.peers.find(1)
 	controller.state.turn_index = 0 if mine else 1
 	cards.rules.lower(seat)
 	cards.rules.seats[seat].slots[0] = null
+	# 앞선 검사(소매치기·랜덤 카드)로 빈 칸이 생겼을 수 있다 → 다시 7장으로 채운 뒤 필요하면 한 칸만 비운다.
+	for index in range(1, CardHandRules.HAND_LIMIT):
+		if cards.rules.seats[seat].slots[index] == null: cards.rules.place(seat, index, cards.rules.new_card(Catalog.type_of("wind")))
+	if free_slot: cards.rules.seats[seat].slots[1] = null
 	cards.rules.place(seat, 0, cards.rules.new_card(Catalog.type_of(id)))
 	cards.rules.lift(seat, 0, controller._now())
 	cards._sync()

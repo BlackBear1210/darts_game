@@ -39,11 +39,11 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 		return ""
 	var mine: bool = active.peer_id == caster
 	var aiming: bool = state.phase == MatchState.Phase.AIMING
+	# 차례 제한은 카드 목록의 "turn" 한 곳에서 온다(손패를 어둡게 하는 화면 안내와 같은 값, 2026-11-28).
+	if Catalog.turn_rule(type) == "others" and mine: return "내 차례에는 못 쓴다"
+	if Catalog.turn_rule(type) == "mine" and not mine: return "내 차례에만 쓸 수 있다"
 	match str(data.effect):
-		"steal", "half":
-			if mine: return "내 차례에는 못 쓴다"
 		"timer_cut":
-			if mine: return "내 차례에는 못 쓴다"
 			if not aiming: return "조준 중일 때만 쓸 수 있다"
 		"swap_turn":
 			if not aiming: return "조준 중일 때만 쓸 수 있다"
@@ -58,8 +58,13 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 		"mine":
 			if int(me.card_effects.get("mine_count", 0)) >= MINE_LIMIT: return "지뢰는 경기당 %d개까지" % MINE_LIMIT
 		"pickpocket":
+			# 2026-11-28 사용자 요청: 내 손패가 7장 가득이면(소매치기 카드 포함) 못 쓴다.
+			if me.hand.size() >= CardHandRules.HAND_LIMIT: return "내 손패가 %d장 가득이라 못 쓴다" % CardHandRules.HAND_LIMIT
 			var victim: MatchPlayer = state.find_player(target)
 			if victim != null and victim.hand.is_empty(): return "그 사람은 카드가 없다"
+			# 같은 카드는 손패에 2장까지(2026-11-29) — 내가 이미 2장씩 가진 카드뿐이면 훔칠 게 없다.
+			if victim != null and not victim.hand.any(func(card: int) -> bool: return me.hand.count(card) < CardHandRules.SAME_CARD_LIMIT):
+				return "훔칠 수 있는 카드가 없다(같은 카드는 2장까지)"
 	# 구역을 고르는 카드는 지금 던지는 사람의 판을 바꾸므로 조준 중에만 쓴다.
 	# 지뢰 심기는 예외다 — 경기 끝까지 남는 카드라 아무 때나 심고, 칸만 고르면 된다.
 	if Catalog.card(type).has("choice") and str(Catalog.card(type).effect) != "mine" and not aiming:
@@ -93,24 +98,29 @@ func apply(effect, caster: int, target: int) -> String:
 			if spot < 0 or spot > 19:
 				spot = _random.randi_range(0, 19)
 			cards.mines.append(spot)
+			effect.undo["spot"] = spot
 			var stacked: int = cards.mines.count(spot)
 			effect.result = "지뢰 %d개째" % cards.mines.size()
 			return "보이지 않는 지뢰를 심음" if stacked == 1 else "같은 칸에 지뢰 %d겹" % stacked
 		"swap_turn":
-			return _swap_turn(caster, cards)
+			return _swap_turn(caster, cards, effect)
 		"skip_turn":
 			var next: MatchPlayer = next_player(state)
 			if next == null:
 				return ""
 			skips.append(next.peer_id)
+			effect.undo["peer"] = next.peer_id
 			effect.result = "%s 건너뜀 예약" % next.display_name
 			return "%s의 다음 차례를 건너뜀" % next.display_name
 		"timer_cut":
+			var before: float = controller.time_left()
 			var left: float = controller.cut_timer(TIMER_RATIO, TIMER_FLOOR)
+			effect.undo["seconds"] = maxf(before - left, 0.0)
 			effect.result = "남은 %.0f초" % left
 			return "남은 시간 %.0f초로" % left
 		"pickpocket":
 			var card = cards.rules.steal_card(cards.peers.find(target), cards.peers.find(caster))
+			if card != null: effect.undo = {"card": card, "from": cards.peers.find(target), "to": cards.peers.find(caster)}
 			effect.result = "1장 훔침" if card != null else "훔칠 카드 없음"
 			return "카드 한 장 슬쩍!" if card != null else "훔칠 카드가 없었다"
 		"bind", "pull":
@@ -118,6 +128,7 @@ func apply(effect, caster: int, target: int) -> String:
 			if controller.card_world.is_valid():
 				victim = int(controller.card_world.call(str(effect.kind), {"peer_id": caster}))
 			var hit: MatchPlayer = state.find_player(victim)
+			if hit != null: effect.undo["victim"] = victim
 			effect.result = "빗나감" if hit == null else "%s 명중" % hit.display_name
 			if hit == null:
 				return "빗나감"
@@ -136,7 +147,7 @@ func take_skip(peer_id: int) -> bool:
 ## 차례 바꾸기: 아직 안 던진 사람이 지금 던지는 사람과 자리를 바꾼다(지금 던지는 사람이 쓰면 다음 사람과).
 ## 차례를 넘겨준 사람의 "차례 동안" 효과는 대기로 돌리고, 같은 차례 번호(turn_index)에서 새 사람으로 다시 시작한다.
 ## 라운드가 끝나면 MatchController 가 자리 순서로 되돌린다.
-func _swap_turn(caster: int, cards) -> String:
+func _swap_turn(caster: int, cards, effect) -> String:
 	var controller: MatchController = cards.controller
 	var state: MatchState = controller.state
 	var me: MatchPlayer = state.find_player(caster)
@@ -151,4 +162,24 @@ func _swap_turn(caster: int, cards) -> String:
 	state.players[index] = other
 	cards.reorder()
 	controller.restart_turn()
+	# 차례를 다시 시작하면 다트 턴 번호가 바뀐다 → 바꾼 카드도 새 다트 턴의 카드로 적어야 무효로 되돌릴 수 있다(2026-11-29).
+	effect.turn_serial = cards.rules.turn_serial
+	effect.undo = {"caster": caster, "other": other.peer_id}
 	return "%s와 차례를 바꿈" % other.display_name
+
+
+## 무효로 차례 바꾸기를 되돌린다: 두 사람 자리를 다시 바꾸고 원래 던지던 사람의 차례를 다시 시작한다.
+func undo_swap(effect) -> void:
+	var cards = _owner.get_ref()
+	if cards == null: return
+	var controller: MatchController = cards.controller
+	var state: MatchState = controller.state
+	var first: int = state.players.find(state.find_player(int(effect.undo.get("caster", 0))))
+	var second: int = state.players.find(state.find_player(int(effect.undo.get("other", 0))))
+	if first < 0 or second < 0: return
+	cards.rules.pause_turn(cards.peers.find(state.players[state.turn_index].peer_id))
+	var held: MatchPlayer = state.players[first]
+	state.players[first] = state.players[second]
+	state.players[second] = held
+	cards.reorder()
+	controller.restart_turn()
