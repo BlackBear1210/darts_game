@@ -21,6 +21,8 @@ var state := MatchState.new()
 var local_peer_id: int = 0
 var solve_throw: Callable
 var rebound_contact: Callable
+## [2026-11-29 요청 ④] 다트가 손님(NPC) 몸에 맞은 발을 확정할 때 부르는 GameView 함수. npc_hit(npc_path, thrower_id). 없으면 0점만.
+var npc_hit: Callable
 ## 테이블 집합 판정용 GameView 함수. check_seated(peer_id) -> bool, force_seat(peer_id). 없으면 집합을 바로 끝낸다.
 var check_seated: Callable
 ## 투척 위치 판정용 GameView 함수. in_throw_zone(peer_id) -> bool. 없으면 위치를 보지 않는다(씬 없는 시험).
@@ -597,15 +599,19 @@ func _land_dart() -> void:
 	var won: bool = false
 	# 몸에 맞은 발은 "○○ 몸에 맞음!" 이라고 적힌 채로 둔다(점수 식으로 덮지 않는다).
 	var victims: Array[int] = []
+	# [요청 ④] 과녁 앞을 가로지르던 손님(NPC)에게 막힌 발: "손님 몸에 맞음!" 글을 지키고(점수 식으로 덮지 않는다) 손님이 화낸다.
+	var npc_paths: Array[String] = []
 	for flight: Dictionary in _pending_hit.get("flights", [_pending_hit]):
 		var victim: int = int(flight.get("victim", 0))
 		if victim != 0 and victim not in victims: victims.append(victim)
+		var npc_path: String = str(flight.get("npc_victim", ""))
+		if not npc_path.is_empty() and npc_path not in npc_paths: npc_paths.append(npc_path)
 	var victim_id: int = victims[0] if not victims.is_empty() else 0
 	if cards != null:
 		var result: Dictionary = cards.score(cards.landing_points(_pending_hit), _pending_hit)
 		_pending_hit.points = result.points
 		_pending_hit.taken = float(result.get("taken", 0.0))
-		if victim_id == 0:
+		if victim_id == 0 and npc_paths.is_empty():
 			_pending_hit.reason = "버스트 · 차례 시작 점수로 복귀" if result.bust else str(result.formula) + "점"
 		if result.bust: state.darts_left = 0
 		won = result.win
@@ -613,6 +619,8 @@ func _land_dart() -> void:
 		state.active_player().score += int(_pending_hit.points)
 	state.last_hit = _pending_hit.duplicate()
 	_pending_hit.clear()
+	if npc_hit.is_valid():
+		for npc_path in npc_paths: npc_hit.call(npc_path, state.active_player().peer_id)
 	if victim_id != 0:
 		for victim in victims: _body_blocked(victim)
 	else:

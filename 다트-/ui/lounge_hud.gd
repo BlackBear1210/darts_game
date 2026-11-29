@@ -518,6 +518,8 @@ func _process(delta: float) -> void:
 	_charge.visible = charge >= 0.0
 	_charge.value = charge * 100.0
 	_charge.position = Vector2((width - 180) / 2, height / 2 + 34)
+	# [2026-11-29 요청 ①] 내 차례인데 투척선을 넘었으면 충전 막대를 회색으로 — 지금 당기는 건 점수 투척이 아니다(경고 배지와 함께).
+	_charge.modulate = Color(0.55, 0.55, 0.58, 0.85) if game.has_method("oche_over") and game.oche_over() else Color.WHITE
 	_drowsy_hint.visible = Preferences.visual_effects and game.throw_input.enabled and me != null and bool(me.card_effects.get("drowsy", false))
 	_drowsy_hint.position = Vector2((width - _drowsy_hint.size.x) / 2, height / 2 + 58)
 	var has_overlay := _drowsy_hint.visible
@@ -961,6 +963,8 @@ func _prompt_for(focus: Dictionary) -> Array:
 		"volume": return [[key, "주크박스 볼륨 %d%% · 누를 때마다 한 단계" % roundi(float(lounge.music.volume) * 100)]]
 		"link": return [[key, "YouTube 링크 넣기"], ["B", "음악 플레이어 열기"]]
 		"prop": return [[key, "%s 잡기" % lounge.prop_name(int(focus.get("index", 0)))]]
+		# [요청 ④] 돌아다니는 손님이 든 음식·병.
+		"steal": return [[key, "손님의 %s 뺏기 · 화낼지도!" % lounge.prop_name(int(focus.get("index", 0)))]]
 		"wardrobe": return [[key, "꾸미기 방 들어가기 · 장신구·상의 색·바지"]]
 		"claw", "gacha", "hoop": return [[key, lounge.machine_prompt(game.controller.local_peer_id, str(focus.kind))]]
 		# 도면 v3 건드리기(종·통·과녁·축음기): 소리 + 흔들림.

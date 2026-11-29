@@ -18,15 +18,19 @@ static func table_spot(actor: Node3D) -> Vector3:
 		return counter
 	return Vector3.INF
 
+## 입 자리(월드). 머리 뼈가 지금 움직인 만큼 따라간다(고개를 젖히면 입도 따라 올라간다).
+## [2026-11-29 요청 ⑤] 병 마시기(LoungeWorld._hold_frame)도 같은 입 자리를 쓰려고 place 에서 떼어 냈다(결과는 같다).
+static func mouth(motion: CharacterMotion) -> Vector3:
+	var layer := motion._layer
+	var rig := layer.get_skeleton()
+	var head := rig.get_bone_global_pose(layer._head)
+	return rig.to_global(head*(rig.get_bone_global_rest(layer._head).affine_inverse()*Vector3(0,1.475,-0.186)))
+
 static func place(actor: Node3D, motion: CharacterMotion, base: Vector3, progress: float, weight: float) -> Transform3D:
 	var curve := smoothstep(0.08,0.38,progress)*(1.0-smoothstep(0.61,0.91,progress))
 	var tip := smoothstep(0.27,0.47,progress)*(1.0-smoothstep(0.55,0.76,progress))
 	var model := motion._model
-	var layer := motion._layer
-	var rig := layer.get_skeleton()
-	var head := rig.get_bone_global_pose(layer._head)
-	var mouth := rig.to_global(head*(rig.get_bone_global_rest(layer._head).affine_inverse()*Vector3(0,1.475,-0.186)))
-	var end := mouth+model.global_basis*Vector3(0.005,-0.045,-0.063)
+	var end := mouth(motion)+model.global_basis*Vector3(0.005,-0.045,-0.063)
 	var frame := Transform3D(model.global_basis.orthonormalized()*Basis(Vector3.RIGHT,0.65*tip),base.lerp(end,curve)+Vector3.UP*0.035*sin(PI*curve))
 	motion.mug_frame = frame
 	motion.mug_weight = weight

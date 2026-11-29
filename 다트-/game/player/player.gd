@@ -56,6 +56,12 @@ const MIC_GAP: float = 0.06
 const SPEAKER_PULSE: float = 0.3
 ## 이름표 글자 폭의 절반(m). 글자가 바뀔 때 다시 재서 마이크를 그 왼쪽에 붙인다.
 var _label_half: float = 0.2
+## [2026-11-29 요청 ②] 화면 이름표(ui/name_plates.gd)가 대신 그리는가. 켜지면 예전 3D 글자(Label3D)·마이크 그림은 숨긴다.
+## 글자 내용(_label.text)은 그대로 갱신한다 — 시험(test_score_wall "차례")과 화면 없는 서버가 읽는다.
+var screen_plate: bool = false
+## 마이크 상태(set_mic 이 넣는다): -1 숨김 · 0 조용 · 1 말하는 중 · 2 음소거. 화면 이름표가 읽는다.
+var mic_state: int = -1
+var mic_level: float = 0.0
 
 var identity: MatchPlayer
 var seated: bool = false
@@ -179,6 +185,35 @@ func _refresh_label() -> void:
 	_label.modulate = COLORS[identity.seat].lightened(0.7 if _throwing_turn else 0.35)
 	var font: Font = _label.font if _label.font != null else ThemeDB.fallback_font
 	_label_half = font.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT).x * LABEL_PIXEL * 0.5
+	_label.visible = not screen_plate
+
+
+## [요청 ②] 화면 이름표용: 이름 옆 꼬리표(차례 · 슬로우 · 엿보는 중 · 꾸미는 중). 3D 글자와 같은 기준이다.
+func plate_tags() -> PackedStringArray:
+	var tags := PackedStringArray()
+	if identity == null:
+		return tags
+	if identity.speed_scale < 1.0: tags.append("슬로우")
+	if _peek_tagged: tags.append("엿보는 중")
+	if dressing: tags.append("꾸미는 중")
+	return tags
+
+
+## [요청 ②] 지금 차례인가(화면 이름표가 금빛 테두리 + 다트 표시로 강조한다).
+func is_throwing_turn() -> bool:
+	return _throwing_turn
+
+
+## [요청 ②] 이름표를 띄울 머리 위 점(월드). 숙이기·앉기·쓰러짐·키 카드까지 예전 3D 이름표 자리 그대로다.
+func name_anchor() -> Vector3:
+	return _label.global_position
+
+
+## [요청 ②] 화면 이름표로 바꾼다(GameView 가 화면이 있을 때 켠다). 3D 글자·마이크 그림을 숨긴다.
+func use_screen_plate(on: bool) -> void:
+	screen_plate = on
+	_label.visible = not on
+	if _speaker != null and on: _speaker.visible = false
 
 
 ## 기본 몸짓은 위치·자세·속도로 만들고, 선택 모션은 방장이 승인한 감정표현 이벤트로 시작한다.
@@ -299,7 +334,10 @@ func _turn_body_in_chair(delta: float) -> void:
 ## state: -1 숨김(봇 — 목소리가 없다) · 0 조용 · 1 말하는 중(level 0~1 = 목소리 크기만큼 커진다) · 2 내가 음소거한 사람.
 ## 캐릭터와 같은 레이어라 내 마이크는 내 화면에 안 보인다(내 상태는 Tab 목록·HUD).
 func set_mic(state: int, level: float = 0.0) -> void:
-	if state < 0:
+	mic_state = state
+	mic_level = level
+	# 화면 이름표가 마이크를 같이 그린다(3D 그림은 만들지 않는다).
+	if state < 0 or screen_plate:
 		if _speaker != null: _speaker.visible = false
 		return
 	if _speaker == null:

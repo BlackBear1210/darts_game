@@ -208,6 +208,9 @@ func _process(_delta: float) -> void:
 		throw_status = "다트 발사 중"
 	elif state.phase == MatchState.Phase.SETTLING:
 		throw_status = "착탄 정산 중"
+	elif not in_zone and game.has_method("oche_over") and game.oche_over():
+		# [2026-11-29 요청 ①] 다트 홀 안이지만 투척선 앞(과녁 쪽)에 서 있다 — 어디로 가야 하는지 콕 집어 말한다.
+		throw_status = "투척선을 넘었어요 · 선 뒤로 물러나야 점수 투척이 됩니다"
 	elif not in_zone:
 		throw_status = "다트 홀로 이동하세요 · 투척선 뒤에서만 던질 수 있습니다"
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:

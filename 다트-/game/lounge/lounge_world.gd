@@ -49,6 +49,7 @@ const CAPSULE_BURST: float = 4.0
 ## 한 모금 = DRINK_SECONDS 동안 병을 입으로 올려(HOLD → MOUTH) 병목이 얼굴 쪽으로 DRINK_TIP 만큼 기울었다가 내려온다.
 ## 박자는 CharacterRig.drink_curve 하나로 맞춘다(팔·고개·1인칭 카메라·병이 같이 움직인다). 마시기 쿨다운(1.5초)보다 짧아야 한다.
 const MugMotion = preload("res://art/characters/mug_motion.gd")
+const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const DRINK_SECONDS: float = 1.3
 ## 든 소품 자리(눈 기준, 몸 방향): 평소 = 오른손 앞 아래, 마실 때 = 입 앞.
 const HOLD_OFFSET := Vector3(0.3, -0.25, -0.55)
@@ -58,6 +59,41 @@ const MOUTH_OFFSET := Vector3(0.05, -0.1, -0.27)
 const FIRST_PERSON_MOUTH := Vector3(0.12, -0.17, -0.42)
 ## 병을 기울이는 최대 각도(라디안, 약 110도 — 병 바닥이 하늘로). +X 축으로 돌리면 병목이 얼굴(+Z) 쪽으로 온다.
 const DRINK_TIP: float = 1.9
+## ── 손에 쥐는 자리(2026-11-29 사용자 요청 ⑤ "병이나 오브젝트 상호작용 시 손으로 잡는 효과 — 지금은 캐릭터 앞에 떠 있어 보임") ──
+## 예전: 맥주잔만 오른손이 손잡이를 잡았고, 나머지(병·공·큐대·인형·캡슐)는 눈앞 한 점(HOLD_OFFSET)에 떠 있었다.
+##   손은 제 몸짓대로 따로 움직여서 "물건이 몸 앞에 둥둥 떠 있는" 것처럼 보였다.
+## 이제: 소품을 "오른손이 들고 다니는 자리"에 두고 오른손을 그 소품의 집는 점까지 뻗게 한다
+##   (맥주잔 방식 그대로 — art/characters/character_prop_grip.gd 가 팔을 IK 로 뻗고 손가락을 오므린다).
+##   grasp = 소품 자기 좌표에서 손(엄지·검지 사이)이 집는 점 · hand = 그 점이 오는 자리(몸 기준 m: x 오른쪽 · y 눈높이에서 · z 앞이 −)
+##   tilt = 들고 있을 때 기울기(라디안, 몸 기준 X 앞뒤 · Y 돌림 · Z 좌우) · wide = 큰 쥐기(공·인형 — 손가락을 덜 오므린다)
+##   weight = 무게감(0 가벼움 ~ 1 무거움). 가벼우면 손을 따라 통통 튀고, 무거우면 느리게 따라오며 덜 흔들린다(_hold_frame 의 용수철).
+## 1인칭(내 화면)에서는 내 몸이 안 보이므로 1인칭 손(art/characters/first_person_hand_view.gd)이 같은 표의 grasp·tilt·wide 로 쥔다.
+## 숫자는 2026-11-29 3인칭·1인칭 사진으로 맞춘 값(소품 크기: 병 0.37m 높이·몸통 반지름 0.07 · 공 반지름 0.06 · 농구공 0.12 · 큐대 1.42m).
+const HOLDS := {
+	# 맥주잔: 3인칭은 예전 길(MugMotion — 탁자에 내려놓기까지)을 그대로 쓰고, 이 줄은 1인칭 손만 쓴다. grasp = 손잡이(PropGrip.HANDLE).
+	"mug": {"grasp": Vector3(0.108, 0.016, 0), "hand": Vector3(0.15, -0.39, -0.38), "tilt": Vector3.ZERO, "wide": false, "weight": 0.5},
+	# fp = 1인칭에서 집는 점 자리(카메라 기준, 없으면 first_person_hand_view.prop_carry). 병은 목을 쥐어 몸통이 손 아래로 길게 내려오므로 더 높게.
+	"bottle": {"grasp": Vector3(0, 0.13, 0), "hand": Vector3(0.17, -0.45, -0.33), "tilt": Vector3(-0.1, 0, -0.06), "wide": false, "weight": 0.6, "fp": Vector3(0.2, -0.1, -0.46)},
+	"ball": {"grasp": Vector3(0.04, 0, 0), "hand": Vector3(0.18, -0.46, -0.33), "tilt": Vector3.ZERO, "wide": true, "weight": 0.5},
+	"cue": {"grasp": Vector3(0, -0.3, 0), "hand": Vector3(0.2, -0.52, -0.27), "tilt": Vector3(-0.3, 0, -0.14), "wide": false, "weight": 0.9},
+	"hoop_ball": {"grasp": Vector3(0.08, 0, 0), "hand": Vector3(0.2, -0.47, -0.36), "tilt": Vector3.ZERO, "wide": true, "weight": 0.8},
+	"plush": {"grasp": Vector3(0.08, 0.06, 0), "hand": Vector3(0.18, -0.45, -0.34), "tilt": Vector3(0, -0.6, 0), "wide": true, "weight": 0.1},
+	"capsule": {"grasp": Vector3(0.045, 0, 0), "hand": Vector3(0.18, -0.45, -0.33), "tilt": Vector3.ZERO, "wide": true, "weight": 0.2},
+	# 음식(요청 ③). 햄버거·파이는 옆을 쥐고, 핫도그는 가운데를 집어 앞을 보게, 도넛은 고리를 세워 집는다.
+	"burger": {"grasp": Vector3(0.06, 0.0, 0), "hand": Vector3(0.18, -0.45, -0.34), "tilt": Vector3.ZERO, "wide": true, "weight": 0.3},
+	"fries": {"grasp": Vector3(0.05, -0.02, 0), "hand": Vector3(0.18, -0.45, -0.33), "tilt": Vector3(0, -0.3, 0), "wide": true, "weight": 0.2},
+	"hotdog": {"grasp": Vector3(0.03, 0.0, 0), "hand": Vector3(0.17, -0.45, -0.34), "tilt": Vector3(0, 0.15, 0), "wide": false, "weight": 0.2},
+	"donut": {"grasp": Vector3(0.055, 0.0, 0), "hand": Vector3(0.17, -0.44, -0.33), "tilt": Vector3(1.35, 0, 0), "wide": false, "weight": 0.1},
+	"pie": {"grasp": Vector3(0.085, 0.0, 0), "hand": Vector3(0.19, -0.46, -0.36), "tilt": Vector3(0.2, 0, 0), "wide": true, "weight": 0.35},
+	"slushie": {"grasp": Vector3(0.045, 0.0, 0), "hand": Vector3(0.17, -0.45, -0.33), "tilt": Vector3.ZERO, "wide": true, "weight": 0.35},
+}
+## 집어 드는 순간(초): 처음 GRAB_REACH 비율 동안 손만 소품 쪽으로 뻗고(소품은 제자리), 그 뒤 소품이 손과 함께
+## 들고 다니는 자리로 작은 포물선(GRAB_ARC m)을 그리며 올라온다. 예전엔 F 를 누르는 순간 소품이 눈앞으로 순간이동했다.
+const GRAB_SECONDS: float = 0.3
+const GRAB_REACH: float = 0.4
+const GRAB_ARC: float = 0.07
+## 손 용수철이 뒤처질 수 있는 최대 거리(m) — 순간이동·빠른 회전 때 소품이 팔에서 떨어져 보이지 않게.
+const SWAY_LIMIT: float = 0.07
 ## 튕김 계수(1 = 그대로 튕김). 없는 종류는 튕기지 않고 바로 멈춘다.
 const BOUNCE := {"ball": 0.62, "hoop_ball": 0.66, "capsule": 0.45, "plush": 0.25}
 ## 누운 소품의 바닥 높이(병·큐대는 떨어지면 눕는다).
@@ -87,6 +123,11 @@ const ROUNDHOUSE_DIR := "res://art/environments/roundhouse/"
 ## 소품 → 킬로그 아이콘.
 ## ── NPC 보복(2026-11-15) ── 손님·바텐더·직원(NpcIdle)에게 던진 소품이 맞으면 화내고 되던지기 또는 싸대기.
 const NpcIdle = preload("res://art/pub/npc_idle.gd")
+## [2026-11-29 사용자 요청 ④] 돌아다니며 방해하는 손님(수다 · 장난 던지기 · 과녁 앞 가로지르기 · 음식 들고 다니기).
+## 고르기·걷기·판정은 game/lounge/npc_mischief.gd(방장), 여기서는 소품 쥐여 주기·뺏기·되갚기·다트 맞음을 맡는다.
+const NpcMischief = preload("res://game/lounge/npc_mischief.gd")
+## 다트에 맞은 손님이 달려와 싸대기를 칠 확률(나머지는 화만 낸다).
+const NPC_DART_SLAP_CHANCE: float = 0.45
 ## NPC 몸 판정 캡슐 반지름(m). NPC 는 물리 몸이 없어(art/pub/npc_idle.gd — 충돌 없음) 방장이 선분-캡슐 거리로 잰다.
 const NPC_RADIUS: float = 0.3
 ## 이보다 느리게 닿은 물건(발밑에 툭 놓기 · 맞아서 떨어뜨림)에는 화내지 않는다.
@@ -114,8 +155,27 @@ const NPC_ARC_STEP: float = 0.04
 const NPC_ARC_ARRIVE: float = 0.6
 var _npc_cache: Array[Node3D] = []
 var _npc_cache_theme: int = -2
+## [요청 ④] 돌아다니는 손님 관리자(npc_mischief.gd). _build 에서 만든다.
+var mischief: Node
 
-const FEED_ICONS := {"bottle": "bottle", "mug": "bottle", "ball": "hoop", "cue": "cue", "hoop_ball": "hoop", "plush": "plush", "capsule": "capsule"}
+const FEED_ICONS := {"bottle": "bottle", "mug": "bottle", "ball": "hoop", "cue": "cue", "hoop_ball": "hoop", "plush": "plush", "capsule": "capsule",
+	"burger": "food", "fries": "food", "hotdog": "food", "donut": "food", "pie": "food", "slushie": "food"}
+## ── 음식 던지기·화면 묻음(2026-11-29 사용자 요청 ③) ──
+## 음식은 잡기·던지기가 다른 소품과 같다(F 잡기 · 우클릭 힘 모아 던지기). 다른 점:
+##   - 사람에게 맞으면 그 사람 화면에 음식 종류별로 묻는다(ui/screen_splat.gd) — 방장이 "lounge_splat" 이벤트로 알린다.
+##   - 맞거나 세게(FOOD_SPLAT_SPEED 이상) 바닥·벽에 떨어지면 철퍽 터져 없어지고 RESPAWN 초 뒤 제자리에 새것이 나온다.
+##   - 가볍다: 맞은 사람 스턴은 FOOD_STUN 초로 짧다(웃기게 방해하는 정도 · 넘어뜨리지 않는다).
+## 술·음료(병이 깨지거나 맥주잔이 쏟아짐)도 맞은 사람과 FOOD_SPLASH_REACH 안에 있던 사람 화면에 묻는다.
+const FOOD: Array[String] = ["burger", "fries", "hotdog", "donut", "pie", "slushie"]
+const FOOD_SPLAT_SPEED: float = 3.5
+const FOOD_STUN: float = 0.55
+const FOOD_SPLASH_REACH: float = 1.3
+## 음식이 맞았을 때 킬로그 글.
+const FOOD_FEED := {"burger": "햄버거 명중 · 케첩 범벅!", "fries": "감자튀김 세례!", "hotdog": "핫도그 명중 · 머스터드 범벅!",
+	"donut": "도넛 철퍽!", "pie": "크림파이 정통으로!", "slushie": "슬러시 샤워!"}
+## 음식이 터질 때 튀는 조각 색(BurstFx splash).
+const FOOD_TINT := {"burger": Color("c62a1d"), "fries": Color("f1bf4d"), "hotdog": Color("f6c61f"), "donut": Color("ff7fbd"),
+	"pie": Color("fff4e2"), "slushie": Color("ff4f8a")}
 
 var game: GameView
 var session: NetworkSession
@@ -155,6 +215,12 @@ var _time: float = 0.0
 ## 흔들리는 물건: 노드 → 흔들기 시작 시각(_time 기준). 원래 회전은 _wobble_base 에.
 var _wobbles: Dictionary = {}
 var _wobble_base: Dictionary = {}
+## [요청 ⑤] 소품 번호 → 지난 프레임에 든 사람(바뀌면 집어 드는 몸짓을 새로 시작한다).
+var _held_by: Dictionary = {}
+## 소품 번호 → {"from": 집기 전 자세, "at": 시작 시각, "holder": 든 사람}.
+var _grabs: Dictionary = {}
+## 소품 번호 → [손 자리, 손 빠르기] (무게감 용수철).
+var _sway: Dictionary = {}
 
 func configure(owner: GameView) -> void:
 	game = owner
@@ -180,6 +246,11 @@ func now() -> float:
 # ─────────────────────────────── 만들기 ───────────────────────────────
 
 func _build() -> void:
+	# [요청 ④] 돌아다니는 손님 관리자. 모든 화면에 있고(받은 자리로 보이기) 고르기·걷기는 방장만 한다.
+	mischief = NpcMischief.new()
+	mischief.name = "NpcMischief"
+	mischief.set("lounge", self)
+	add_child(mischief)
 	_build_monitor()
 	_build_jukebox()
 	# 2026-10-31 밤: 예전 자리(x -4.76, 높이 1.3)는 카운터 앞면(x -4.9) 밖 허공이라 병이 떠 보였다 → 바 윗면 위로.
@@ -188,6 +259,14 @@ func _build() -> void:
 	# 맥주잔: 바 컵받침 위(펍 테마 — 오락실에서는 바 그림이 빠진다).
 	for index in range(TableView.BAR_MUGS.size()):
 		_add_prop("mug", TableView.BAR_MUGS[index] + Vector3(0, float(Looks.REST.mug), 0), 0, index)
+	# [요청 ③] 음식: 바 윗면 빈자리(병·맥주잔·종 사이). 두 테마 모두 같은 카운터라(오락실 = 생과일 주스 바) 테마 −1,
+	# 슬러시만 오락실, 크림파이·핫도그는 두 테마 모두. 자리 z 는 BAR_BOTTLES_Z(3.1~5.02)·BAR_MUGS(1.4·1.9·6.2·6.7)·종(0.55)을 비켜 간다.
+	var counter_x: float = TableView.BAR_BOX.end.x - 0.3
+	var foods: Array = [["burger", 1.0, -1], ["fries", 2.45, -1], ["pie", 5.6, -1], ["hotdog", 7.12, -1], ["donut", 2.75, -1], ["slushie", 0.98, 1]]
+	for index in range(foods.size()):
+		var food: Array = foods[index]
+		var kind: String = food[0]
+		_add_prop(kind, Vector3(counter_x - (0.18 if kind in ["donut", "slushie"] else 0.0), TableView.BAR_TOP_Y + float(Looks.REST[kind]), float(food[1])), int(food[2]), index)
 	for index in range(3):
 		_add_prop("ball", Vector3(10.65, 0.91, 3.5 + index * 0.15), 0, index)
 	# 큐대 홈(당구대 옆에 기대 세움). 2026-11-08: 새 큐대 모델(art/props/cue.tscn)은 원점이 길이 한가운데(손잡이 끝 −0.71m)라
@@ -396,6 +475,9 @@ func focus(peer_id: int) -> Dictionary:
 		for index in range(objects.size()):
 			if _usable(index):
 				candidates.append({"kind": "prop", "index": index, "at": objects[index].position})
+			# [요청 ④] 돌아다니는 손님이 든 음식·병은 F 로 뺏을 수 있다(뺏으면 손님이 화내거나 · 다른 걸 던지거나 · 싸대기).
+			elif int(objects[index].holder) <= NpcMischief.NPC_HOLDER and _in_theme(objects[index]):
+				candidates.append({"kind": "steal", "index": index, "at": objects[index].position})
 	var best: Dictionary = {}
 	var dot: float = 0.9
 	for item in candidates:
@@ -470,6 +552,16 @@ func _accept(sender: int, action: String, value: Variant) -> void:
 		objects[index].erase("drank")
 		objects[index].holder = sender
 		objects[index].lying = false
+	elif action == "take" and index == -1 and hit.get("kind") == "steal" and int(objects[int(hit.index)].holder) <= NpcMischief.NPC_HOLDER:
+		# [요청 ④] 손님 손의 음식·병을 뺏는다. 먼저 내 손에 넘기고(손님이 자리로 돌아갈 때 제자리로 되돌리지 않게) 손님 반응을 고른다.
+		index = int(hit.index)
+		objects[index].erase("set_down")
+		objects[index].erase("drank")
+		objects[index].holder = sender
+		objects[index].lying = false
+		var reaction: String = mischief.call("on_stolen", index, sender)
+		var answer: String = {"angry": "손님이 화났다!", "throw": "손님이 다른 걸 집어 던진다!", "slap": "손님이 싸대기 치러 온다!"}.get(reaction, "")
+		feed(str(FEED_ICONS.get(str(objects[index].kind), "food")), actor, ("%s 뺏음! %s" % [prop_name(index), answer]).strip_edges())
 	elif action == "drink" and index >= 0 and objects[index].kind in DRINKS:
 		if time - float(objects[index].get("drank", -10.0)) < 1.5: return
 		objects[index].drank = time
@@ -572,9 +664,14 @@ func _physics_process(delta: float) -> void:
 				object.position = TableView.clamp_floor(holder.position) + Vector3.UP * 0.15
 				object.holder = 0
 	_step_projectiles(delta)
+	mischief.call("step", delta)
 	for index in range(objects.size()):
 		var object: Dictionary = objects[index]
-		if int(object.holder) != 0 and not game.actors.has(int(object.holder)): object.holder = 0
+		var holder_id: int = int(object.holder)
+		# [요청 ④] 손님이 든 소품(holder ≤ NPC_HOLDER)은 그 손님이 보이는 동안 그대로 둔다. 손님이 사라졌으면(테마 바뀜) 제자리로.
+		if holder_id <= NpcMischief.NPC_HOLDER:
+			if mischief.call("npc_for_holder", holder_id) == null: _reset_object(index)
+		elif holder_id != 0 and not game.actors.has(holder_id): object.holder = 0
 		if object.has("set_down"):
 			var owner: PlayerView = game.actors.get(int(object.holder))
 			var spot: Vector3 = object.set_down
@@ -667,6 +764,11 @@ func _hit_world(projectile: Dictionary, at: Vector3, normal: Vector3) -> void:
 		_burst_capsule(index, at, owner, 0)
 		_projectiles.erase(projectile)
 		return
+	# [요청 ③] 음식은 세게 떨어지면 철퍽 터진다(살짝 놓은 것은 그대로 내려놓기).
+	if kind in FOOD and (powered or speed > FOOD_SPLAT_SPEED):
+		_splat_food(index, at, velocity)
+		_projectiles.erase(projectile)
+		return
 	# 농구 기계 경사판에 떨어진 공은 튕기지 않고 바로 앞 받침으로 굴러 내려온다(진짜 오락기처럼 빨리 다시 던지게).
 	if kind == "hoop_ball" and normal.y > 0.5 and Rules.in_hoop_machine(at):
 		_settle(projectile, at, normal)
@@ -708,7 +810,16 @@ func _hit_player(projectile: Dictionary, victim: PlayerView, at: Vector3) -> voi
 	var exclude: Array[RID] = projectile.exclude
 	exclude.append(victim.get_rid())
 	var stun: float = session.room.settings.hit_stun
-	if bool(projectile.get("npc", false)):
+	# [요청 ③] 음식·음료는 맞은 사람 화면에 묻는다(병은 깨질 때만 — 아래 _break 가 묻힌다). 날아온 쪽에 크게.
+	if kind in FOOD or kind == "mug":
+		_send_splat(victim_id, splat_look(object), _splat_side(victim, velocity))
+	if kind in FOOD:
+		stun = minf(stun, FOOD_STUN)
+	if bool(projectile.get("npc", false)) and bool(projectile.get("prank", false)):
+		# [요청 ④] 돌아다니는 NPC 의 장난 던지기: 넘어뜨리지 않고 짧게 멈칫 + 화면 묻음만.
+		stun_until[victim_id] = maxf(float(stun_until.get(victim_id, 0.0)), time + FOOD_STUN)
+		feed(str(FEED_ICONS.get(kind, "food")), null, "%s의 장난! %s" % [str(projectile.get("npc_title", "손님")), str(FOOD_FEED.get(kind, "명중"))], victim)
+	elif bool(projectile.get("npc", false)):
 		# NPC 가 되던진 물건: 던진 사람이든 옆에 있던 사람이든 맞으면 넘어진다(줄 끊긴 인형 — GameView.knock_down).
 		var shove: Vector3 = Vector3(velocity.x, 0, velocity.z).normalized() * NPC_HIT_PUSH + Vector3.UP * 1.0
 		game.knock_down(victim_id, shove)
@@ -726,12 +837,20 @@ func _hit_player(projectile: Dictionary, victim: PlayerView, at: Vector3) -> voi
 	# 임시 밸런스: 맞히면 스턴 시간만큼 소품 회수도 더 늦어진다. 점수 벌점은 팀 확정 전이다.
 	object.available = time + session.room.settings.miss_cooldown + session.room.settings.hit_stun
 	fx("stars", victim.eye_position() + Vector3.UP * 0.25, Vector3.UP, Color.WHITE, "thunk")
-	if kind in FRAGILE and (bool(projectile.powered) or speed > BREAK_HIT_SPEED):
+	# [요청 ④] 손님의 장난 던지기로 맞은 병은 늘 깨진다(술이 화면에 튀는 게 장난의 재미).
+	if kind in FRAGILE and (bool(projectile.powered) or speed > BREAK_HIT_SPEED or bool(projectile.get("prank", false))):
 		_break(index, at, velocity, owner, victim, "")
 		_projectiles.erase(projectile)
 		return
 	if kind == "capsule":
 		_burst_capsule(index, at, owner, victim_id)
+		_projectiles.erase(projectile)
+		return
+	if kind in FOOD:
+		# [요청 ③] 음식은 맞으면 터져 없어진다(잠시 뒤 제자리에 새것).
+		if not bool(projectile.get("npc", false)):
+			feed("food", game.actors.get(owner), str(FOOD_FEED.get(kind, "음식 명중!")), victim)
+		_splat_food(index, at, velocity)
 		_projectiles.erase(projectile)
 		return
 	if not bool(projectile.get("npc", false)):
@@ -760,7 +879,8 @@ func _npcs() -> Array[Node3D]:
 				_npc_cache.append(node as Node3D)
 	var shown: Array[Node3D] = []
 	for npc in _npc_cache:
-		if is_instance_valid(npc) and npc.is_visible_in_tree():
+		# [요청 ④] 트리 밖(테마 전환으로 지워질 차례)인 손님은 빼야 한다 — 트리 밖 노드는 is_visible_in_tree 가 true 일 수 있다.
+		if is_instance_valid(npc) and npc.is_inside_tree() and npc.is_visible_in_tree():
 			shown.append(npc)
 	return shown
 
@@ -826,6 +946,98 @@ func _hit_npc(projectile: Dictionary, npc: Node3D, at: Vector3) -> void:
 		get_tree().create_timer(NpcIdle.ANGER_SECONDS + NpcIdle.THROW_RELEASE).timeout.connect(_npc_throw_back.bind(npc, index, owner, title))
 	else:
 		get_tree().create_timer(NpcIdle.ANGER_SECONDS + NpcIdle.SLAP_DASH).timeout.connect(_npc_slap.bind(npc, owner, title))
+
+
+## [요청 ④] 모든 화면: 돌아다니는 손님 말풍선 · 던지는 몸짓(npc_mischief.gd play_plan).
+func _play_npc_plan(data: Dictionary) -> void:
+	if mischief != null: mischief.call("play_plan", data)
+
+
+## [요청 ④·⑥] 다트 몸 판정·허공 다트 정리에 쓰는 손님 몸들(지금 테마에 보이는 NPC 전부).
+func npc_bodies() -> Array[Node3D]:
+	return _npcs()
+
+
+## [요청 ④ · 방장] 다트가 손님 몸에 맞았다(과녁 앞을 가로지르던 취객 · 라운지에서 그냥 던진 다트).
+## "아야!" 말풍선 + 화내기. 던진 사람이 가까우면 NPC_DART_SLAP_CHANCE 확률로 달려와 싸대기.
+func npc_dart_hit(path: String, thrower_id: int) -> void:
+	var npc := game.get_node_or_null(NodePath(path)) as Node3D
+	if npc == null or bool(npc.get("reacting")):
+		return
+	mischief.call("say", npc, "hit")
+	var thrower: PlayerView = game.actors.get(thrower_id)
+	var mode: String = "angry"
+	if thrower != null and not thrower.fallen and String(npc.name) != "Bartender" \
+			and npc.global_position.distance_to(thrower.global_position) <= NPC_SLAP_REACH and randf() < NPC_DART_SLAP_CHANCE:
+		mode = "slap"
+	var data := {"match_id": game.controller.state.match_id, "npc": path, "mode": mode, "target": thrower_id}
+	_play_npc_react(data)
+	session.receive_game_event.rpc("npc_react", data)
+	if mode == "slap":
+		get_tree().create_timer(NpcIdle.ANGER_SECONDS + NpcIdle.SLAP_DASH).timeout.connect(_npc_slap.bind(npc, thrower_id, "다트 맞은 손님"))
+	feed("dizzy", thrower, "%s 몸에 다트! 화났다" % _npc_title(npc))
+
+
+## [요청 ④ · 방장] 음식을 뺏긴 손님의 되갚기. mode = "angry"(화만) · "throw"(바의 다른 음식·병을 집어 던짐) · "slap"(달려와 싸대기).
+func npc_retaliate(npc: Node3D, target_id: int, mode: String) -> void:
+	var spare: int = -1
+	if mode == "throw":
+		spare = _spare_snack(npc)
+		if spare < 0: mode = "angry"
+	var data := {"match_id": game.controller.state.match_id, "npc": String(game.get_path_to(npc)), "mode": mode, "target": target_id}
+	_play_npc_react(data)
+	session.receive_game_event.rpc("npc_react", data)
+	if mode == "throw":
+		# 손님 손에 쥐여 주고(바에서 손으로 휙 날아온다 — 집어 드는 몸짓), 던지는 몸짓의 팔이 앞으로 나올 때 놓는다.
+		var object: Dictionary = objects[spare]
+		object.holder = NpcMischief.NPC_HOLDER - (mischief.call("guests") as Array).find(npc)
+		object.lying = false
+		object.erase("set_down")
+		object.position = npc.call("hand_point")
+		object.available = now() + NpcIdle.reaction_seconds("throw") + 0.5
+		get_tree().create_timer(NpcIdle.ANGER_SECONDS + NpcIdle.THROW_RELEASE).timeout.connect(npc_prank_throw.bind(npc, spare, target_id))
+	elif mode == "slap":
+		get_tree().create_timer(NpcIdle.ANGER_SECONDS + NpcIdle.SLAP_DASH).timeout.connect(_npc_slap.bind(npc, target_id, "화난 손님"))
+
+
+## 손님이 집어 던질 다른 음식·병(지금 쓸 수 있는 것 중 손님에게 가장 가까운 것). 없으면 −1.
+func _spare_snack(npc: Node3D) -> int:
+	var best: int = -1
+	var best_distance: float = INF
+	for index in range(objects.size()):
+		var kind: String = objects[index].kind
+		if (kind in FOOD or kind == "bottle") and _usable(index):
+			var distance: float = npc.global_position.distance_to(objects[index].position)
+			if distance < best_distance:
+				best_distance = distance
+				best = index
+	return best
+
+
+## [요청 ④ · 방장] 손님의 장난 던지기: 손에 든 소품을 상대 얼굴 쪽으로 포물선으로 던진다(빠르기 일정 → 피할 수 있다).
+## 맞으면 넘어지지 않고 짧게 멈칫 + 화면에 묻음(_hit_player 의 prank). 그사이 뺏겼으면 던지지 않는다.
+func npc_prank_throw(npc: Node3D, index: int, target_id: int) -> void:
+	if not is_instance_valid(npc) or index < 0 or index >= objects.size():
+		return
+	var object: Dictionary = objects[index]
+	if int(object.holder) != NpcMischief.NPC_HOLDER - (mischief.call("guests") as Array).find(npc):
+		return
+	var from: Vector3 = npc.call("hand_point")
+	var target: PlayerView = game.actors.get(target_id)
+	if target == null or target.fallen:
+		object.holder = 0
+		_settle({"index": index}, Vector3(from.x, 0.0, from.z), Vector3.UP)
+		return
+	var aim: Vector3 = target.eye_position() + Vector3.DOWN * 0.12
+	from = npc_release_point(npc, from, aim)
+	var skip: Array[RID] = [target.get_rid()]
+	var velocity: Vector3 = npc_throw_velocity(from, aim, skip)
+	_launch(index, from, velocity, 0, false)
+	_projectiles[-1]["npc"] = true
+	_projectiles[-1]["prank"] = true
+	_projectiles[-1]["npc_title"] = "장난꾸러기 손님"
+	object.available = now() + session.room.settings.miss_cooldown
+	fx("sound", from, Vector3.ZERO, Color.WHITE, "whoosh")
 
 
 ## 모든 화면: NPC 보복 몸짓을 튼다(판정은 방장).
@@ -921,6 +1133,14 @@ func _break(index: int, at: Vector3, velocity: Vector3, owner: int, victim: Play
 	object.position = object.home
 	object.lying = false
 	var thrower: PlayerView = game.actors.get(owner)
+	# [요청 ③] 병이 깨지거나 잔이 쏟아지면 맞은 사람 + 바로 옆(FOOD_SPLASH_REACH m 안, 머리 높이 기준)에 있던 사람 화면에 술·음료가 튄다.
+	# 맥주잔에 맞은 사람은 _hit_player 가 이미 묻혔다.
+	if kind in ["bottle", "mug"]:
+		for peer_id in game.actors:
+			var near: PlayerView = game.actors[peer_id]
+			if near == null or (kind == "mug" and near == victim): continue
+			if near == victim or near.eye_position().distance_to(at) <= FOOD_SPLASH_REACH:
+				_send_splat(int(peer_id), splat_look(object), _splat_side(near, velocity))
 	if kind == "bottle":
 		var tint: Color = [Color("3f9e5a"), Color("8a5a2b"), Color("4fa3c7")][int(object.slot) % 3]
 		fx("glass", at, velocity * 0.3, tint, "glass")
@@ -936,6 +1156,50 @@ func _break(index: int, at: Vector3, velocity: Vector3, owner: int, victim: Play
 	var name: String = "병" if kind == "bottle" else "큐대"
 	if victim != null: feed("broken", thrower, "%s 와장창!" % name, victim)
 	else: feed("broken", thrower, "%s 와장창! · %s" % [name, reason])
+
+## [요청 ③] 음식이 철퍽 터진다: 조각이 튀고(종류별 색) 소품은 잠시 사라졌다가 RESPAWN 초 뒤 제자리에 새것으로.
+func _splat_food(index: int, at: Vector3, velocity: Vector3) -> void:
+	var object: Dictionary = objects[index]
+	var time: float = now()
+	object.broken = time + RESPAWN
+	object.available = time + RESPAWN
+	object.holder = 0
+	object.position = object.home
+	object.lying = false
+	fx("splash", at, velocity * 0.25, FOOD_TINT.get(object.kind, Color.WHITE), "pop")
+
+
+## [요청 ③] 묻는 모양 이름(ui/screen_splat.gd LOOKS 키). 병·잔은 술 설정이면 맥주, 아니면 탄산음료.
+func splat_look(object: Dictionary) -> String:
+	var kind: String = object.kind
+	if kind in ["bottle", "mug"]:
+		return "beer" if session.room.settings.alcohol else "soda"
+	return kind
+
+
+## [요청 ③] 날아온 쪽: 맞은 사람 기준 왼쪽에서 왔으면 −1(왼쪽 화면에 크게) · 오른쪽 +1 · 정면 0.
+static func _splat_side(victim: PlayerView, velocity: Vector3) -> int:
+	var right: Vector3 = Basis(Vector3.UP, victim.rotation.y) * Vector3.RIGHT
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() < 0.5: return 0
+	var across: float = flat.normalized().dot(right)
+	if absf(across) < 0.35: return 0
+	# 오른쪽(+right)으로 날아가는 것은 왼쪽에서 온 것이다.
+	return -1 if across > 0.0 else 1
+
+
+## [방장 → 모두] 화면 묻음 알림. 맞은 사람 화면에서만 그려진다(_play_splat).
+func _send_splat(victim_id: int, look: String, side: int) -> void:
+	var data := {"match_id": game.controller.state.match_id, "victim": victim_id, "look": look, "side": side, "seed": randi()}
+	_play_splat(data)
+	session.receive_game_event.rpc("lounge_splat", data)
+
+
+func _play_splat(data: Dictionary) -> void:
+	if int(data.get("victim", 0)) != game.controller.local_peer_id: return
+	if game.screen_splat == null: return
+	game.screen_splat.splat(str(data.get("look", "")), int(data.get("side", 0)), int(data.get("seed", 0)))
+
 
 ## [방장] 카드 던지기 카드(2026-11-21, game/match/card_world.gd): 카드가 지나간 길(from → to) 가까이 놓인 병·잔·큐대를 깬다.
 ## 들고 있거나 이미 깨진 것·다른 테마 소품은 그대로. 깬 개수를 돌려준다(킬로그는 _break 가 적는다).
@@ -1041,7 +1305,7 @@ func _publish() -> void:
 	# 비교는 "남은 초"로 바꾸기 전 원본 값으로 한다 — 환산한 값(to_public)은 시간이 흘러 늘 달라지므로
 	# 오락실도 원본(claw·gacha·hoop)을 본다.
 	var signature: Array = [objects, music, intoxication, stun_until, effects,
-		_arcade.claw, _arcade.gacha, _arcade.hoop]
+		_arcade.claw, _arcade.gacha, _arcade.hoop, mischief.call("to_public")]
 	if signature == _sent_state and time - _sent_at < RESEND_SECONDS:
 		return
 	_sent_state = signature.duplicate(true)
@@ -1066,7 +1330,9 @@ func public_state() -> Dictionary:
 		if copy.has("drank"): copy.drank = time - float(copy.drank)
 		public_objects.append(copy)
 	var data := {"match_id": game.controller.state.match_id, "objects": public_objects, "music": music, "intoxication": intoxication,
-		"stun": {}, "effects": {}, "arcade": _arcade.to_public()}
+		"stun": {}, "effects": {}, "arcade": _arcade.to_public(),
+		# [요청 ④] 돌아다니는 손님 자리(손님 경로 → [x, y, z, 몸 방향, 걷기, 앉음, 손가락질]).
+		"roam": mischief.call("to_public")}
 	# 시각/스턴 시간은 남은 초로 전달한다. 컴퓨터마다 다른 단조 시계를 공유하지 않는다.
 	for id in stun_until: data.stun[id] = maxf(0, float(stun_until[id]) - time)
 	for id in effects:
@@ -1085,6 +1351,12 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		return
 	if kind == "npc_react":
 		_play_npc_react(data)
+		return
+	if kind == "lounge_splat":
+		_play_splat(data)
+		return
+	if kind == "npc_plan":
+		_play_npc_plan(data)
 		return
 	if kind != "lounge": return
 	var time: float = now()
@@ -1110,6 +1382,7 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		for name in data.effects[id]: list[name] = time + float(data.effects[id][name])
 		effects[int(id)] = list
 	_arcade.from_public(data.get("arcade", {}))
+	mischief.call("from_public", data.get("roam", {}))
 
 # ─────────────────────────────── 보이기(모든 화면) ───────────────────────────────
 
@@ -1120,16 +1393,52 @@ func _process(delta: float) -> void:
 	# 마시는 몸짓은 병을 든 사람에게만 아래에서 다시 넣는다.
 	for view: PlayerView in game.actors.values():
 		view.drink_pose = 0.0
-		if view._rig != null: view._rig.mug_weight = 0.0
+		if view._rig != null:
+			view._rig.mug_weight = 0.0
+			# [요청 ⑤] 쥐는 자리 값은 맥주잔 기본값으로 되돌려 두고, 소품을 든 사람만 아래에서 다시 넣는다.
+			var grip: RefCounted = view._rig._layer.prop_grip
+			if grip != null:
+				grip.handle = PropGrip.HANDLE
+				grip.wide = false
+				grip.hold_up = Vector3.UP
+	# [요청 ④] 돌아다니는 손님도 소품을 손에 쥔다 — 사람과 같이 쥐는 자리를 기본값으로 되돌려 두고, 든 손님만 아래에서 다시 넣는다.
+	for npc: Node3D in mischief.call("guests"):
+		var npc_motion: Variant = npc.get("_motion")
+		if npc_motion == null or (npc_motion as CharacterMotion)._layer.prop_grip == null: continue
+		var npc_grip: RefCounted = (npc_motion as CharacterMotion)._layer.prop_grip
+		npc_grip.handle = PropGrip.HANDLE
+		npc_grip.wide = false
+		npc_grip.hold_up = Vector3.UP
+		if bool(npc.get("roaming")) or bool(npc.get("reacting")):
+			(npc_motion as CharacterMotion).mug_weight = 0.0
+			npc_grip.mug = 0.0
 	for index in range(mini(objects.size(), visuals.size())):
 		var object: Dictionary = objects[index]
 		var visual: Node3D = visuals[index]
 		visual.visible = _in_theme(object) and time >= float(object.get("broken", 0.0))
+		# [요청 ⑤] 든 사람이 바뀐 순간 = 집어 드는 순간. 지금(집기 전) 자세에서 손으로 올라오기 시작한다.
+		var holder_id: int = int(object.holder)
+		if int(_held_by.get(index, 0)) != holder_id:
+			_held_by[index] = holder_id
+			_sway.erase(index)
+			if holder_id != 0: _grabs[index] = {"from": visual.global_transform, "at": time, "holder": holder_id}
+			else: _grabs.erase(index)
 		if not visual.visible: continue
+		if holder_id <= NpcMischief.NPC_HOLDER:
+			var carrier: Node3D = mischief.call("npc_for_holder", holder_id)
+			if carrier != null:
+				visual.global_transform = _npc_hold_frame(carrier, index, object, delta)
+				continue
 		var actor: PlayerView = game.actors.get(int(object.holder))
 		if actor != null:
 			var progress: float = drink_progress(object, time)
 			actor.drink_pose = progress
+			# [요청 ⑤] 내 화면이 1인칭이면 내 몸은 안 보이니(렌더 층) 경기 세계의 소품도 숨기고
+			# 1인칭 손(game.gd _animate_hand → first_person_hand_view.hold_prop)이 같은 소품을 손에 쥐어 보여 준다.
+			var mine: bool = actor.identity != null and actor.identity.peer_id == game.controller.local_peer_id
+			if mine and game.first_person_prop_hand():
+				visual.visible = false
+				continue
 			if object.kind == "mug" and actor._rig != null and actor._rig._layer.prop_grip != null:
 				var carry := actor._model.to_global(Vector3(0.15,actor.eye_position().y-actor.global_position.y-0.39,-0.38))
 				var base := carry
@@ -1139,6 +1448,13 @@ func _process(delta: float) -> void:
 				if object.has("set_down"):
 					grasp -= smoothstep(0.92,1.0,progress)
 				visual.global_transform = MugMotion.place(actor,actor._rig,base,progress,grasp)
+			elif mine and game.first_person_view():
+				# 1인칭인데 3D 손이 없는 실행(헤드리스 · 2D 손 설정): 예전처럼 카메라 기준 자리에 둔다.
+				# 몸 기준 쥐기(_hold_frame)는 몸 각도가 0.05초마다만 바뀌어 화면에서 소품이 떨린다(2026-11-26 깜빡임 수정 유지 —
+				# tests/test_lounge_props.gd "고개를 돌려도 손에 든 병은 화면에서 제자리").
+				visual.transform = _held_transform(actor, progress)
+			elif actor._rig != null and actor._rig._layer.prop_grip != null and HOLDS.has(object.kind):
+				visual.global_transform = _hold_frame(actor, index, object, progress, delta)
 			else:
 				visual.transform = _held_transform(actor, progress)
 			continue
@@ -1211,6 +1527,84 @@ func drink_progress(object: Dictionary, time: float) -> float:
 	if object.kind not in DRINKS or not object.has("drank"): return 0.0
 	var progress: float = (time - float(object.drank)) / DRINK_SECONDS
 	return progress if progress > 0.0 and progress < 1.0 else 0.0
+
+
+## [요청 ⑤] 손에 쥔 소품 자세(3인칭 — 남의 화면, 내가 3인칭 카메라일 때). 오른손도 여기에 맞춰 뻗는다.
+##   1) 들고 다니는 자리: HOLDS.hand(몸 기준)에 집는 점이 오게, HOLDS.tilt 만큼 기울여 둔다.
+##   2) 마실 때(병): 집는 점이 입 앞으로 올라가고 병 윗부분이 얼굴 쪽으로 넘어간다(CharacterRig.drink_curve 박자 — 머리·몸짓과 같은 박자).
+##   3) 무게감: 손 자리를 용수철로 따라가게 해 걷거나 돌 때 살짝 뒤처졌다 따라온다. 뒤처진 쪽 반대로 소품 윗부분이 기운다.
+##   4) 집는 순간(_grabs): 손이 먼저 소품까지 뻗은 뒤 같이 올라온다.
+## 결과 자세를 캐릭터 손 IK(character_prop_grip.gd: mug_frame·handle·wide·hold_up)에 넘기면 손이 소품의 집는 점에 붙는다.
+func _hold_frame(actor: PlayerView, index: int, object: Dictionary, progress: float, delta: float) -> Transform3D:
+	return _hold_frame_for(actor._rig, actor._model, actor.eye_position().y - actor.global_position.y, index, object, progress, delta)
+
+
+## [요청 ④] 돌아다니는 손님이 든 소품: 사람과 같은 쥐기(_hold_frame_for, 눈높이 = 선 사람 PlayerView.EYE_HEIGHT).
+## 던지는 몸짓 중에는 손 IK 를 풀고 손뼈를 따라간다(팔을 휘두르는 모션이 그대로 보이게 — 놓는 순간은 방장이 정한다).
+func _npc_hold_frame(npc: Node3D, index: int, object: Dictionary, delta: float) -> Transform3D:
+	var motion_value: Variant = npc.get("_motion")
+	var motion: CharacterMotion = motion_value as CharacterMotion if motion_value != null else null
+	if motion == null or motion._layer.prop_grip == null or not HOLDS.has(object.kind) or not (HOLDS[object.kind] as Dictionary).has("hand") \
+			or motion._throw_time >= 0.0:
+		return Transform3D(npc.global_basis.orthonormalized(), npc.call("hand_point"))
+	return _hold_frame_for(motion, motion._model, PlayerView.EYE_HEIGHT, index, object, 0.0, delta)
+
+
+## 쥐기 자세 본체(사람·손님 공통). motion = 몸짓 도구, model = 캐릭터 모델, eye_y = 발에서 눈까지 높이.
+func _hold_frame_for(motion: CharacterMotion, model: Node3D, eye_y: float, index: int, object: Dictionary, progress: float, delta: float) -> Transform3D:
+	var spec: Dictionary = HOLDS[object.kind]
+	var body: Basis = model.global_basis.orthonormalized()
+	var grasp: Vector3 = spec.grasp
+	var hand: Vector3 = model.to_global(spec.hand + Vector3(0, eye_y, 0))
+	var prop_basis: Basis = body * Basis.from_euler(spec.tilt)
+	var curve: Vector2 = CharacterRig.drink_curve(progress)
+	if curve.x > 0.0:
+		# 병: 손이 입 앞 13cm 로 올라오고(병목 길이만큼), 병 윗부분이 얼굴(+Z) 쪽으로 최대 약 100° 넘어간다.
+		var mouth: Vector3 = MugMotion.mouth(motion)
+		hand = hand.lerp(mouth + body * Vector3(0.02, 0.03, -0.13), curve.x)
+		var tip: float = curve.x * 0.35 + curve.y * 1.4 + sin(progress * 38.0) * 0.04 * curve.y
+		prop_basis = prop_basis.slerp(body * Basis(Vector3.RIGHT, tip), curve.x)
+	# 무게감 용수철(가벼울수록 단단하고 덜 감쇠 → 통통, 무거울수록 무르고 많이 감쇠 → 느릿).
+	var weight: float = float(spec.weight)
+	var state: Array = _sway.get(index, [])
+	if state.is_empty() or (state[0] as Vector3).distance_to(hand) > 0.6:
+		state = [hand, Vector3.ZERO]
+	var step: float = minf(delta, 1.0 / 30.0)
+	var stiffness: float = lerpf(340.0, 140.0, weight)
+	var damping: float = lerpf(12.0, 24.0, weight)
+	var velocity: Vector3 = state[1] + ((hand - state[0]) * stiffness - state[1] * damping) * step
+	var lag: Vector3 = (state[0] + velocity * step - hand).limit_length(SWAY_LIMIT * (1.0 - curve.x * 0.8))
+	_sway[index] = [hand + lag, velocity]
+	var lean := Basis.IDENTITY
+	if lag.length() > 0.002:
+		# 잡은 점 아래쪽이 뒤처지는 진자처럼, 윗부분은 움직이는 쪽(뒤처진 쪽 반대)으로 기운다.
+		lean = Basis(lag.cross(Vector3.UP).normalized(), minf(0.28, lag.length() * lerpf(5.0, 2.0, weight)))
+	var basis: Basis = (lean * prop_basis).orthonormalized()
+	var frame := Transform3D(basis, hand + lag - basis * grasp)
+	# 집어 드는 몸짓: 손 무게(reach)를 먼저 올리고, 그다음 소품이 원래 자리에서 손 자리로 포물선을 그린다.
+	var reach: float = 1.0
+	var grab: Dictionary = _grabs.get(index, {})
+	if not grab.is_empty():
+		var t: float = (now() - float(grab.at)) / GRAB_SECONDS
+		if t < 1.0:
+			reach = smoothstep(0.0, GRAB_REACH, t)
+			var lift: float = smoothstep(GRAB_REACH * 0.7, 1.0, t)
+			var from: Transform3D = grab.from
+			frame = Transform3D(from.basis.orthonormalized().slerp(frame.basis, lift), from.origin.lerp(frame.origin, lift) + Vector3.UP * sin(PI * lift) * GRAB_ARC)
+			_sway[index] = [frame * grasp, Vector3.ZERO]
+		else:
+			_grabs.erase(index)
+	# 캐릭터 손 IK 에 넘긴다(맥주잔과 같은 통로). 엄지는 소품 축 방향 — 병을 기울이면 손목도 같이 돈다.
+	var grip: RefCounted = motion._layer.prop_grip
+	grip.handle = grasp
+	grip.wide = bool(spec.wide)
+	grip.hold_up = (motion._layer.get_skeleton().global_basis.inverse() * frame.basis.y).normalized()
+	motion.mug_frame = frame
+	motion.mug_weight = reach
+	# 스켈레톤 수정기가 이번 프레임 값으로 손을 뻗게 바로 넣는다(CharacterMotion._process 가 먼저 돌았어도 1프레임 늦지 않게).
+	grip.mug_frame = frame
+	grip.mug = reach
+	return frame
 
 
 ## 손에 든 소품 자리. 평소엔 오른손 앞(몸 방향만 따른다).

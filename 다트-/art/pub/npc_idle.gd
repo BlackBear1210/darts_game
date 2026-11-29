@@ -37,10 +37,17 @@ const SEAT_TOP := 0.6
 ## 서빙(style 3): PubService 가 넣는다. walk_ratio = 걷는 빠르기 비율(0 = 서 있음), reaching = 오른팔을 앞으로 뻗는다.
 var walk_ratio: float = 0.0
 var reaching: bool = false
+## [2026-11-29 사용자 요청 ④ "NPC 가 돌아다니면서 방해"] 돌아다니기: game/lounge/npc_mischief.gd 가 켜고
+## 자리·몸 방향·걷는 빠르기(walk_ratio)를 넣는다. 이때는 제자리 동작(마시기·시가 들어 올리기·바텐더 손짓)을 멈추고
+## 서서 걷는다. 든 소품은 LoungeWorld 가 손에 쥐여 준다(손 IK). talking = 말을 걸며 손가락질.
+var roaming: bool = false
+var talking: bool = false
 
 const MugMotion = preload("res://art/characters/mug_motion.gd")
 var _mug: Node3D
 var _mug_base: Vector3
+## 잔이 탁자에 놓인 모습(돌아다니는 동안 잔은 탁자에 두고 간다 — 몸이 돌아도 잔은 그대로).
+var _mug_rest: Transform3D
 var _motion: CharacterMotion
 var _time: float = 0.0
 ## 시가 피우기 부품(style 4).
@@ -75,6 +82,8 @@ const SLAP_HOLD := 0.55
 const RETURN_SECONDS := 0.9
 ## 싸대기를 칠 때 상대 앞에 서는 거리(m).
 const SLAP_STAND := 0.62
+## 화만 내기("angry"): 손가락질하며 💢 를 띄우는 시간(ANGER_SECONDS 뒤로 더).
+const ANGRY_EXTRA := 0.9
 ## 화난 표시 크기·높이.
 const ANGER_HEIGHT := 2.05
 const ANGER_PIXEL := 0.0055
@@ -132,6 +141,7 @@ func _ready() -> void:
 			add_child(_mug,false,Node.INTERNAL_MODE_BACK)
 			_mug.top_level = true
 			_mug.global_transform = Transform3D(global_basis,_mug_base)
+			_mug_rest = _mug.global_transform
 	if style == 4:
 		_setup_cigar(model)
 
@@ -145,6 +155,9 @@ func _process(delta: float) -> void:
 	_time += delta
 	if reacting:
 		_react_step(delta)
+		return
+	if roaming:
+		_roam_step(delta)
 		return
 	var ratio: float = fmod(_time, period) / period
 	match style:
@@ -169,7 +182,20 @@ func _process(delta: float) -> void:
 		_smoke_step(ratio)
 
 
-## 보복 시작(모든 화면). mode = "throw"(되던지기) · "slap"(싸대기), target = 던진 사람(PlayerView).
+## [요청 ④] 돌아다니는 한 프레임: 서서 걷고(walk_ratio), 말할 때 손가락질. 잔은 탁자에 두고 간다.
+## 시가 손님은 시가를 손에 든 채 걷는다(들어 올리지 않으니 불씨 연기만 오른다).
+func _roam_step(delta: float) -> void:
+	_motion.drinking = 0.0
+	_motion.pointing = talking
+	if _mug != null:
+		_mug.global_transform = _mug_rest
+	_motion.animate(delta, walk_ratio, CharacterMotion.Posture.SEAT if seated else CharacterMotion.Posture.STAND, false, 0.0, false)
+	if style == 4:
+		_smoke_step(0.0)
+
+
+## 보복 시작(모든 화면). mode = "throw"(되던지기) · "slap"(싸대기) · "angry"(화만 냄 — 손가락질하며 💢, 요청 ④ 음식 뺏김),
+## target = 던진(뺏은) 사람(PlayerView).
 func react(mode: String, target: Node3D) -> void:
 	if _motion == null:
 		return
@@ -194,6 +220,8 @@ func react(mode: String, target: Node3D) -> void:
 static func reaction_seconds(mode: String) -> float:
 	if mode == "slap":
 		return ANGER_SECONDS + SLAP_DASH + SLAP_HOLD + RETURN_SECONDS
+	if mode == "angry":
+		return ANGER_SECONDS + ANGRY_EXTRA
 	return ANGER_SECONDS + THROW_RELEASE + THROW_FOLLOW
 
 
@@ -205,10 +233,11 @@ func _react_step(delta: float) -> void:
 	var home: Vector3 = (get_parent() as Node3D).global_transform * _home.origin if get_parent() is Node3D else _home.origin
 	var walk: float = 0.0
 	var face: Vector3 = target
-	_motion.pointing = t < ANGER_SECONDS
+	var anger_end: float = ANGER_SECONDS + (ANGRY_EXTRA if _react_mode == "angry" else 0.0)
+	_motion.pointing = t < anger_end
 	if _anger != null:
 		_anger.scale = Vector3.ONE * (1.0 + 0.18 * absf(sin(t * 11.0)))
-		_anger.visible = t < ANGER_SECONDS + 0.4
+		_anger.visible = t < anger_end + 0.4
 	if _react_mode == "slap":
 		# 싸대기는 서서 친다: 앉아 있던 손님도 일어나 바닥 높이로 내려온다.
 		seated = false
@@ -233,6 +262,11 @@ func _react_step(delta: float) -> void:
 			walk = 1.0
 			face = floor_home
 		else:
+			_end_reaction()
+			return
+	elif _react_mode == "angry":
+		# 화만 낸다: 일어서서(앉아 있었으면 그대로) 상대를 노려보며 손가락질.
+		if t >= reaction_seconds("angry"):
 			_end_reaction()
 			return
 	else:

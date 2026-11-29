@@ -11,8 +11,16 @@ const Kit = preload("res://art/mesh_kit.gd")
 const RgPoly = preload("res://art/vendor/rg_poly/rg_poly_catalog.gd")
 const ArcadeRoom = preload("res://game/lounge/arcade/arcade_room.gd")
 ## 바닥(또는 탁자) 면에서 원점까지 높이(m).
-const REST := {"bottle": 0.13, "mug": 0.075, "ball": 0.06, "cue": 0.03, "hoop_ball": 0.12, "plush": 0.1, "capsule": 0.07}
-const NAMES := {"bottle": "병", "mug": "맥주잔", "ball": "당구공", "cue": "큐대", "hoop_ball": "농구공", "plush": "인형", "capsule": "캡슐"}
+## [2026-11-29 요청 ③ "음식도 던질 수 있게"] 음식 6종: burger 햄버거 · fries 감자튀김 · hotdog 핫도그 · donut 도넛 · pie 크림파이 · slushie 슬러시.
+##   햄버거·감자튀김·핫도그·도넛은 RG Poly 구운 메시(art/vendor/rg_poly/meshes — 펍 손님 상차림과 같은 에셋)를 손에 맞게 줄여 쓰고,
+##   크림파이·슬러시는 에셋이 없어 코드 도형으로 만든다(_pie · _slushie). 던져서 맞으면 화면에 묻는다(ui/screen_splat.gd).
+const REST := {"bottle": 0.13, "mug": 0.075, "ball": 0.06, "cue": 0.03, "hoop_ball": 0.12, "plush": 0.1, "capsule": 0.07,
+	"burger": 0.056, "fries": 0.075, "hotdog": 0.03, "donut": 0.024, "pie": 0.03, "slushie": 0.07}
+const NAMES := {"bottle": "병", "mug": "맥주잔", "ball": "당구공", "cue": "큐대", "hoop_ball": "농구공", "plush": "인형", "capsule": "캡슐",
+	"burger": "햄버거", "fries": "감자튀김", "hotdog": "핫도그", "donut": "도넛", "pie": "크림파이", "slushie": "슬러시"}
+## 음식 메시와 배율(원본 크기 → 한 손에 드는 크기). 원본 바닥이 y=0 이라 REST 만큼 내려 원점을 무게중심에 맞춘다.
+const FOOD_MESHES := {"burger": ["burger_ready", 0.62], "fries": ["fries", 0.54], "hotdog": ["hotdog", 0.6], "donut": ["donut", 0.55]}
+const SLUSHIE_COLORS: Array[Color] = [Color("ff4f8a"), Color("4fc3ff"), Color("8be04e")]
 const POOL_COLORS: Array[Color] = [Color("f2c230"), Color("c7372f"), Color("2c55b8")]
 const PLUSH_COLORS: Array[Color] = [Color("ff8fc6"), Color("7fe3d1"), Color("ffd36b")]
 const CAPSULE_COLORS: Array[Color] = [Color("ff5a7a"), Color("3fb7ff"), Color("ffd34d"), Color("9b6bff")]
@@ -37,7 +45,49 @@ static func make(kind: String, variant: int) -> Node3D:
 		"hoop_ball": _basketball(node)
 		"plush": ArcadeRoom._bear(node, Vector3(0, 0.02, 0), PLUSH_COLORS[variant % PLUSH_COLORS.size()], 0.0, 1.25)
 		"capsule": _capsule(node, variant)
+		"pie": _pie(node)
+		"slushie": _slushie(node, variant)
+		_:
+			if FOOD_MESHES.has(kind): _food_mesh(node, kind)
 	return node
+
+
+## [요청 ③] 구운 음식 메시 하나를 손 크기로 줄여 무게중심이 원점에 오게 놓는다.
+static func _food_mesh(node: Node3D, kind: String) -> void:
+	var entry: Array = FOOD_MESHES[kind]
+	var mesh: Mesh = RgPoly.mesh(str(entry[0]))
+	if mesh == null:
+		Kit.sphere(node, "Food", 0.06, Vector3.ZERO, _solid(Color("c98a3a"), 0.8))
+		return
+	var model := MeshInstance3D.new()
+	model.name = "Food"
+	model.mesh = mesh
+	var size: float = float(entry[1])
+	model.scale = Vector3.ONE * size
+	model.position = Vector3(0, -float(REST[kind]) - mesh.get_aabb().position.y * size, 0)
+	node.add_child(model)
+
+
+## [요청 ③] 크림파이: 은박 접시 + 구운 껍질 테 + 크림 봉우리 + 체리. 지름 약 0.19m.
+static func _pie(node: Node3D) -> void:
+	var bottom: float = -float(REST.pie)
+	Kit.cylinder(node, "Tin", 0.095, 0.012, Vector3(0, bottom + 0.006, 0), _solid(Color("c9ccd2"), 0.35), 18, 0.1)
+	Kit.cylinder(node, "Crust", 0.092, 0.026, Vector3(0, bottom + 0.022, 0), _solid(Color("c98a44"), 0.85), 18, 0.096)
+	Kit.sphere(node, "Cream", 0.085, Vector3(0, bottom + 0.036, 0), _solid(Color("fff6e8"), 0.7), Vector3(1.0, 0.42, 1.0))
+	for index in range(6):
+		var angle: float = TAU * index / 6.0
+		Kit.sphere(node, "Puff_%d" % index, 0.022, Vector3(cos(angle) * 0.062, bottom + 0.05, sin(angle) * 0.062), _solid(Color("fffaf0"), 0.7))
+	Kit.sphere(node, "Cherry", 0.016, Vector3(0, bottom + 0.075, 0), _solid(Color("d0182c"), 0.25))
+
+
+## [요청 ③] 슬러시: 위가 넓은 컵 + 둥근 얼음 봉우리 + 빨대. 오락실 매점 음료.
+static func _slushie(node: Node3D, variant: int) -> void:
+	var bottom: float = -float(REST.slushie)
+	var color: Color = SLUSHIE_COLORS[variant % SLUSHIE_COLORS.size()]
+	Kit.cylinder(node, "Cup", 0.04, 0.12, Vector3(0, bottom + 0.06, 0), _solid(Color("f4f1ea"), 0.6), 14, 0.05)
+	Kit.cylinder(node, "Band", 0.047, 0.03, Vector3(0, bottom + 0.075, 0), _solid(color.darkened(0.1), 0.6), 14, 0.049)
+	Kit.sphere(node, "Ice", 0.05, Vector3(0, bottom + 0.12, 0), _solid(color.lightened(0.15), 0.35), Vector3(1.0, 0.7, 1.0))
+	Kit.rod(node, "Straw", Vector3(0.012, bottom + 0.1, 0.0), Vector3(0.03, bottom + 0.2, 0.012), 0.006, _solid(Color("ffe14d"), 0.5))
 
 
 static func _variant_color(kind: String, variant: int) -> Color:

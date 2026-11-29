@@ -85,6 +85,9 @@ var pierced := false
 ## 이 다트가 맞은 사람의 peer ID(0 = 사람에게 안 맞음). 몸에 맞은 다트는 꽂아 두지 않는다 — 몸은 움직이므로
 ## 그대로 두면 허공에 떠 있는 다트가 된다(2026-11-26 사용자 보고).
 var victim_id: int = 0
+## [2026-11-29 요청 ④·⑥] NPC(방해꾼 손님) 몸에 맞았으면 그 NPC 노드 경로(GameView 기준), 아니면 빈 글자.
+## 맞은 다트는 그 NPC 뼈에 박혔다가 사라진다(game/dart/body_pin.gd).
+var npc_victim: String = ""
 var _bounced: bool = false
 
 

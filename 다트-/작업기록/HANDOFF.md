@@ -1,3 +1,16 @@
+# 2026-11-29 밤 · 6가지 요청
+
+- 투척선 알림은 `game/throwing/oche_warning.gd`(보이기 전용). 넘은 채 던지기를 **막으려면** `GameView.can_throw_from` 을 고칠 것(팀 결정 대기).
+- 이름표는 `ui/name_plates.gd`(CanvasLayer)가 그린다. `PlayerView.use_screen_plate(true)` 면 3D `_label` 은 숨지만 `text` 는 계속 갱신 — 시험·화면 없는 서버가 읽는다.
+- 음식 목록 `LoungeWorld.FOOD`, 묻는 모양은 `ui/screen_splat.gd` `LOOKS` 표 한 곳. 새 음식 = 표 한 줄 + `prop_looks` 모양 + `FOOD_FEED` 문구.
+- 손님 방해는 `game/lounge/npc_mischief.gd` 하나(방장만 결정 · 상태 "roam" · 이벤트 `npc_plan`/`npc_react`). 손님이 든 소품 holder = `NPC_HOLDER(−100) − 손님 번호`.
+  **다트는 머리 꼭대기 높이(1.6~1.7m)로 지나간다** — 다트를 막게 할 NPC 는 투척선 바로 앞(z −3.95~−4.5) · 던지는 줄 위(±20cm)에 있어야 한다(`BLOCK_POINTS` · `_lane_x`).
+- 몸에 맞은 다트는 `game/dart/body_pin.gd`(뼈에 붙음 · `STUCK_SECONDS` 5.5 + `FADE_SECONDS` 0.8). 다트를 바로 지우는 코드를 새로 넣지 말 것(허공 다트 원인).
+- 손님 위치를 시험에서 직접 옮길 땐 `_roams[npc]` 의 `pos`·`seated` 를 같이 바꿀 것(단계를 건너뛰면 `seated` 가 남아 앉은 자세로 뜬다).
+- 2인 접속에서 참가자는 방 설정(테마)을 받으면 라운지를 다시 만든다 — 시험에서 손님 노드를 미리 잡아 두지 말고 이름으로 다시 찾을 것. [변경·검증 기록](2026-11-29_밤_6가지요청_선알림_이름표_음식_NPC방해_손잡기_몸다트.md)
+
+---
+
 # 2026-11-29 저녁 · 글꼴 · 손 관절 · 코인 · 모니터
 
 - **글꼴은 `ui/lounge_style.gd` `font(kind)` 한 곳**(heading·body = 주아, logo = Impact 계열). 새 UI 는 `Style.font(...)` 를 쓰고 SystemFont 를 새로 만들지 말 것.

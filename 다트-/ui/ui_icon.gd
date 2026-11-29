@@ -158,6 +158,12 @@ func _draw() -> void:
 			draw_circle(c + Vector2(s * 0.24, -s * 0.24), s * 0.12, ink)
 			draw_circle(c + Vector2(-s * 0.1, s * 0.02), s * 0.04, Style.CREAM)
 			draw_circle(c + Vector2(s * 0.1, s * 0.02), s * 0.04, Style.CREAM)
+		"food":
+			# [2026-11-29 요청 ③] 음식 맞히기 킬로그 아이콘: 햄버거(윗빵 · 패티 · 아랫빵).
+			draw_arc(c + Vector2(0, -s * 0.02), s * 0.36, PI, TAU, 16, Color("e0a24a"), s * 0.24, true)
+			draw_rect(Rect2(c.x - s * 0.4, c.y + s * 0.02, s * 0.8, s * 0.12), Color("7a3b1e"))
+			draw_rect(Rect2(c.x - s * 0.36, c.y + s * 0.15, s * 0.72, s * 0.06), Style.MINT)
+			draw_rect(Rect2(c.x - s * 0.36, c.y + s * 0.22, s * 0.72, s * 0.14), Color("e0a24a"))
 		"capsule":
 			draw_arc(c, s * 0.36, PI, TAU, 18, Style.PINK, s * 0.2, true)
 			draw_arc(c, s * 0.36, 0, PI, 18, ink, s * 0.2, true)

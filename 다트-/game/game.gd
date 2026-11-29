@@ -42,6 +42,8 @@ const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 ## 몸으로 막기(2026-11-02): 몸 캡슐 판정과 머리 위 스턴 별은 카드 라운드 시연과 같은 것을 쓴다.
 const BodyHit = preload("res://game/dart/body_hit.gd")
+## [2026-11-29 요청 ⑥] 몸에 맞은 다트를 가장 가까운 뼈에 박아 따라가게 하고, 몇 초 뒤 사라지게 하는 부품.
+const BodyPin = preload("res://game/dart/body_pin.gd")
 const StunStars = preload("res://game/card_round/fx/stun_stars.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 ## 다트 머신(윗머리 LED 전광판 · 남은 다트 창 — _sync_machine). class_name 이 없어 preload 로 부른다.
@@ -124,6 +126,18 @@ const TurnToast = preload("res://ui/turn_toast.gd")
 ## 알림이 뜨는 단계(다트를 겨누고·날리고·점수를 세는 동안). 대기실·카드 라운드·준비 중에는 그냥 던지기가 놀이라 안 띄운다.
 const TURN_TOAST_PHASES: Array[MatchState.Phase] = [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT, MatchState.Phase.SETTLING]
 var turn_toast: CanvasLayer
+## [2026-11-29 요청 ①] 투척선(Oche)을 넘었다는 알림 — 바닥 빛 띠(모든 화면) + 조준점 아래 경고 배지·붉은 가장자리(나만).
+## 화면이 없는 서버·검사에서는 만들지 않는다(null). 판정은 예전 그대로 can_throw_from 이 한다.
+const OcheWarning = preload("res://game/throwing/oche_warning.gd")
+var oche_warning: Node3D
+## 이번 프레임에 "내 차례인데 내가 선을 넘었다"인가(HUD 충전 막대를 회색으로 — ui/lounge_hud.gd 가 읽는다).
+var _oche_over_me: bool = false
+## [2026-11-29 요청 ②] 머리 위 화면 이름표(알약 판 + 자리 모양 + 차례 다트) · NPC 말풍선. 화면이 있을 때만 만든다.
+const NamePlates = preload("res://ui/name_plates.gd")
+var name_plates: CanvasLayer
+## [2026-11-29 요청 ③] 음식·술에 맞으면 내 화면에 묻는 층(ui/screen_splat.gd). LoungeWorld._play_splat 이 부른다.
+const ScreenSplat = preload("res://ui/screen_splat.gd")
+var screen_splat: CanvasLayer
 var _shown_score: String = ""
 ## 처음 받은 스냅샷(경기 중간에 들어온 사람)에 남아 있던 지난 한 발은 띄우지 않는다.
 var _score_popups_ready: bool = false
@@ -211,6 +225,8 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 	controller.stun_player = stun_player
 	controller.throw_stray = throw_stray
 	controller.knock_down = knock_down
+	# [요청 ④] 다트가 손님(NPC) 몸에 맞았을 때 손님 반응(방장 LoungeWorld.npc_dart_hit).
+	controller.npc_hit = _npc_dart_hit
 	_setup_card_world()
 	emotes = Emotes.new()
 	emotes.name = "Emotes"
@@ -226,6 +242,13 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		token_stacks = TokenStacks.new()
 		token_stacks.name = "TokenStacks"
 		add_child(token_stacks)
+		oche_warning = OcheWarning.new()
+		add_child(oche_warning)
+		name_plates = NamePlates.new()
+		name_plates.game = self
+		add_child(name_plates)
+		screen_splat = ScreenSplat.new()
+		add_child(screen_splat)
 	for player in controller.state.players:
 		var view := PLAYER_SCENE.instantiate() as PlayerView
 		view.name = "Player_%d" % player.peer_id
@@ -446,7 +469,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			# 2026-11-15: 소품 잡기도 F(상호작용 키). 좌클릭은 다트 던지기 전용이 됐다(라운드당 다트 — 아무 때나 던질 수 있다).
-			if event.keycode == Preferences.interact_key and hit.get("kind") == "prop" and lounge.held(id) < 0:
+			# [요청 ④] "steal" = 돌아다니는 손님 손의 음식·병 뺏기(잡기와 같은 키 · 같은 요청 — 방장이 구별한다).
+			if event.keycode == Preferences.interact_key and hit.get("kind") in ["prop", "steal"] and lounge.held(id) < 0:
 				lounge.request("take")
 				get_viewport().set_input_as_handled()
 				return
@@ -457,7 +481,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if player != null and is_seated(id): session.set_ready(not player.is_ready)
 				get_viewport().set_input_as_handled()
 				return
-			if event.keycode == Preferences.interact_key and not hit.is_empty() and hit.get("kind") != "prop":
+			if event.keycode == Preferences.interact_key and not hit.is_empty() and hit.get("kind") not in ["prop", "steal"]:
 				match str(hit.kind):
 					"monitor":
 						if session.is_room_host(): settings_requested.emit("room")
@@ -884,8 +908,10 @@ func _animate_hand(delta: float) -> void:
 	var motion: float = 0.3 if Preferences.reduced_motion else 1.0
 	var me: MatchPlayer = controller.state.find_player(controller.local_peer_id)
 	var large: bool = me != null and bool(me.card_effects.get("large", false))
-	var first_person: bool = me != null and camera.is_current() and not camera.get_cull_mask_value(me.seat + 2)
-	var show_hand: bool = is_visible_in_tree() and first_person and (reload or _throw_kick > 0.0)
+	var first_person: bool = first_person_view()
+	# [요청 ⑤] 소품을 들고 있으면(그동안 다트 입력은 꺼진다 — hands_free) 1인칭 손이 그 소품을 쥔다.
+	var prop_pose: Dictionary = _held_prop_pose() if first_person_prop_hand() else {}
+	var show_hand: bool = is_visible_in_tree() and first_person and (reload or _throw_kick > 0.0 or not prop_pose.is_empty())
 	_hand.visible = FIRST_PERSON_HAND_3D and _hand.arm != null and show_hand
 	_dart_hand.visible = not FIRST_PERSON_HAND_3D and show_hand
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -893,7 +919,9 @@ func _animate_hand(delta: float) -> void:
 	if throw_input.charging and not Preferences.reduced_motion:
 		tremble = Vector2(sin(now * 36.0), cos(now * 41.0)) * pull * pull
 	var shown_pull: float = _held_pull if _throw_kick <= 0.0 else pull
-	if _hand.visible:
+	if _hand.visible and not prop_pose.is_empty():
+		_hand.hold_prop(prop_pose, delta)
+	elif _hand.visible:
 		# 비행 중에는 입력이 잠겨도 여분이 있으면 0.52초부터 다음 다트를 들어 올린다.
 		var next_dart: bool = me.darts > 0 if _throw_kick > 0.0 else reload
 		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble)
@@ -904,12 +932,60 @@ func _animate_hand(delta: float) -> void:
 	table.board.position = Vector3.UP * TableView.BOARD_CENTER.y + Vector3.FORWARD * 0.003 * _board_shake
 
 
+## [요청 ①] 투척선 알림에 이번 프레임 상태를 넣는다(보이기만 — 판정은 can_throw_from).
+##   바닥 띠 = 지금 겨누는 차례인 사람의 발 위치(모든 화면 같은 모습) · 배지 = 내 차례인데 내가 넘었을 때만.
+##   남의 차례에 선 앞에 선 사람은 몸으로 막는 중이라 반칙이 아니다 → 작은 민트 글자만.
+func _show_oche_warning(local: PlayerView, own_turn: bool, delta: float) -> void:
+	var state := controller.state
+	var aiming_phase: bool = state.phase == MatchState.Phase.AIMING and state.punish_target != controller.local_peer_id
+	var floor_level: int = OcheWarning.Level.CLEAR
+	var active := state.active_player()
+	if aiming_phase and active != null and actors.has(active.peer_id):
+		var thrower := actors[active.peer_id] as PlayerView
+		if not thrower.seated:
+			floor_level = OcheWarning.level_of(thrower.position)
+	var standing: bool = not local.seated and not local.fallen
+	_oche_over_me = own_turn and aiming_phase and standing and OcheWarning.level_of(local.position) == OcheWarning.Level.OVER
+	var blocking: bool = not own_turn and standing and state.phase in MatchController.DART_PHASES and TableView.in_block_zone(local.position)
+	if oche_warning != null:
+		oche_warning.show_state(delta, floor_level, _oche_over_me, blocking)
+
+
+## HUD 가 읽는다: 내 차례인데 투척선을 넘어 서 있는가(충전 막대를 회색으로 바꿔 "점수 투척이 아님"을 보인다).
+func oche_over() -> bool:
+	return _oche_over_me
+
+
 ## 내가 던졌다는 응답이 오면 1인칭 던지기 몸짓을 시작한다(놓을 때 당긴 자세에서 출발).
 ## 1인칭 시선 각도(x = 좌우, y = 위아래). 마우스가 움직이는 대로 매 프레임 갱신되며 카메라가 쓰는 값 그대로다.
 ## 몸 각도(PlayerView.rotation.y·pitch)는 조작 전송 주기(MOTION_INTERVAL)에만 갱신되므로, 눈앞에 크게 보이는 것은
 ## 몸이 아니라 이 값을 따라야 화면과 같이 돈다.
 func look_angles() -> Vector2:
 	return Vector2(_yaw, _pitch)
+
+
+## 내 화면이 1인칭인가(경기 카메라가 켜져 있고 내 몸 렌더 층을 빼고 그린다).
+func first_person_view() -> bool:
+	var me: MatchPlayer = controller.state.find_player(controller.local_peer_id) if controller != null else null
+	return me != null and camera.is_current() and not camera.get_cull_mask_value(me.seat + 2)
+
+
+## [요청 ⑤] 1인칭 손이 소품을 쥐어 보여 줄 수 있는가. true 면 LoungeWorld 가 경기 세계의 내 소품을 숨긴다
+## (1인칭 3D 손이 없는 실행 — 헤드리스·2D 손 설정 — 에서는 예전처럼 눈앞에 떠 있는 소품을 그대로 둔다).
+func first_person_prop_hand() -> bool:
+	return FIRST_PERSON_HAND_3D and _hand != null and _hand.arm != null and is_visible_in_tree() and first_person_view()
+
+
+## [요청 ⑤] 내가 든 소품을 1인칭 손에 넘길 값(first_person_hand_view.hold_prop). 안 들고 있으면 빈 사전.
+func _held_prop_pose() -> Dictionary:
+	if lounge == null: return {}
+	var index: int = lounge.held(controller.local_peer_id)
+	if index < 0 or index >= lounge.visuals.size(): return {}
+	var object: Dictionary = lounge.objects[index]
+	var spec: Dictionary = lounge.HOLDS.get(object.kind, {})
+	if spec.is_empty(): return {}
+	return {"source": lounge.visuals[index], "grasp": spec.grasp, "tilt": spec.tilt, "wide": spec.wide, "weight": spec.weight, "fp": spec.get("fp", null),
+		"drink": CharacterRig.drink_curve(lounge.drink_progress(object, lounge.now())), "charge": prop_charge(), "look": look_angles()}
 
 
 func _start_throw_kick() -> void:
@@ -1005,6 +1081,7 @@ func _process(delta: float) -> void:
 	var hands_free: bool = lounge == null or (lounge.held(controller.local_peer_id) < 0 and not lounge.is_stunned(controller.local_peer_id))
 	throw_input.enabled = (can_aim or can_stray) and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true
+	_show_oche_warning(local, own_turn, delta)
 	_animate_hand(delta)
 	# 조준 집중(2026-11-28): 좌클릭 충전 중에는 1인칭 손패가 화면 아래로 비켜 과녁을 가리지 않는다(HUD 와 같은 값).
 	if _fan != null and lounge_hud != null and lounge_hud.has_method("aim_focus"):
@@ -1288,7 +1365,7 @@ func _show_score_popup(hit: Dictionary) -> void:
 	if hit.is_empty() or int(hit.get("request_id", 0)) <= 0 or not (hit.get("target") is Vector3):
 		return
 	for flight: Dictionary in hit.get("flights", [hit]):
-		if int(flight.get("victim", 0)) != 0:
+		if int(flight.get("victim", 0)) != 0 or not str(flight.get("npc_victim", "")).is_empty():
 			return
 	if DisplayServer.get_name() == "headless" or table == null or table.board == null:
 		return
@@ -1455,6 +1532,9 @@ func _on_throw_requested(aim: Vector2, timing: float) -> void:
 	else:
 		controller.submit_stray(timing)
 		_warn_not_your_turn(state, active, id)
+		# [요청 ①] 내 차례인데 선을 넘은 채 던졌다 → 경고 배지를 흔들어 "이 다트는 점수 없음"을 한 번 더 알린다.
+		if own and _oche_over_me and oche_warning != null:
+			oche_warning.nudge()
 	# 방장은 같은 호출에서 승인 통지를 받는다. 남아 있으면 거절된 요청이다.
 	if multiplayer.is_server():
 		_score_starts.clear()
@@ -1488,12 +1568,19 @@ func throw_stray(peer_id: int, charge: float) -> bool:
 	var at: Vector3 = start
 	var time: float = 0.0
 	var victim_id: int = 0
+	var npc_path: String = ""
 	var step: float = 1.0 / 60.0
 	while time < STRAY_MAX_TIME:
 		var next: Vector3 = at + velocity * step
 		velocity.y -= STRAY_GRAVITY * step
 		time += step
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, 1 | 2, exclude))
+		# [요청 ④] 손님(NPC)은 물리 몸이 없다 → 벽·사람보다 먼저 손님 캡슐에 닿으면 거기 꽂힌다(손님이 화낸다).
+		var npc_hit: Array = lounge._npc_on_path(at, hit.position if not hit.is_empty() else next) if lounge != null else []
+		if not npc_hit.is_empty():
+			at = npc_hit[1]
+			npc_path = String(get_path_to(npc_hit[0]))
+			break
 		if not hit.is_empty():
 			at = hit.position
 			if hit.collider is PlayerView:
@@ -1504,13 +1591,15 @@ func throw_stray(peer_id: int, charge: float) -> bool:
 			at.y = 0.0
 			break
 	var data := {"match_id": controller.state.match_id, "peer_id": peer_id, "start": start, "target": at,
-		"duration": maxf(time, 0.08), "victim": victim_id}
+		"duration": maxf(time, 0.08), "victim": victim_id, "npc_victim": npc_path}
 	_show_stray(data)
 	if session != null:
 		session.receive_game_event.rpc("stray_dart", data)
 	if victim_id != 0:
 		var push: Vector3 = Vector3(direction.x, 0.0, direction.z).normalized() * STRAY_PUSH + Vector3.UP * 0.6
 		get_tree().create_timer(float(data.duration)).timeout.connect(controller.stray_hit.bind(victim_id, push))
+	if not npc_path.is_empty():
+		get_tree().create_timer(float(data.duration)).timeout.connect(_npc_dart_hit.bind(npc_path, peer_id))
 	return true
 
 
@@ -1530,17 +1619,62 @@ func _show_stray(data: Dictionary) -> void:
 		dart.set_visual_start(visual_start)
 	if thrower != null:
 		dart.paint(thrower.color)
-	dart.landed.connect(_on_stray_landed.bind(dart, int(data.get("victim", 0))))
+	dart.landed.connect(_on_stray_landed.bind(dart, int(data.get("victim", 0)), str(data.get("npc_victim", ""))))
 	Sfx.play_at(self, "whoosh", data.start, -8.0)
 
 
-func _on_stray_landed(at: Vector3, _hit_board: bool, dart: Node3D, victim_id: int) -> void:
+func _on_stray_landed(at: Vector3, _hit_board: bool, dart: Node3D, victim_id: int, npc_path: String = "") -> void:
 	if victim_id != 0:
 		Sfx.play_at(self, "thunk", at, -1.0, 1.15)
 		BurstFx.spawn(self, "sparks", at, Vector3.UP, Color.WHITE)
-		if is_instance_valid(dart): dart.queue_free()
+		_pin_to_body(dart, victim_id, at)
+	elif not npc_path.is_empty():
+		# [요청 ④] 손님 몸에 꽂힌 다트도 사람처럼 몸(가장 가까운 뼈)에 박혔다가 몇 초 뒤 사라진다(요청 ⑥과 같은 BodyPin).
+		Sfx.play_at(self, "thunk", at, -1.0, 1.15)
+		BurstFx.spawn(self, "sparks", at, Vector3.UP, Color.WHITE)
+		var npc := get_node_or_null(NodePath(npc_path)) as Node3D
+		if npc != null and is_instance_valid(dart): BodyPin.attach(dart, npc, at)
+		elif is_instance_valid(dart): dart.queue_free()
 	else:
 		Sfx.play_at(self, "bounce", at, -6.0)
+		_catch_floating_dart(dart, at)
+
+
+## [2026-11-29 요청 ⑥] 몸에 맞은 다트: 예전엔 바로 지웠다(맞은 게 안 보였다). 이제 맞은 사람의 가장 가까운 뼈에 박아
+## 그 사람을 따라 움직이게 하고, 몇 초 뒤 쏙 빠지듯 사라진다(game/dart/body_pin.gd). 맞은 사람이 없으면 예전처럼 지운다.
+func _pin_to_body(dart: Node3D, victim_id: int, at: Vector3) -> void:
+	if not is_instance_valid(dart):
+		return
+	var victim := actors.get(victim_id) as PlayerView
+	if victim == null:
+		dart.queue_free()
+		return
+	BodyPin.attach(dart, victim, at)
+
+
+## [요청 ⑥ 안전망] 몸 판정 밖에서 멈췄는데 벽·바닥·가구에도 안 닿은 다트(= 허공에 떠 있는 다트)를 찾아 정리한다.
+## 근처에 사람(또는 NPC)이 있으면 그 몸에 박고, 아무도 없으면 잠깐 뒤 사라지게 한다. 판정·점수는 바꾸지 않는다.
+func _catch_floating_dart(dart: Node3D, at: Vector3) -> void:
+	if not is_instance_valid(dart) or not BodyPin.floating(dart):
+		return
+	var nearest: Node3D = null
+	var best: float = BodyPin.ORPHAN_REACH
+	var candidates: Array[Node3D] = []
+	for actor: PlayerView in actors.values():
+		candidates.append(actor)
+	if lounge != null and lounge.has_method("npc_bodies"):
+		candidates.append_array(lounge.npc_bodies())
+	for body: Node3D in candidates:
+		var base: Vector3 = body.global_position
+		var axis := Geometry3D.get_closest_point_to_segment(at, base + Vector3.UP * 0.1, base + Vector3.UP * 1.8)
+		var gap: float = axis.distance_to(at)
+		if gap < best:
+			best = gap
+			nearest = body
+	if nearest != null:
+		BodyPin.attach(dart, nearest, at)
+	else:
+		BodyPin.expire(dart, 2.5)
 
 
 ## [방장] 쓰러뜨린다(다트 두 번 · NPC 반격 · 싸대기). 그동안 조작을 막고, 모든 화면에 "player_fall" 을 보낸다.
@@ -1620,6 +1754,7 @@ func _show_throw(data: Dictionary) -> void:
 		dart.powered = bool(flight.get("power", false))
 		dart.pierced = bool(flight.get("pierce", false))
 		dart.victim_id = int(flight.get("victim", 0))
+		dart.npc_victim = str(flight.get("npc_victim", ""))
 		if flight.has("bounce_at"):
 			# 고무 다트: 처음 닿는 곳까지 날아가 판에서 튕겨 나왔다가 새 자리에 꽂힌다(방장 계산 그대로 보이기만).
 			var bounce_at: Vector3 = flight.bounce_at
@@ -1667,6 +1802,7 @@ func _redirect_throw(data: Dictionary) -> void:
 			dart.size_multiplier = DartView.LARGE_SIZE if bool(flight.get("large", false)) else 1.0
 			dart.pierced = bool(flight.get("pierce", false))
 			dart.victim_id = int(flight.get("victim", 0))
+			dart.npc_victim = str(flight.get("npc_victim", ""))
 			var remaining := float(data.remaining)
 			if flight.has("hops"):
 				var elapsed := maxf(float(flight.duration) - remaining, 0.0)
@@ -1689,16 +1825,25 @@ func _redirect_throw(data: Dictionary) -> void:
 ## 2026-11-07: 과녁 면에 꽂힌 다트는 맞은 조각에 붙인다(BoardView.pin) — 판이 돌거나 벌어지면 다트도 같이 움직인다.
 ## 셔터 앞면·머신 몸체·벽에 박힌 다트는 과녁 면(z)에서 떨어져 있으므로 붙이지 않는다.
 func _on_dart_landed(at: Vector3, hit_board: bool, dart: DartView = null) -> void:
-	# 몸에 맞은 다트는 과녁이 아니라 사람 자리(허공)에서 멈춘다 → 움직이는 몸에 붙여 두지 않고
-	# "툭" 소리·불꽃과 함께 없앤다(그냥 던진 다트의 _on_stray_landed 와 같은 처리).
-	if dart != null and is_instance_valid(dart) and dart.victim_id != 0:
+	# 몸에 맞은 다트는 과녁이 아니라 사람 자리에서 멈춘다 → "툭" 소리·불꽃과 함께 맞은 사람 몸(가장 가까운 뼈)에 박고,
+	# 그 사람을 따라 움직이다 몇 초 뒤 사라진다(2026-11-29 요청 ⑥ — 예전엔 바로 지워서 맞은 게 안 보였다).
+	# NPC 몸에 맞은 다트(요청 ④ 방해꾼 손님)도 같은 처리다(npc_victim = NPC 노드 경로).
+	if dart != null and is_instance_valid(dart) and (dart.victim_id != 0 or not dart.npc_victim.is_empty()):
 		Sfx.play_at(self, "thunk", at, -1.0, 1.15)
 		BurstFx.spawn(self, "sparks", at, Vector3.UP, Color.WHITE)
-		dart.queue_free()
+		if dart.victim_id != 0:
+			_pin_to_body(dart, dart.victim_id, at)
+		else:
+			var npc := get_node_or_null(NodePath(dart.npc_victim)) as Node3D
+			if npc != null: BodyPin.attach(dart, npc, at)
+			else: dart.queue_free()
 		return
 	if dart != null and is_instance_valid(dart) and absf(at.z - TableView.BOARD_CENTER.z) < 0.03:
 		var radius: float = BoardLayout.RADIUS * TableView.BOARD_SCALE
 		table.board.pin(dart, Vector2(at.x - TableView.BOARD_CENTER.x, at.y - TableView.BOARD_CENTER.y) / radius, dart.pierced)
+	elif dart != null:
+		# 과녁 면이 아닌 곳에서 멈춘 다트 중 허공에 뜬 것(비행 제한시간으로 멈춘 발 등)을 정리한다(요청 ⑥ 안전망).
+		_catch_floating_dart(dart, at)
 	if hit_board:
 		_board_shake = 1.0
 		BurstFx.spawn(self, "cork", at, table.board.global_basis.z)
@@ -1775,8 +1920,15 @@ func solve_dart(aim: Vector2, charge: float, peer_id: int = 0, speed_multiplier:
 		# 몸이 먼저다: 벽보다 앞에 있는 사람에게 맞으면 거기서 끝난다.
 		var body: Dictionary = BodyHit.first(previous, point, bodies)
 		if not body.is_empty():
-			var victim: MatchPlayer = bodies[int(body.index)].player
-			return _flight_result(start, body.point, maxf(lerpf(previous_time, time, float(body.ratio)), 0.02),
+			var entry: Dictionary = bodies[int(body.index)]
+			var stop_time: float = maxf(lerpf(previous_time, time, float(body.ratio)), 0.02)
+			if entry.player == null:
+				# [요청 ④] 과녁 앞을 가로지르던 손님에게 맞았다: 0점 · 손님이 화낸다(MatchController._land_dart → npc_hit).
+				var npc_stop: Dictionary = _flight_result(start, body.point, stop_time, Vector2.INF, 0, "손님 몸에 맞음!")
+				npc_stop["npc_victim"] = str(entry.npc)
+				return npc_stop
+			var victim: MatchPlayer = entry.player
+			return _flight_result(start, body.point, stop_time,
 				Vector2.INF, 0, "%s 몸에 맞음!" % victim.display_name, victim.peer_id)
 		var query := PhysicsRayQueryParameters3D.create(previous, point, 1)
 		var collision: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
@@ -1820,7 +1972,12 @@ func _rebound_contact(start: Vector3, end: Vector3, duration: float, peer: int, 
 		var wall_ratio := INF
 		if not wall.is_empty(): wall_ratio = previous.distance_to(wall.position) / maxf(previous.distance_to(point), 0.00001)
 		if not body.is_empty() and float(body.ratio) <= wall_ratio:
-			var victim: MatchPlayer = bodies[int(body.index)].player
+			var entry: Dictionary = bodies[int(body.index)]
+			if entry.player == null:
+				var npc_stop: Dictionary = _flight_result(start, body.point, maxf(0.001, lerpf(time, next, body.ratio)), Vector2.INF, 0, "손님 몸에 맞음")
+				npc_stop["npc_victim"] = str(entry.npc)
+				return npc_stop
+			var victim: MatchPlayer = entry.player
 			return _flight_result(start, body.point, maxf(0.001, lerpf(time, next, body.ratio)), Vector2.INF, 0, "몸에 맞음", victim.peer_id)
 		if not wall.is_empty():
 			return _flight_result(start, wall.position, maxf(0.001, lerpf(time, next, wall_ratio)), Vector2.INF, 0, "벽에 맞음")
@@ -1840,7 +1997,18 @@ func _dart_bodies(thrower_id: int) -> Array:
 			continue
 		if TableView.in_block_zone(other.global_position):
 			bodies.append({"player": other.identity, "position": other.global_position})
+	# [요청 ④] 과녁 앞 다트 홀을 비틀비틀 가로지르는 손님(NPC)도 다트를 막는다. 물리 몸이 없어 사람과 같은 캡슐(BodyHit)로 잰다.
+	if lounge != null and lounge.has_method("npc_bodies"):
+		for npc: Node3D in lounge.npc_bodies():
+			if TableView.in_block_zone(npc.global_position):
+				bodies.append({"player": null, "npc": String(get_path_to(npc)), "position": npc.global_position})
 	return bodies
+
+
+## [요청 ④ · 방장] MatchController 가 손님에게 막힌 발을 확정한 순간 부른다.
+func _npc_dart_hit(path: String, thrower_id: int) -> void:
+	if lounge != null and lounge.has_method("npc_dart_hit"):
+		lounge.npc_dart_hit(path, thrower_id)
 
 
 ## victim = 몸에 맞은 사람의 peer ID(0 = 사람에게 안 맞음). 스냅샷으로 모든 화면이 같은 값을 본다.

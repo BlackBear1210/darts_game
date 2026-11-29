@@ -4,6 +4,7 @@ extends SceneTree
 ## 펜스 제거 후 투척선 앞 다트 홀 전체가 몸 판정 후보이며 뒤 대기 인원은 제외한다.
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const BodyHit = preload("res://game/dart/body_hit.gd")
+const BodyPin = preload("res://game/dart/body_pin.gd")
 
 var main: Node
 
@@ -77,9 +78,23 @@ func _run() -> void:
 	assert(int(hit.points) == 0 and "몸에 맞음" in str(hit.reason), "막힌 발은 0점이다: %s" % hit)
 	assert(int(controller.state.find_player(1).score) == 0, "던진 사람 점수는 그대로다")
 	# 몸에 맞은 다트는 허공(사람이 서 있던 자리)에 꽂힌 채 남지 않는다(2026-11-26 사용자 보고).
+	# [2026-11-29 요청 ⑥] 예전엔 맞자마자 지웠다(맞은 게 안 보임). 이제는 맞은 사람의 뼈에 박혀(BodyPin) 몸을 따라 움직이다가
+	# BodyPin.STUCK_SECONDS + FADE_SECONDS 뒤 사라진다 → "허공에 안 남는다"를 "몸에 붙어 따라간다 + 시간 지나면 없어진다"로 본다.
 	assert(thrown > 0, "다트 그림이 만들어졌다 — 아래 검사가 헛돌지 않게 먼저 본다")
 	await create_timer(0.4).timeout
-	assert(game._darts.get_child_count() == 0, "몸에 맞은 다트는 치운다: %d개 남음" % game._darts.get_child_count())
+	var pinned: Array[Node3D] = []
+	for dart_node: Node in game._darts.get_children():
+		assert(dart_node.get_node_or_null("BodyPin") != null, "몸에 맞은 다트는 몸에 박힌다(허공에 따로 남지 않는다): %s" % dart_node.name)
+		pinned.append(dart_node as Node3D)
+	assert(not pinned.is_empty(), "몸에 맞은 다트는 바로 지우지 않고 몸에 박혀 보인다")
+	# 맞은 사람이 움직이면 다트도 같이 움직인다(허공에 남지 않음).
+	var dart_before: Vector3 = pinned[0].global_position
+	blocker.position += Vector3(0.8, 0, 0)
+	for _frame in 4:
+		await process_frame
+	var moved: Vector3 = pinned[0].global_position - dart_before
+	assert(absf(moved.x - 0.8) < 0.25, "박힌 다트는 몸을 따라간다: x %.2f 움직임" % moved.x)
+	blocker.position -= Vector3(0.8, 0, 0)
 	# 방해 성공 보상(점수)과 스턴.
 	var after: int = controller.state.find_player(-1).score
 	assert(after == before, "카드 없는 피격은 점수 보상 없음: %d → %d" % [before, after])
@@ -88,6 +103,11 @@ func _run() -> void:
 	# 스턴이 풀리면 다시 움직인다.
 	game._stun_until[-1] = controller._now()
 	assert(not game._frozen(-1))
+	# 박힌 다트는 시간이 지나면 사라진다(몸에 계속 쌓이지 않음).
+	var gone_by: float = Time.get_ticks_msec() / 1000.0 + BodyPin.STUCK_SECONDS + BodyPin.FADE_SECONDS + 1.0
+	while Time.get_ticks_msec() / 1000.0 < gone_by and pinned.any(func(node: Node3D) -> bool: return is_instance_valid(node)):
+		await process_frame
+	assert(not pinned.any(func(node: Node3D) -> bool: return is_instance_valid(node)), "몸에 박힌 다트는 %.1f초 안에 사라진다" % (BodyPin.STUCK_SECONDS + BodyPin.FADE_SECONDS))
 
 	main.queue_free()
 	await process_frame

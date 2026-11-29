@@ -17,6 +17,7 @@ const ArmIK = preload("res://art/characters/fp_arm_ik.gd")
 const Motion = preload("res://art/characters/fp_throw_motion.gd")
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
 const ARM_VIEW: PackedScene = preload("res://art/characters/first_person_hand_view.tscn")
+const Preferences = preload("res://ui/player_preferences.gd")
 
 ## [조정값 — 카메라 기준, m] 바꾼 뒤 retune() 을 부르면 바로 반영된다(촬영 도구가 여러 값을 비교할 때 쓴다).
 ## 팔 모델 배율 = 팔 길이. 만화 비율 모델은 손이 크고 팔이 짧아서, 팔은 이 배율로 두고 손만 Arm.HAND_SCALE(0.52)로 줄인다.
@@ -44,6 +45,26 @@ const HELD_FLIGHT_SCALE: float = 0.6
 const RELEASE_DEPTH: float = 0.55
 ## 팔 메시 화면 밖 판정 여유(m). 쉬는 자세 상자가 겨누기 자세 손을 못 덮어 손이 사라지던 것을 막는다.
 const CULL_MARGIN: float = 8.0
+
+## ── [2026-11-29 사용자 요청 ⑤] 1인칭에서 손에 든 소품(병·맥주잔·공·큐대·인형·캡슐·음식) ──
+## 예전: 내 화면에서는 소품이 눈앞 한 점(LoungeWorld.HOLD_OFFSET)에 떠 있고 손은 안 보였다("물건이 앞에 떠 있어 보임").
+## 이제: 경기 세계 소품을 숨기고(LoungeWorld._process), 같은 모양의 복사본을 이 팔 세계에 두어 1인칭 손이 쥔다.
+##   소품 자리를 먼저 정하고(평소·마시기·던지기 힘 모으기·시선 흔들림), 손바닥 가운데(엄지·검지 사이)가 소품의
+##   집는 점(LoungeWorld.HOLDS.grasp — 3인칭과 같은 표)에 오게 손목을 놓은 뒤, 다트 손과 같은 팔 맞추기(_place_arm)로 팔을 따라오게 한다.
+## 소품 크기: 팔·손을 Arm.HAND_SCALE 로 줄여 보이므로 소품도 1인칭 뷰모델 관례대로 줄인다(PROP_SCALE).
+const PROP_SCALE: float = 0.62
+## 집는 점 자리(카메라 기준 m): 평소 = 화면 오른쪽 아래 · 마실 때 = 입 앞 · 힘 모으기(우클릭 누름) = 뒤·위로 젖힘.
+var prop_carry := Vector3(0.19, -0.165, -0.45)
+var prop_mouth := Vector3(0.07, -0.06, -0.27)
+var prop_windup := Vector3(0.06, 0.07, 0.12)
+## 손가락이 뻗는 쪽(카메라 기준) — 앞쪽 조금 왼쪽. 손바닥은 소품(왼쪽)을 보고 손등·엄지가 화면에 보인다.
+const PROP_FINGERS := Vector3(-0.35, 0.0, -1.0)
+var _prop: Node3D
+var _prop_source: int = 0
+## 시선을 돌릴 때 소품이 살짝 늦게 따라오는 흔들림(뷰모델 흔들림) — [자리, 빠르기].
+var _prop_sway := Vector3.ZERO
+var _prop_sway_speed := Vector3.ZERO
+var _last_look := Vector2.INF
 
 var arm: Arm
 @onready var held: DartView = $HeldDart
@@ -195,6 +216,7 @@ func animate(_delta: float, pull: float, kick: float, released: float, reload: b
 	_last_key = key
 	_settle = 2
 	_large = large
+	_drop_prop()
 	_pose_arm(p)
 	arm.set_fingers(p.open, large)
 	held.visible = p.holding
@@ -239,6 +261,16 @@ func _pose_arm(p: Motion.Pose) -> void:
 	if p.aim < 1.0:
 		var follow: Basis = _follow_hand(aimed, toward_elbow, p.snap)
 		hand = Basis(aimed.get_rotation_quaternion().slerp(follow.get_rotation_quaternion(), 1.0 - p.aim))
+	_place_arm(wrist, hand, toward_elbow)
+	# 손에 든 다트: 손 뼈 × 쥐는 자리(approved_dart_grip.barrel) — 3인칭 손과 같은 약속.
+	var grip := Transform3D(hand * barrel.basis, wrist + hand * (barrel.origin * Arm.HAND_SCALE))
+	var dart: Transform3D = grip * Transform3D(Basis.IDENTITY, -Arm.GRIP_PIVOT)
+	held.transform = Arm.held_dart(dart, DartView.LARGE_SIZE if _large else 1.0)
+
+
+## 손목 자리·손 방향이 정해지면 팔을 따라오게 한다(다트 손·소품 손 공통 — 2026-11-29 _pose_arm 에서 떼어 냈다, 결과는 같다).
+## 손목이 사람 손목 한계 안에서만 꺾이도록 아래팔 방향을 자르고, 팔꿈치를 거기에 둔 뒤 화면 밖 어깨를 위팔 길이만큼 옮긴다.
+func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3) -> void:
 	var forearm: Vector3 = ArmIK.limit_forearm(hand, toward_elbow, _chain.wrist_neutral, Grip.PALM)
 	var elbow: Vector3 = wrist + forearm * _fore_length
 	var shoulder_now: Vector3 = elbow + (shoulder - elbow).normalized() * _upper_length
@@ -253,10 +285,70 @@ func _pose_arm(p: Motion.Pose) -> void:
 	var to_skeleton: Transform3D = _rig.global_transform.affine_inverse()
 	ArmIK.pose(_rig, _chain, to_skeleton * elbow, to_skeleton * wrist, (to_skeleton.basis * hinge).normalized(),
 		to_skeleton.basis.orthonormalized() * hand, Arm.HAND_SCALE / arm_scale, 1.0)
-	# 손에 든 다트: 손 뼈 × 쥐는 자리(approved_dart_grip.barrel) — 3인칭 손과 같은 약속.
-	var grip := Transform3D(hand * barrel.basis, wrist + hand * (barrel.origin * Arm.HAND_SCALE))
-	var dart: Transform3D = grip * Transform3D(Basis.IDENTITY, -Arm.GRIP_PIVOT)
-	held.transform = Arm.held_dart(dart, DartView.LARGE_SIZE if _large else 1.0)
+
+
+## [요청 ⑤] 소품을 쥔 1인칭 손(game.gd _animate_hand 가 소품을 든 동안 매 프레임 부른다 — 다트 손 animate 대신).
+## pose = {"source": 경기 세계 소품 노드(복사해 쓴다), "grasp": 집는 점, "tilt": 기울기, "wide": 큰 쥐기, "weight": 무게감,
+##         "drink": CharacterRig.drink_curve 값(x 올리기·y 기울이기), "charge": 던지기 힘(0~1, 안 누르면 0), "look": 시선 각도}
+func hold_prop(pose: Dictionary, delta: float) -> void:
+	if _rig == null or _chain == null or not _chain.valid():
+		return
+	var source: Node3D = pose.source
+	if _prop == null or _prop_source != source.get_instance_id():
+		_drop_prop()
+		# 경기 세계 소품을 그대로 복사한다(병 글씨·오락실 색·변형 색까지 같다). 판정·스크립트 없는 겉모습뿐이다.
+		_prop = source.duplicate() as Node3D
+		_prop_source = source.get_instance_id()
+		_pose.add_child(_prop)
+		for mesh: Node in _prop.find_children("*", "VisualInstance3D", true, false):
+			(mesh as VisualInstance3D).layers = 1
+	_prop.visible = true
+	held.visible = false
+	_last_key = []
+	var weight: float = float(pose.get("weight", 0.5))
+	var drink: Vector2 = pose.get("drink", Vector2.ZERO)
+	var charge: float = maxf(0.0, float(pose.get("charge", 0.0)))
+	# 시선 흔들림: 고개를 돌리면 소품이 반대쪽으로 살짝 늦게 따라온다(무거울수록 더 늦고 덜 튄다). 줄인 움직임 설정이면 줄인다.
+	var look: Vector2 = pose.get("look", Vector2.ZERO)
+	var step: float = clampf(delta, 0.001, 1.0 / 30.0)
+	var turn := Vector2.ZERO if not _last_look.is_finite() else Vector2(wrapf(look.x - _last_look.x, -PI, PI), look.y - _last_look.y) / step
+	_last_look = look
+	var motion: float = 0.3 if Preferences.reduced_motion else 1.0
+	var sway_target := Vector3(clampf(turn.x * 0.008, -0.04, 0.04), clampf(-turn.y * 0.008, -0.04, 0.04), 0.0) * lerpf(0.8, 1.4, weight) * motion
+	_prop_sway_speed += ((sway_target - _prop_sway) * lerpf(260.0, 120.0, weight) - _prop_sway_speed * lerpf(14.0, 22.0, weight)) * step
+	_prop_sway += _prop_sway_speed * step
+	# 소품 자세: 기울기 → 마시기(입 앞으로 올라오며 윗부분이 얼굴 쪽으로) → 힘 모으기(뒤로 젖힘).
+	var basis: Basis = Basis.from_euler(pose.get("tilt", Vector3.ZERO))
+	var carry: Variant = pose.get("fp")
+	var at: Vector3 = (carry if carry is Vector3 else prop_carry) + _prop_sway
+	if drink.x > 0.0:
+		at = at.lerp(prop_mouth, drink.x)
+		basis = basis.slerp(Basis(Vector3.RIGHT, drink.x * 0.4 + drink.y * 1.05), drink.x)
+	at += prop_windup * charge
+	basis = (Basis(Vector3.RIGHT, 0.55 * charge) * Basis(Vector3.FORWARD, -0.25 * charge) * basis).orthonormalized()
+	var grasp: Vector3 = pose.get("grasp", Vector3.ZERO)
+	_prop.transform = Transform3D(basis * PROP_SCALE, at - basis * (grasp * PROP_SCALE))
+	# 손: 엄지 = 소품 축 · 손가락 = 앞쪽 조금 왼쪽 · 손바닥 = 소품 쪽. 손바닥 가운데(쥐는 점)가 집는 점에 오도록 손목을 둔다.
+	var thumb: Vector3 = basis.y.normalized()
+	var fingers: Vector3 = PROP_FINGERS.slide(thumb).normalized()
+	var hand: Basis = Basis(thumb, fingers, thumb.cross(fingers)) * Grip.PALM.inverse()
+	var wide: bool = bool(pose.get("wide", false))
+	var wrist: Vector3 = at - hand * (Grip.barrel(wide).origin * Arm.HAND_SCALE)
+	var solved: Array[Vector3] = _solve_elbow(wrist)
+	_place_arm(wrist, hand, (solved[0] - solved[1]).normalized())
+	arm.set_fingers(0.0, wide)
+	_redraw()
+
+
+## 소품 복사본을 치운다(내려놓기·던지기·다트로 돌아갈 때).
+func _drop_prop() -> void:
+	if _prop != null:
+		_prop.queue_free()
+		_prop = null
+		_prop_source = 0
+		_prop_sway = Vector3.ZERO
+		_prop_sway_speed = Vector3.ZERO
+		_last_look = Vector2.INF
 
 
 ## 다트 깃 쪽 축이 AIM_POINT 반대를 보고(촉이 과녁을 겨눔), 그 축 둘레로는 손목이 덜 꺾이는 쪽 + roll_offset 만큼 돌린 손 방향.

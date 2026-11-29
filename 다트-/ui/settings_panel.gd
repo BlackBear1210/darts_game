@@ -291,6 +291,8 @@ func _room() -> void:
 	Style.row(_body, "취기 강도 · 0 꺼짐 / 3 강함", Style.number(_draft.intoxication, 0, 3, 1, func(v: float) -> void: _draft.intoxication = v))
 	Style.row(_body, "카드를 받을 때 함께 마시기", Style.toggle(_draft.drink_on_deal, func(v: bool) -> void: _draft.drink_on_deal = v))
 	Style.row(_body, "소품 잡기 / 방해", Style.toggle(_draft.props_enabled, func(v: bool) -> void: _draft.props_enabled = v))
+	# [요청 ④] 돌아다니며 방해하는 손님(말 걸기 · 장난 던지기 · 과녁 앞 가로지르기 · 음식 들고 다니기).
+	Style.row(_body, "손님 NPC 장난", Style.toggle(_draft.npc_mischief, func(v: bool) -> void: _draft.npc_mischief = v))
 	Style.row(_body, "경기 끝 꼴찌 벌칙", Style.toggle(_draft.punishment, func(v: bool) -> void: _draft.punishment = v))
 	Style.row(_body, "공간 효과음 %", Style.number(_draft.object_volume * 100, 0, 100, 5, func(v: float) -> void: _draft.object_volume = v / 100))
 	if session.room.phase != RoomState.Phase.LOBBY:

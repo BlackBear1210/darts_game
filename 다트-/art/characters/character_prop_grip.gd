@@ -14,6 +14,14 @@ var card := 0.0
 var dart := 0.0
 var mug := 0.0
 var mug_frame := Transform3D.IDENTITY
+## [2026-11-29 요청 ⑤ "병이나 오브젝트를 잡으면 손으로 잡는 효과"] 맥주잔에만 있던 손 뻗어 잡기(mug_frame·mug)를
+## 모든 손 소품에 쓴다. 소품마다 다른 값 세 개 — LoungeWorld._process 가 매 프레임 넣는다(맥주잔은 기본값 그대로).
+##   handle = 소품 자기 좌표에서 엄지·검지가 집는 점(맥주잔 = 손잡이 HANDLE).
+##   wide = 큰 물건(공·인형·음식 상자) → 손가락을 덜 오므린 큰 쥐기(RightLarge 셰이프)와 그 손 가운데로 잡는다.
+##   hold_up = 엄지가 향할 방향(뼈대 좌표). 병을 기울여 마실 때 손도 병과 같이 돌게 병 축을 넣는다. 맥주잔은 위(UP).
+var handle := HANDLE
+var wide := false
+var hold_up := Vector3.UP
 var fan: Node3D
 var projectile: DartView
 var large := false
@@ -97,8 +105,9 @@ func apply(layer: SkeletonModifier3D):
 			fan.global_transform = rig.global_transform * Transform3D(basis,hand*(left_palm*PINCH)-basis.y*0.066)
 	var right := rig.get_bone_parent(hand_r)
 	if mug > 0.001:
-		var target := rig.global_transform.affine_inverse() * (mug_frame * HANDLE)
-		var pinch := Grip.PALM * PINCH
+		var target := rig.global_transform.affine_inverse() * (mug_frame * handle)
+		# 큰 물건은 큰 다트 쥐기(주먹 가운데)로 잡는다 — 집는 점이 손바닥에서 조금 더 멀다.
+		var pinch := Grip.barrel(true).origin if wide else Grip.PALM * PINCH
 		var wrist := rig.get_bone_global_pose(hand_r).origin
 		var contact := rig.get_bone_global_pose(hand_r)*pinch
 		# Blend the contact point once. Correct the residual after rolling the forearm.
@@ -106,7 +115,7 @@ func apply(layer: SkeletonModifier3D):
 		for i in range(10):
 			wrist += (goal-contact)*0.75
 			_reach(layer,right,wrist,mug)
-			_roll_palm(right,hand_r,Grip.PALM,Vector3.UP,mug)
+			_roll_palm(right,hand_r,Grip.PALM,hold_up,mug)
 			contact = rig.get_bone_global_pose(hand_r)*pinch
 			if goal.distance_squared_to(contact)<0.000001: break
 
@@ -125,9 +134,10 @@ func apply(layer: SkeletonModifier3D):
 			var scale_factor := DartView.LARGE_SIZE if large else 1.0
 			grip.basis = Basis(Vector3.RIGHT,pitch).scaled(Vector3.ONE*scale_factor)
 			projectile.global_transform = rig.global_transform*grip.translated_local(Vector3(0,0,-0.045))
-	body.set_blend_shape_value(0,maxf(mug,dart if not large else 0.0))
+	# 쥔 손가락: 작은 손잡이·병목 = RightGrip(0) · 큰 물건(wide) = RightLarge(2). 다트는 예전 그대로.
+	body.set_blend_shape_value(0,maxf(mug if not wide else 0.0,dart if not large else 0.0))
 	body.set_blend_shape_value(1,card)
-	body.set_blend_shape_value(2,dart if large else 0.0)
+	body.set_blend_shape_value(2,maxf(mug if wide else 0.0,dart if large else 0.0))
 
 func _orient(fore: int, hand: int, target: Basis, amount: float):
 	# Carry the roll on the forearm; preserve its longitudinal axis.
