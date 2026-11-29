@@ -105,10 +105,11 @@ func on_body_hit(thrower: int, victim: int) -> void:
 			_bot_emote(seat, [LAUGH])
 
 
-## 무효(×0)로 막았다: 막은 봇은 메롱, 막힌 봇은 화남·놀람.
-func on_nullified(by: int, target: int) -> void:
+## 무효(×0)로 판을 초기화했다: 쓴 봇은 메롱, 효과를 잃은 다른 봇은 화남·놀람.
+func on_nullified(by: int) -> void:
 	_bot_emote(by, [TEASE])
-	_bot_emote(target, [ANGRY, WOW])
+	for seat in range(Context.SEAT_COUNT):
+		if seat != by: _bot_emote(seat, [ANGRY, WOW])
 
 
 ## 카드를 남에게 썼다: 쓴 봇은 그 사람 쪽을 손가락으로 가리킨다.

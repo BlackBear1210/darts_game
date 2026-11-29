@@ -1,3 +1,12 @@
+# 2026-11-30 · 무효(×0) = 판 초기화
+
+- 무효는 대상이 없다(카드 목록 `Target.ALL` · `Timing.INSTANT`). 규칙 쪽은 `RoundRules.wipeable(effect)` 한 곳이 "지울 효과"를 정한다 — 카드가 아닌 벌칙은 `NOT_CARD_KINDS` 에 넣는다.
+- **새 카드가 효과 목록(`rules.effects`) 밖에 상태를 남기면**(지뢰처럼 경기 쪽 배열·속박처럼 CardWorld) `MatchCards._wipe_board` 에서 지우고 `_has_board_traces` 에도 넣을 것. 안 넣으면 무효로 안 지워지고, 그것만 남았을 때 무효를 못 쓴다.
+- 이미 끝난 결과(점수·손패·차례·시간)는 되돌리지 않는 것이 사용자 결정이다 — 되돌리기 장치(`Effect.undo`)를 다시 만들지 말 것.
+- 화면 쪽 "쓸 수 있나"는 `card_effects["nullify_ready"]`(방장 `_sync`) → `MatchCardActions.context_problem`. 방장은 `RoundRules.use_problem` 에서 `has_wipeable()`(F5 는 `MatchRules` 가 경기 쪽 흔적까지 본다)로 다시 확인한다.
+
+---
+
 # 2026-11-29 밤 · 6가지 요청
 
 - 투척선 알림은 `game/throwing/oche_warning.gd`(보이기 전용). 넘은 채 던지기를 **막으려면** `GameView.can_throw_from` 을 고칠 것(팀 결정 대기).

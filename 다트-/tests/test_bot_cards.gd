@@ -1,6 +1,6 @@
 extends SceneTree
 ## 봇 카드(2026-10-31): 다트 턴 중 봇이 카드를 쓰고, 효과는 늘 지금 던지는 사람에게 걸린다.
-## 남의 차례 = 방해 카드, 자기 차례 = 나에게 거는 카드, 자기 차례에 남이 꺼내 든 카드는 무효(×0)로 막는다.
+## 남의 차례 = 방해 카드, 자기 차례 = 나에게 거는 카드, 자기 차례에 남이 건 효과가 있으면 무효(×0)로 판을 초기화한다.
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const MatchCards = preload("res://game/match/match_cards.gd")
 var main: Node
@@ -56,19 +56,23 @@ func _run() -> void:
 	cards.action(-1, "select", 0)
 	cards.action(-1, "use", 1)
 	assert(controller.state.find_player(-1).hand.size() == kept, "거절된 카드는 손에 남는다")
-	# 봇 1 차례: 봇 1은 나에게 거는 카드를 쓰고, 내가 꺼낸 카드는 봇 1의 무효로 막힌다.
+	# 봇 1 차례: 내가 봇 1에게 바람을 걸면 봇 1은 무효(×0)로 판을 초기화하고(2026-11-30), 나에게 거는 카드도 쓴다.
 	controller._timeout_turn()
 	await create_timer(1.3).timeout
 	assert(controller.state.active_player().peer_id == -1, "봇 1 차례: %s" % [controller.state.feed])
 	cards.rules.seats[1].slots[0] = cards.rules.new_card(catalog.type_of("times_0"))
 	cards.rules.seats[1].slots[1] = cards.rules.new_card(catalog.type_of("power_up"))
 	for index in range(2, 7): cards.rules.seats[1].slots[index] = null
+	# 기다리는 동안 봇 1이 제 손패로 건 효과가 바람과 겹치지 않게 비우고 시작한다.
+	cards.developer_clear_effects()
+	cards.rules.seats[cards.peers.find(1)].slots[0] = cards.rules.new_card(catalog.type_of("wind"))
 	cards._sync()
-	cards._bot_plans[-1] = controller._now() + 0.1
 	controller.request_card("select", 0)
+	controller.request_card("use", -1)
+	assert(not is_zero_approx(float(cards.modifiers(-1).push)), "내가 봇 1에게 바람을 걸었다: %s" % [controller.state.feed])
+	cards._bot_plans[-1] = controller._now() + 0.1
 	await create_timer(Rules.READY_SECONDS * 2 + 1.0).timeout
-	var me: MatchPlayer = controller.state.find_player(1)
-	assert(me.pending_card == -1 and me.hand.size() == 6, "내 카드가 무효로 막힘")
+	assert(is_zero_approx(float(cards.modifiers(-1).push)), "봇 1이 무효로 판을 초기화해 바람이 사라졌다: %s" % [controller.state.feed])
 	assert(controller.state.find_player(-1).hand.is_empty(), "봇 1이 무효와 힘 증가를 모두 씀: %s" % [controller.state.feed])
 	# 봇 이름은 별명(럭키세븐 등)이라 이름 대신 킬로그 한 줄을 MatchController.feed_entry 로 똑같이 만들어 비교한다.
 	var bot: MatchPlayer = controller.state.find_player(-1)
@@ -76,6 +80,6 @@ func _run() -> void:
 	assert(controller.state.feed.has(line_power), "봇 1 힘 증가 킬로그: %s" % [controller.state.feed])
 	main.queue_free()
 	await process_frame
-	print("PASS: bots use disruption cards on other throwers, own-target cards on their turn, and counter a lifted card with ×0")
+	print("PASS: bots use disruption cards on other throwers, own-target cards on their turn, and wipe the board with ×0 when hurt")
 	quit()
 

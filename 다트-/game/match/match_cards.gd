@@ -2,7 +2,7 @@ extends RefCounted
 ## 기존 카드 시연의 순수 규칙을 방장 경기로 연결한다. 카드 효과 계산은 RoundRules 한 곳에 둔다.
 ## 2026-10-31 사용자 결정: 카드 턴은 없다. 라운드 시작에 7장을 채우고 VIEW_SECONDS 동안 확인한 뒤 바로 다트.
 ## 다트 턴(조준·비행) 동안 누구나 어떤 카드든 쓰고, 효과는 누가 쓰든 지금 던지는 사람에게 바로 걸린다.
-## 예외: 무효(×0)는 카드를 꺼내 들었거나 방금 쓴 사람, 카드 사용자(CASTER)는 나, PICK 카드는 Tab 으로 고른 사람.
+## 예외: 카드 사용자(CASTER)는 나, PICK 카드는 Tab 으로 고른 사람. 무효(×0)는 대상 없이 판 전체 카드 효과를 지운다(2026-11-30).
 ## 2026-11-21: 꺼낸 뒤 기다리기(Rules.READY_SECONDS)를 없앴다 — 고르면 바로 쓴다.
 ## 쓰는 순간 끝나는 카드(차례 바꾸기·속박 등)와 카드별 사용 조건은 match_card_actions.gd 한 곳이다.
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
@@ -13,7 +13,7 @@ const VIEW_SECONDS: float = 5.0
 const FLIGHT_KINDS: Array[String] = ["heavy", "wind", "power", "triple", "drowsy", "large", "pierce", "rubber", "repeat_spot", "cover", "board_zoom", "spin", "split", "vertical", "horizontal", "move"]
 ## 봇 카드(2026-10-31 사용자 요청): 다트 턴마다 봇마다 이 확률로 한 장을 쓴다. 시연값.
 ## 효과는 늘 던지는 사람에게 걸리므로 자기 차례면 나에게 거는 카드(×2·+10 등), 남의 차례면 방해 카드를 고른다.
-## 자기 차례에 남이 카드를 꺼내 들면 가진 무효(×0)로 막는다.
+## 자기 차례에 남이 건 카드 효과가 걸려 있으면 가진 무효(×0)로 판을 초기화한다.
 const BOT_USE_CHANCE: float = 0.6
 ## 차례가 시작되고 봇이 카드를 꺼내기까지의 시간 범위(초). 시연값.
 const BOT_THINK_SECONDS := Vector2(1.0, 6.0)
@@ -47,15 +47,20 @@ var actions: RefCounted
 var mines: Array[int] = []
 ## 이번 라운드에 마지막으로 과녁에 꽂힌 자리(과녁 정규화 좌표, 좌표 고정 카드). 없으면 INF.
 var last_landing := Vector2.INF
-## 이번 다트 턴이 시작될 때 던지는 사람의 과녁(점수 고정 제외). 과녁 카드를 무효로 지운 뒤 여기서 다시 쌓는다(2026-11-29).
-var _turn_layout: Dictionary = {}
 
-## F5 경기 규칙: 무효(×0) 말고는 누가 쓰든 대상이 지금 던지는 사람 하나다. 효과 계산은 RoundRules 그대로 쓴다.
+## F5 경기 규칙: 카드 사용자·PICK 카드 말고는 누가 쓰든 대상이 지금 던지는 사람 하나다. 효과 계산은 RoundRules 그대로 쓴다.
 class MatchRules extends "res://game/card_round/rules/round_rules.gd":
+	## 규칙 효과 말고 경기 쪽에만 남는 카드 흔적(지뢰·점프 예약·속박)이 있는가. MatchCards._has_board_traces 를 넣는다.
+	var board_traces: Callable
+
+	## 무효(×0)로 지울 거리 = 규칙 쪽 효과 + 경기 쪽 흔적.
+	func has_wipeable() -> bool:
+		return super() or (board_traces.is_valid() and bool(board_traces.call()))
+
 	func valid_targets(seat: int, type: int) -> Array[int]:
 		if int(CardCatalog.card(type).target) == CardCatalog.Target.CASTER:
 			return [seat]
-		if int(CardCatalog.card(type).target) in [CardCatalog.Target.COUNTER, CardCatalog.Target.PICK]:
+		if int(CardCatalog.card(type).target) == CardCatalog.Target.PICK:
 			var picked: Array[int] = super(seat, type)
 			# 나도 고를 수 있는 PICK 카드(왕머리, 2026-11-28 사용자 요청).
 			if bool(CardCatalog.card(type).get("pick_self", false)): picked.append(seat)
@@ -75,6 +80,7 @@ func _init(owner: MatchController) -> void:
 		names.append(player.display_name)
 		bots.append(player.is_bot)
 	rules = MatchRules.new(names, bots)
+	rules.board_traces = _has_board_traces
 	var settings: RoomSettings = owner.room_settings
 	rules.win_mode = [Rules.WinMode.ROUND_LIMIT, Rules.WinMode.TARGET_SCORE, Rules.WinMode.COUNTDOWN][settings.win_mode]
 	rules.target_score = settings.target_score
@@ -150,11 +156,10 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 		if not said.is_empty(): card_text += " · " + said
 	elif data.has("value_names") or str(data.effect) == "parity":
 		card_text += " · " + str(effect.label)
-	if result.has("cancelled_effect"):
-		card_text += " · 「%s」 되돌림" % Catalog.card(result.cancelled_effect.card_type).name
-	controller.add_feed(controller.feed_entry("card", player, card_text, controller.state.find_player(peers[effect.target])))
-	if result.has("cancelled_effect"):
-		_undo(result.cancelled_effect)
+	if result.has("wiped"):
+		card_text += " · 모든 카드 효과 초기화"
+		_wipe_board()
+	controller.add_feed(controller.feed_entry("card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
 	_apply_now(effect)
 	if str(data.effect) == "random_card":
 		_random_card(player, seat, value)
@@ -194,23 +199,22 @@ func _default_pick(caster: int) -> int:
 	return others[_random.randi_range(0, others.size() - 1)] if not others.is_empty() else 0
 
 
-## 무효(×0)·PICK 은 value 로 고른 사람에게, 카드 사용자(CASTER) 카드는 나에게, 나머지는 지금 던지는 사람에게 건다.
+## PICK 은 value 로 고른 사람에게, 카드 사용자(CASTER) 카드는 나에게, 나머지는 지금 던지는 사람에게 건다.
 ## 카드별 사용 조건(내 차례에 못 쓰는 카드 등)은 Actions.context_problem — 화면 안내와 같은 함수다.
 func _use(seat: int, type: int, value: int) -> Dictionary:
 	var target_kind: int = int(Catalog.card(type).target)
-	var counter: bool = target_kind == Catalog.Target.COUNTER
 	var pick: bool = target_kind == Catalog.Target.PICK
 	var self_ok: bool = bool(Catalog.card(type).get("pick_self", false))
 	if pick and (value == peers[seat] and not self_ok or peers.find(value) < 0):
 		value = _default_pick(peers[seat])
-	var target: int = seat if target_kind == Catalog.Target.CASTER else peers.find(value if counter or pick else controller.state.active_player().peer_id)
+	var target: int = seat if target_kind == Catalog.Target.CASTER else peers.find(value if pick else controller.state.active_player().peer_id)
 	if target < 0:
 		return {}
 	if str(Catalog.card(type).effect) == "retry" and peers[seat] != controller.state.active_player().peer_id:
 		return {}
 	if not Actions.context_problem(type, peers[seat], controller.state, peers[target]).is_empty():
 		return {}
-	if not counter and not duplicate_reason(type, modifiers(peers[target]), peers[seat]).is_empty():
+	if not duplicate_reason(type, modifiers(peers[target]), peers[seat]).is_empty():
 		return {}
 	return rules.use(seat, target, controller._now())
 
@@ -233,8 +237,7 @@ static func duplicate_reason(type: int, effects: Dictionary, _source_peer: int =
 func _apply_now(effect) -> void:
 	var thrower: MatchPlayer = controller.state.active_player()
 	if thrower == null: return
-	var change: Dictionary = thrower.layout.apply_card_change(effect.kind, effect.choice, _random)
-	if not change.is_empty(): effect.undo["layout"] = change
+	thrower.layout.apply_card_change(effect.kind, effect.choice, _random)
 	_refresh_live()
 	if effect.kind == "lock_scores":
 		_round_overrides = thrower.layout.overrides.duplicate()
@@ -242,44 +245,27 @@ func _apply_now(effect) -> void:
 	if effect.kind in CHAOS_KINDS: _start_chaos(effect.kind)
 	if effect.kind in FLIGHT_KINDS and controller.state.phase == MatchState.Phase.FLIGHT: controller.redirect_flight()
 
-## 무효(×0)로 이번 다트 턴의 카드를 되돌렸다(2026-11-29). 상태(NULLIFIED)·손패는 RoundRules 가 이미 되돌렸고,
-## 여기서는 경기 화면 쪽에 남은 흔적을 지운다: 과녁 배치 · 지뢰 · 점프 예약 · 타이머 · 차례 바꾸기 · 속박/끌어당기기.
-## 날아가는 다트에 걸린 궤적 카드였으면 꽂히는 자리를 다시 계산한다.
-func _undo(effect) -> void:
-	var kind: String = str(Catalog.card(effect.card_type).effect)
-	if effect.undo.has("layout"):
-		if kind == "lock_scores":
-			for region in effect.undo.layout.get("overrides", {}):
-				_round_overrides.erase(region)
-				for player in controller.state.players: player.layout.overrides.erase(region)
-		_rebuild_layout()
-	match kind:
-		"mine":
-			mines.erase(int(effect.undo.get("spot", -1)))
-		"skip_turn":
-			actions.skips.erase(int(effect.undo.get("peer", 0)))
-		"timer_cut":
-			controller.add_time(float(effect.undo.get("seconds", 0.0)))
-		"swap_turn":
-			actions.undo_swap(effect)
-		"bind", "pull":
-			if effect.undo.has("victim") and controller.card_world.is_valid():
-				controller.card_world.call("release", {"victim": int(effect.undo.victim), "kind": kind})
-	if effect.kind in FLIGHT_KINDS and controller.state.phase == MatchState.Phase.FLIGHT:
+## 무효(×0) = 판 초기화(2026-11-30). 규칙 쪽 효과는 RoundRules.use 가 NULLIFIED 로 바꿨고, 여기서는 경기 쪽 흔적을 지운다:
+## 모든 사람의 과녁(숫자 섞기·점수 랜덤·고정·봉쇄·먹물) · 머신 효과 · 경기 끝까지 남는 지뢰 · 점프 예약 · 지금 걸린 속박/끌려감.
+## 이미 끝난 결과(점수·손패·차례 순서·줄어든 시간)는 되돌리지 않는다. 날아가는 다트는 꽂히는 자리를 다시 계산한다.
+func _wipe_board() -> void:
+	mines.clear()
+	actions.skips.clear()
+	_round_overrides.clear()
+	for player in controller.state.players:
+		player.layout.reset()
+	if controller.card_world.is_valid():
+		controller.card_world.call("release_all", {})
+	_refresh_live()
+	if controller.state.phase == MatchState.Phase.FLIGHT:
 		controller.redirect_flight()
 
 
-## 던지는 사람의 과녁을 이번 다트 턴 시작 모습 + 라운드 점수 고정 + 아직 살아 있는 이번 턴 과녁 카드 순서대로 다시 쌓는다.
-func _rebuild_layout() -> void:
-	var thrower: MatchPlayer = controller.state.active_player()
-	if thrower == null or _turn_layout.is_empty(): return
-	thrower.layout.apply_snapshot(_turn_layout)
-	thrower.layout.overrides = _round_overrides.duplicate()
-	for effect in rules.effects:
-		if effect.turn_serial != rules.turn_serial or effect.state == Rules.EffectState.NULLIFIED or not effect.undo.has("layout"): continue
-		if str(effect.kind) == "lock_scores": continue
-		thrower.layout.apply_delta(effect.undo.layout)
-	_refresh_live()
+## 규칙 쪽 효과 말고 경기 쪽에 남은 카드 흔적이 있는가(무효를 쓸 수 있는지, MatchRules.has_wipeable).
+func _has_board_traces() -> bool:
+	if not mines.is_empty() or not actions.skips.is_empty():
+		return true
+	return controller.card_world.is_valid() and bool(controller.card_world.call("holding", {}))
 
 
 ## 머신 효과 하나를 켠다. 이미 켜진 효과를 또 쓰면 시작 시각은 그대로(모양이 덜컥 튀지 않게) 두고 카드만 소모된다.
@@ -332,7 +318,6 @@ func begin_dart_turn() -> void:
 	active.layout.overrides = _round_overrides.duplicate()
 	active.layout.ring_scale = float(mods.get("ring_scale", 1.0))
 	if mods.shuffle: active.layout.numbers.shuffle()
-	_turn_layout = active.layout.to_snapshot()
 	# 머신은 차례마다 제자리에서 시작한다. 차례 시작에 켜지는 효과(미리 걸어 둔 "차례 동안" 카드)는 지금부터 움직인다.
 	_chaos_from.clear()
 	if not is_equal_approx(float(mods.get("board_scale", 1.0)), 1.0): _start_chaos("board_zoom")
@@ -353,11 +338,11 @@ func tick_bots() -> void:
 		var seat: int = peers.find(player.peer_id)
 		var pending = rules.seats[seat].pending
 		var plan: float = float(_bot_plans.get(player.peer_id, -1.0))
-		var counter: int = _bot_card(player, [Catalog.Target.COUNTER])
+		var reset: int = _bot_nullify(player)
 		if pending != null:
 			if rules.is_ready(seat, now): _bot_use(player, seat, pending.type)
-		elif player == thrower and counter >= 0 and _victim(player) != 0:
-			action(player.peer_id, "select", counter)
+		elif player == thrower and reset >= 0 and _hurt_by_others(seat):
+			action(player.peer_id, "select", reset)
 		elif plan >= 0.0 and now >= plan:
 			_bot_plans[player.peer_id] = -1.0
 			# 내 차례 = 나에게 거는 카드·카드 사용자 카드, 남의 차례 = 방해 카드·PICK(던지는 사람을 고른다)·카드 사용자 카드.
@@ -375,7 +360,8 @@ func _bot_card(player: MatchPlayer, targets: Array) -> int:
 		var type: int = player.hand[index]
 		if int(Catalog.card(type).target) not in targets: continue
 		# 봇이 고르지 않는 것: 조준이 필요한 카드(속박·끌어당기기 — 봇은 사람을 겨누지 않는다)·카드 던지기, 지금 쓸 수 없는 카드.
-		if bool(Catalog.card(type).get("aim", false)) or str(Catalog.card(type).effect) == "card_throw": continue
+		# 무효는 따로 고른다(_bot_nullify — 나에게 남이 건 효과가 있을 때만).
+		if bool(Catalog.card(type).get("aim", false)) or str(Catalog.card(type).effect) in ["card_throw", "nullify"]: continue
 		var target: int = _default_pick(player.peer_id) if int(Catalog.card(type).target) == Catalog.Target.PICK else 0
 		if not Actions.context_problem(type, player.peer_id, controller.state, target).is_empty(): continue
 		var aimed: int = player.peer_id if int(Catalog.card(type).target) == Catalog.Target.CASTER else (target if target != 0 else controller.state.active_player().peer_id)
@@ -383,33 +369,28 @@ func _bot_card(player: MatchPlayer, targets: Array) -> int:
 			found.append(index)
 	return found[_random.randi_range(0, found.size() - 1)] if not found.is_empty() else -1
 
-## 무효로 막을 사람 = 봇 말고 카드를 꺼내 든 첫 사람. 없으면 0.
-func _victim(bot: MatchPlayer) -> int:
-	for player in controller.state.players:
-		if player != bot and player.pending_card >= 0: return player.peer_id
-	return 0
+## 봇 손패의 무효(×0) 번호. 없거나 지금 지울 효과가 없으면 -1.
+func _bot_nullify(player: MatchPlayer) -> int:
+	var index: int = player.hand.find(Catalog.type_of(MatchController.NULLIFY_ID))
+	if index < 0 or not Actions.context_problem(player.hand[index], player.peer_id, controller.state).is_empty(): return -1
+	return index
 
-## 준비된 봇 카드를 쓴다. 무효를 들었는데 막을 카드가 사라졌으면 내려놓는다.
+## 봇이 무효로 판을 초기화할 만한가 = 남이 나에게 건 카드 효과가 지금 걸려 있다.
+func _hurt_by_others(seat: int) -> bool:
+	for effect in rules.effects:
+		if effect.target == seat and effect.source != seat and rules.wipeable(effect): return true
+	return false
+
+## 준비된 봇 카드를 쓴다. 못 썼으면(이미 걸린 효과·무효로 지울 효과가 사라짐 등) 내려놓는다.
 func _bot_use(player: MatchPlayer, seat: int, type: int) -> void:
 	var aimed: int = player.peer_id if int(Catalog.card(type).target) == Catalog.Target.CASTER else controller.state.active_player().peer_id
-	if int(Catalog.card(type).target) != Catalog.Target.COUNTER and not duplicate_reason(type, modifiers(aimed), player.peer_id).is_empty():
+	if duplicate_reason(type, modifiers(aimed), player.peer_id).is_empty():
+		var pick: bool = int(Catalog.card(type).target) == Catalog.Target.PICK
+		action(player.peer_id, "use", _default_pick(player.peer_id) if pick else controller.state.active_player().peer_id)
+	if rules.seats[seat].pending != null:
 		rules.lower(seat)
 		_sync()
 		controller._publish()
-		return
-	if int(Catalog.card(type).target) == Catalog.Target.PICK:
-		action(player.peer_id, "use", _default_pick(player.peer_id))
-		return
-	if int(Catalog.card(type).target) != Catalog.Target.COUNTER:
-		action(player.peer_id, "use", controller.state.active_player().peer_id)
-		return
-	var victim: int = _victim(player)
-	if victim != 0:
-		action(player.peer_id, "use", victim)
-		return
-	rules.lower(seat)
-	_sync()
-	controller._publish()
 
 func end_dart_turn() -> void:
 	rules.end_turn()
@@ -605,15 +586,15 @@ func _sync() -> void:
 		player.card_effects["choice"] = pending.choice if pending != null else -1
 		player.card_effects["retry_used"] = rules.seats[seat].retry_used
 		player.card_effects["extra_turn"] = rules.seats[seat].extra_turn
-		# 2026-11-21: 무효로 되돌릴 수 있는 방금 쓴 카드가 있는가(화면 Tab 대상) · 좌표 고정 가능 · 지뢰 수(위치는 비밀).
-		player.card_effects["cancellable"] = rules.cancellable(rules.seats[seat].last_effect)
+		# 무효(×0)로 지울 카드 효과가 판에 있는가(모두 같은 값, 2026-11-30) · 좌표 고정 가능 · 지뢰 수(위치는 비밀).
+		player.card_effects["nullify_ready"] = rules.has_wipeable()
 		player.card_effects["repeat_ready"] = last_landing.is_finite()
 		player.card_effects["mine_count"] = mines.size()
 
 
 ## 이번 라운드에 seat 가 쓴 카드, 쓴 순서대로 Vector2i(카드 번호, UsedCard 상태). HUD 가 사람별로 그린다(ui/used_cards.gd).
 ## 2026-11-28 A 보완안: 예전 '적용 중' 카드 줄(지금 던지는 사람에게 걸린 카드)을 이 기록으로 합쳤다 — 걸려 있는 카드는 LIVE 로 밝게 보인다.
-## 카드를 실제로 쓴 기록 = RoundRules.use()·_nullify_from() 이 uid 를 매긴 효과다. 몸 명중 어지러움·모두 어지러움 나눔은
+## 카드를 실제로 쓴 기록 = RoundRules.use() 가 uid 를 매긴 효과다. 몸 명중 어지러움·모두 어지러움 나눔은
 ## uid 가 0 이고, 투척자 벌칙(hit_penalty)은 카드가 아니라 뺀다. rules.effects 는 begin_round 에서 비우므로 기록도 라운드 단위다.
 func _used_cards(seat: int) -> Array[Vector2i]:
 	var used: Array[Vector2i] = []

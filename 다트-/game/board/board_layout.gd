@@ -42,12 +42,12 @@ func shuffle_with(random: RandomNumberGenerator) -> void:
 
 ## 값 계열 방해카드의 실제 변화. F5와 F6의 범위가 달라지지 않게 공유한다.
 ## 2026-11-22 협동 시너지를 없애면서 인원수 배율을 걷어냈다 — 누가 쓰든 한 장 분량으로 걸린다.
-## 돌려주는 값 = 이 카드가 바꾼 것(무효로 되돌린 뒤 남은 카드들을 다시 얹을 때 apply_delta 로 쓴다, 2026-11-29).
+## 돌려주는 값 = 이 카드가 바꾼 것(apply_delta 로 같은 변화를 다시 얹을 수 있다).
 ##   숫자 섞기 = 자리 순서(perm), 점수 랜덤 = 새 숫자·불 점수, 점수 고정 = 더한 고정 칸, 봉쇄·먹물 = 더한 칸. 바꾼 것이 없으면 빈 사전.
 func apply_card_change(kind: String, choice: int, random: RandomNumberGenerator) -> Dictionary:
 	match kind:
 		"shuffle":
-			# 위치 i 의 새 숫자 = 예전 perm[i] 자리의 숫자. 자리 순서로 남겨야 앞선 카드를 무효로 지워도 다시 섞을 수 있다.
+			# 위치 i 의 새 숫자 = 예전 perm[i] 자리의 숫자(숫자가 아니라 자리 순서로 남긴다).
 			var perm: Array[int] = []
 			for index in range(numbers.size()): perm.append(index)
 			for index in range(perm.size() - 1, 0, -1):
@@ -108,7 +108,7 @@ func apply_card_change(kind: String, choice: int, random: RandomNumberGenerator)
 	return {}
 
 
-## apply_card_change 가 돌려준 변화를 다시 얹는다(무효로 앞 카드를 지운 뒤 남은 카드를 순서대로 다시 건다).
+## apply_card_change 가 돌려준 변화를 얹는다.
 func apply_delta(delta: Dictionary) -> void:
 	if delta.has("perm"):
 		var before: Array[int] = numbers.duplicate()

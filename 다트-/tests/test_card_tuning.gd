@@ -9,6 +9,7 @@ const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 const CardScreenEffects = preload("res://game/match/card_screen_effects.gd")
+const Actions = preload("res://game/match/match_card_actions.gd")
 
 var _failed: bool = false
 
@@ -35,7 +36,7 @@ func _run() -> void:
 	await _nullify_in_match()
 	await _shuffle_hop()
 	await _developer_hold_pull()
-	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, turn rules, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify this dart turn only (board·instant·whole-table undo), max 2 same cards")
+	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, turn rules, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
 	quit(1 if _failed else 0)
 
 
@@ -176,41 +177,39 @@ func _aim_then_use() -> void:
 	await process_frame
 
 
-## 무효(×0) 범위(2026-11-29): 이번 다트 턴에 쓴 카드만 · 손패 섞기·소매치기는 되돌린다 · 무효·재도전은 못 막는다.
+## 무효(×0) = 판 초기화(2026-11-30): 지금까지 쓴 모든 카드 효과를 모두에게서 지운다(다음 한 발 반띵·차례 바람·라운드 이속 감소·모두 어지러움).
+## 카드가 아닌 벌칙(몸 명중 어지러움·투척자 벌칙)과 이미 끝난 결과(재도전 차례)는 남고, 쓴 뒤 새 카드는 다시 걸린다.
 func _nullify_rules() -> void:
-	var rules := Rules.new(["가", "나"], [false, false])
-	rules.order = [0, 1]
+	var rules := Rules.new(["가", "나", "다"], [false, false, false])
+	rules.order = [0, 1, 2]
 	rules.begin_turn(0)
-	_use_card(rules, 1, "wind", 0)
-	var wind = rules.seats[1].last_effect
-	_check(rules.cancellable(wind), "이번 다트 턴에 쓴 바람은 무효로 막을 수 있다")
-	rules.end_turn()
-	rules.begin_turn(1)
-	_check(not rules.cancellable(wind), "지난 다트 턴에 쓴 카드는 무효로 못 막는다")
-	# 손패 섞기(판 전체) → 무효 → 섞기 전 손패로
-	for seat in range(2):
-		for slot in range(3): rules.seats[seat].slots[slot] = rules.new_card(Catalog.type_of(["power_up", "heavy_dart", "cover"][slot] if seat == 0 else ["dizzy", "reverse", "wind"][slot]))
-	var before: Array = []
-	for seat in range(2): before.append(rules.seats[seat].slots.map(func(card) -> int: return card.type if card != null else -1))
-	_use_card(rules, 0, "hand_shuffle", 0)
-	_check(rules.cancellable(rules.seats[0].last_effect), "손패 섞기도 이번 다트 턴이면 막을 수 있다")
+	rules.seats[1].slots[6] = rules.new_card(Catalog.type_of("times_0"))
+	rules.lift(1, 6, 0.0)
+	_check(rules.use_problem(1, 0, 0.0) == "지울 카드 효과가 없다", "지울 카드 효과가 없으면 무효를 못 쓴다")
+	rules.lower(1)
+	_use_card(rules, 1, "half", 0)
+	_use_card(rules, 2, "wind", 0)
+	_use_card(rules, 1, "speed_down", 2)
+	_use_card(rules, 0, "all_dizzy", 0)
+	_use_card(rules, 0, "retry", 0)
+	rules.disrupt(2)
+	rules.penalize_thrower(0)
+	_check(float(rules.dart_modifiers(1).dizzy) > 0.0 and float(rules.dart_modifiers(2).move_scale) < 1.0, "무효 전: 모두 어지러움·이속 감소가 걸려 있다")
+	# 던지는 사람(가)이 아닌 나가 남의 차례에 쓴다.
 	_use_card(rules, 1, "times_0", 0)
-	var after: Array = []
-	for seat in range(2): after.append(rules.seats[seat].slots.map(func(card) -> int: return card.type if card != null else -1))
-	_check(after[0] == before[0] and after[1].filter(func(t: int) -> bool: return t != Catalog.type_of("times_0")) == before[1].filter(func(t: int) -> bool: return t != Catalog.type_of("times_0")),
-		"무효로 손패 섞기를 되돌리면 섞기 전 손패: %s → %s" % [before, after])
-	# 소매치기 → 무효 → 훔친 카드가 돌아온다
-	rules.seats[1].slots[6] = null
-	_use_card(rules, 0, "pickpocket", 1)
-	var theft = rules.seats[0].last_effect
-	var stolen = rules.steal_card(1, 0)
-	theft.undo = {"card": stolen, "from": 1, "to": 0}
-	_check(stolen != null and rules.seats[0].slots.has(stolen), "소매치기로 한 장 훔쳤다")
-	_use_card(rules, 1, "times_0", 0)
-	_check(stolen != null and rules.seats[1].slots.has(stolen) and not rules.seats[0].slots.has(stolen), "무효로 소매치기를 되돌리면 카드가 돌아간다")
-	# 재도전은 무효로 못 막는다
-	_use_card(rules, 1, "retry", 1)
-	_check(not rules.cancellable(rules.seats[1].last_effect), "재도전은 무효로 못 막는다")
+	for effect in rules.effects:
+		if effect.kind in Rules.NOT_CARD_KINDS:
+			_check(effect.state == Rules.EffectState.ACTIVE, "카드가 아닌 벌칙(%s)은 남는다" % effect.kind)
+		else:
+			_check(effect.state not in [Rules.EffectState.QUEUED, Rules.EffectState.ACTIVE], "카드 효과(%s)는 모두 지워진다" % effect.kind)
+	var thrower: Dictionary = rules.dart_modifiers(0)
+	_check(is_zero_approx(float(thrower.push)) and float(rules.dart_modifiers(1).dizzy) == 0.0, "바람·모두 어지러움이 사라진다")
+	_check(is_equal_approx(float(rules.dart_modifiers(2).move_scale), 1.0), "다른 사람에게 건 라운드 효과(이속 감소)도 사라진다")
+	_check(is_equal_approx(float(rules.dart_modifiers(2).dizzy), 0.25), "몸 명중 약한 어지러움은 남는다")
+	_check(rules.resolve_dart(0, 30.0).points == 30.0, "다음 한 발 반띵도 사라진다")
+	_check(rules.seats[0].extra_turn, "예약된 재도전 차례는 남는다")
+	_use_card(rules, 2, "wind", 0)
+	_check(not is_zero_approx(float(rules.dart_modifiers(0).push)), "무효 뒤에 새로 쓴 카드는 다시 걸린다")
 
 
 ## 같은 카드는 손패에 2장까지(2026-11-29): 소매치기·손패 섞기·나눠 주기.
@@ -248,7 +247,8 @@ func _use_card(rules, seat: int, id: String, target: int) -> void:
 	_check(not result.is_empty(), "%s 를 쓸 수 있어야 한다" % id)
 
 
-## 경기 안에서 되돌리기: 과녁 카드 둘 중 앞 카드만 지워도 뒤 카드는 남는다 · 지뢰 · 타이머 · 나눠 주기 2장 제한.
+## 경기 안에서 판 초기화: 과녁 카드·점수 고정(모두의 과녁)·지뢰·점프 예약·남에게 건 라운드 효과가 모두 사라진다.
+## 이미 줄어든 시간은 그대로 · 지울 게 없으면 못 쓴다 · 쓴 뒤 새 카드는 다시 걸린다 · 나눠 주기 2장 제한.
 func _nullify_in_match() -> void:
 	var main: Node = load("res://app/main.tscn").instantiate()
 	root.add_child(main)
@@ -282,27 +282,33 @@ func _nullify_in_match() -> void:
 	var me: MatchPlayer = controller.state.find_player(1)
 	var bot_a: int = controller.state.players[(controller.state.turn_index + 1) % 3].peer_id
 	var bot_b: int = controller.state.players[(controller.state.turn_index + 2) % 3].peer_id
-	# 봇 A 숫자 섞기 → 봇 B 봉쇄 구역 → 내가 봇 A 의 숫자 섞기를 무효로: 숫자는 원래대로, 봉쇄는 남는다.
+	var nullify: int = Catalog.type_of("times_0")
+	_check(not cards.developer_play(1, nullify, 0).is_empty(), "지울 카드 효과가 없으면 무효를 못 쓴다")
+	# 다음 차례 사람에게 점프를 쓸 수는 없으니, 다음 차례가 아닌 봇이 점프를 쓴다.
+	var next: MatchPlayer = Actions.next_player(controller.state)
+	var jumper: int = bot_b if next.peer_id == bot_a else bot_a
 	_check(cards.developer_play(bot_a, Catalog.type_of("number_shuffle"), 1).is_empty(), "봇 A 숫자 섞기")
-	var numbers_shuffled: Array[int] = me.layout.numbers.duplicate()
 	_check(cards.developer_play(bot_b, Catalog.type_of("sector_block"), 1).is_empty(), "봇 B 봉쇄 구역")
-	var blocked: Array = me.layout.blocked_sectors.duplicate()
-	_check(cards.rules.cancellable(cards.rules.seats[cards.peers.find(bot_a)].last_effect), "과녁 배치 카드도 이번 턴이면 막을 수 있다")
-	_check(cards.developer_play(1, Catalog.type_of("times_0"), bot_a).is_empty(), "무효로 숫자 섞기를 막는다")
-	_check(me.layout.numbers == BoardLayout.DEFAULT_NUMBERS and numbers_shuffled != BoardLayout.DEFAULT_NUMBERS, "무효로 숫자 섞기를 되돌리면 숫자가 원래 자리로: %s" % [me.layout.numbers])
-	_check(me.layout.blocked_sectors == blocked and not blocked.is_empty(), "뒤에 쓴 봉쇄 구역은 그대로 남는다: %s" % [me.layout.blocked_sectors])
-	# 지뢰: 무효로 되돌리면 심은 지뢰가 사라진다(무효 카드는 경기에 한 장뿐이라 시험대로 다시 쓴다).
-	var mines_before: int = cards.mines.size()
-	_check(cards.developer_play(bot_a, Catalog.type_of("mine"), 1).is_empty(), "봇 A 지뢰 심기")
-	_check(cards.mines.size() == mines_before + 1, "지뢰가 하나 늘었다")
-	_check(cards.developer_play(1, Catalog.type_of("times_0"), bot_a).is_empty(), "무효로 지뢰를 막는다")
-	_check(cards.mines.size() == mines_before, "무효로 지뢰 심기를 되돌리면 지뢰가 사라진다")
-	# 타이머 감소: 줄인 시간이 돌아온다.
+	_check(cards.developer_play(bot_a, Catalog.type_of("score_lock"), 1).is_empty(), "봇 A 점수 고정")
+	_check(cards.developer_play(bot_b, Catalog.type_of("mine"), 1).is_empty(), "봇 B 지뢰 심기")
+	_check(cards.developer_play(jumper, Catalog.type_of("skip_turn"), 1).is_empty(), "점프 예약")
+	_check(cards.developer_play(bot_b, Catalog.type_of("speed_down"), bot_a).is_empty(), "봇 B 가 봇 A 에게 이속 감소")
 	var left_before: float = controller.time_left()
 	_check(cards.developer_play(bot_b, Catalog.type_of("timer_cut"), 1).is_empty(), "봇 B 타이머 감소")
-	_check(controller.time_left() < left_before - 1.0, "타이머가 줄었다")
-	_check(cards.developer_play(1, Catalog.type_of("times_0"), bot_b).is_empty(), "무효로 타이머 감소를 막는다")
-	_check(absf(controller.time_left() - left_before) < 0.5, "무효로 타이머 감소를 되돌리면 시간이 돌아온다(%.1f → %.1f)" % [left_before, controller.time_left()])
+	var left_cut: float = controller.time_left()
+	_check(left_cut < left_before - 1.0, "타이머가 줄었다")
+	_check(me.layout.numbers != BoardLayout.DEFAULT_NUMBERS and not me.layout.blocked_sectors.is_empty() and not me.layout.overrides.is_empty(), "과녁 카드가 걸렸다")
+	_check(not cards.mines.is_empty() and not cards.actions.skips.is_empty(), "지뢰·점프 예약이 있다")
+	_check(bool(me.card_effects.get("nullify_ready", false)), "지울 효과가 있으면 무효를 쓸 수 있다고 알린다")
+	_check(cards.developer_play(1, nullify, 0).is_empty(), "무효로 판을 초기화한다")
+	_check(me.layout.numbers == BoardLayout.DEFAULT_NUMBERS and me.layout.blocked_sectors.is_empty(), "숫자 섞기·봉쇄가 사라진다: %s / %s" % [me.layout.numbers, me.layout.blocked_sectors])
+	for player in controller.state.players:
+		_check(player.layout.overrides.is_empty(), "%s 과녁의 점수 고정도 사라진다" % player.display_name)
+		_check(not bool(player.card_effects.get("nullify_ready", true)), "판 초기화 뒤에는 지울 효과가 없다고 알린다")
+	_check(cards.mines.is_empty() and cards.actions.skips.is_empty(), "지뢰·점프 예약이 사라진다")
+	_check(is_equal_approx(float(cards.modifiers(bot_a).move_scale), 1.0), "다른 사람에게 건 이속 감소도 사라진다")
+	_check(controller.time_left() < left_before - 1.0, "이미 줄어든 시간은 되돌리지 않는다(%.1f → %.1f)" % [left_before, controller.time_left()])
+	_check(cards.developer_play(bot_b, Catalog.type_of("sector_block"), 1).is_empty() and not me.layout.blocked_sectors.is_empty(), "무효 뒤에 쓴 봉쇄는 다시 걸린다")
 	main.queue_free()
 	await process_frame
 

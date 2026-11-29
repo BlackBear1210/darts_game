@@ -47,7 +47,7 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `lobby/room_settings.gd`: 공개 설정 Resource. 비밀번호·개발자 권한은 포함하지 않는다. sanitize/허용 카드 풀/상대 가중치가 여기 있다.
 - `network/network_session.gd`: 초대/암호 도전 응답, 정원, 설정 발신자 검증, 준비와 자동 시작. 개발자 값은 local server host+debug 개발 플래그 조건을 별도로 확인한다.
 - `ui/settings_panel.gd`, `player_preferences.gd`: ESC 개인 설정과 모니터 방장/개발자 설정. 개인 설정은 ConfigFile, 공유 설정은 server 승인만 사용한다.
-- `game/match/match_cards.gd`: 실제 peer ID와 기존 순수 RoundRules 자리 인덱스를 변환한다. 다트 턴(조준·비행) 중 누구나 쓰는 카드 선택·사용·대응과 카드 효과/승리를 MatchController로 연결한다. 효과 대상은 기본적으로 현재 투척자이며, 무효 ×0은 대기 카드, 몸 받기·재도전은 사용자, 전체 효과는 전원이다(내부 `MatchRules`가 RoundRules의 대상 검사만 바꾼다). 점수·과녁 효과는 꽂힐 때 `landing_points`로, 비행 중 궤적 효과는 `MatchController.redirect_flight`로 반영한다. 봇 카드는 방장이 다트 턴마다 `tick_bots`로 정한다. 스냅샷은 hand/pending_card/pending_slot/card_effects/feed를 포함한다.
+- `game/match/match_cards.gd`: 실제 peer ID와 기존 순수 RoundRules 자리 인덱스를 변환한다. 다트 턴(조준·비행) 중 누구나 쓰는 카드 선택·사용·대응과 카드 효과/승리를 MatchController로 연결한다. 효과 대상은 기본적으로 현재 투척자이며, 몸 받기·재도전은 사용자, 전체 효과는 전원이다(내부 `MatchRules`가 RoundRules의 대상 검사만 바꾼다). 무효 ×0은 대상 없이 판 전체를 초기화한다(규칙 효과 = `RoundRules.wipeable`, 지뢰·과녁·점프 예약·속박 = `MatchCards._wipe_board`). 점수·과녁 효과는 꽂힐 때 `landing_points`로, 비행 중 궤적 효과는 `MatchController.redirect_flight`로 반영한다. 봇 카드는 방장이 다트 턴마다 `tick_bots`로 정한다. 스냅샷은 hand/pending_card/pending_slot/card_effects/feed를 포함한다.
 - `game/lounge/lounge_world.gd`: 모니터·주크박스·소품과 테마. 방장만 물체 소유권/거리/요청 제한/병 궤적/적중/취기·스턴을 갱신한다. 시계는 남은 시간으로 보내 서로 다른 PC의 단조 시계 차이를 피한다. 과거 match_id 이벤트는 무시한다.
 - `game/lounge/youtube_bridge.gd`, `youtube_player.html`: 외부 브라우저 공식 임베드. 루프백에 /player·/state 읽기 전용 경로만 제공하고 헤더 크기·시간·동시 요청 수를 제한한다. 영상·전원·볼륨을 전달하고 파일/명령 실행 엔드포인트는 제공하지 않는다.
 - `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다.

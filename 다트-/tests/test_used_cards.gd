@@ -60,10 +60,11 @@ func _run() -> void:
 	check(used.get_child_count() == children_before + 1, "방금 쓴 상대 카드 사본이 날아가야 한다")
 	check(hud._feed.position.y >= used.opponents_bottom(), "킬로그는 상대 카드 묶음 아래에 있어야 한다")
 
-	# 다른 상대가 무효(×0)로 내 투척 힘 증가를 되돌린다 → 내 카드는 무효, 그 사람의 무효 카드는 바로 끝난 카드.
+	# 다른 상대가 무효(×0)로 판을 초기화한다 → 내 투척 힘 증가·상대 바람 모두 무효, 그 사람의 무효 카드는 바로 끝난 카드.
 	_play(bots[1], nullify, me)
 	await _frames()
 	_expect(me, [Vector2i(power, MatchCards.UsedCard.NULLIFIED)])
+	_expect(bots[0], [Vector2i(wind, MatchCards.UsedCard.NULLIFIED)])
 	_expect(bots[1], [Vector2i(nullify, MatchCards.UsedCard.SPENT)])
 	check(used._others.get_child_count() == 2, "카드를 쓴 상대마다 묶음 하나")
 

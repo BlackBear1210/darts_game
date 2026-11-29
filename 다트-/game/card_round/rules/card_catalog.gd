@@ -3,9 +3,9 @@ extends RefCounted
 ## 종류(연산·다트·과녁·물리)는 손패 규칙 CardHandRules.Category 5종을 그대로 쓴다.
 ## 카드 앞면은 art/cards/의 종류별 일러스트를 사용한다.
 
-## 누구에게 거는가: 자신 / 상대 한 명 / 상대가 꺼내 든(대기 중인) 카드 / 모두 / 카드 쓴 사람 / Tab 으로 고른 사람(PICK, 2026-11-21).
+## 누구에게 거는가: 자신 / 상대 한 명 / 모두 / 카드 쓴 사람 / Tab 으로 고른 사람(PICK, 2026-11-21).
 ## F5 경기에서는 SELF·OPPONENT 가 모두 "지금 던지는 사람"이다(CARD_PLAN §0-1, MatchCards.MatchRules).
-enum Target { SELF, OPPONENT, COUNTER, ALL, CASTER, PICK }
+enum Target { SELF, OPPONENT, ALL, CASTER, PICK }
 ## 언제까지 걸리는가: 다음 다트 한 발 / 대상의 차례 하나 동안 / 이번 라운드 / 쓰는 순간 한 번(INSTANT, 2026-11-21).
 enum Timing { NEXT_DART, TURN, ROUND, INSTANT }
 ## 졸림의 발사 오차. 과녁 반지름 기준 각 축 최대값(F5 경기·F6 시연 공용).
@@ -36,8 +36,8 @@ const CARDS: Array[Dictionary] = [
 		"target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "math", "add": -20, "weight": 1.5,
 		"art": "res://art/cards/card_minus_20.webp", "big": "−20", "text": "상대의 다음 다트 점수 −20 (0점 아래로는 안 내려간다)."},
 	{"id": "times_0", "name": "무효", "category": CardHandRules.Category.SPECIAL,
-		"target": Target.COUNTER, "timing": Timing.NEXT_DART, "effect": "nullify", "weight": 1.5,
-		"art": "res://art/cards/card_times_0.webp", "big": "×0", "text": "상대가 꺼내 든 카드나 이번 다트 턴에 쓴 카드를 효과 없이 되돌린다. 과녁 배치·쓰는 순간 끝나는 카드·판 전체 카드도 막는다. 지난 다트 턴 카드는 못 막는다."},
+		"target": Target.ALL, "timing": Timing.INSTANT, "effect": "nullify", "weight": 1.5,
+		"art": "res://art/cards/card_times_0.webp", "big": "×0", "text": "지금까지 쓴 모든 카드의 효과를 모두에게서 지운다(판 초기화). 지뢰·라운드·차례·다음 한 발 효과 모두. 이미 들어간 점수는 그대로."},
 	{"id": "special_dart", "name": "특수 다트", "category": CardHandRules.Category.SPECIAL,
 		"target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "triple", "weight": 1.0,
 		"art": "res://art/cards/card_special_dart.webp", "big": "?",
@@ -173,18 +173,19 @@ static func color(type: int) -> Color:
 	return CATEGORY_COLORS[int(CARDS[type].category)]
 
 
-## 카드 대상 설명 글(나 / 상대 1명 / 카드를 꺼내 든 상대 — 무효 ×0 같은 대응 카드).
+## 카드 대상 설명 글(나 / 상대 1명 / 모두 / Tab 으로 고른 사람 · 무효 ×0 는 판 전체 카드 효과).
 ## 2026-11-28 사용자 요청 "대상 안내를 확실하게": F5 경기에서 '나에게'·방해 카드는 쓴 사람이 아니라 **지금 던지는 사람**에게 걸린다.
 ## (F6 단독 시연 화면 card_round_hud.gd 도 이 글을 쓴다 — 시연에서도 차례인 사람에게 거는 규칙은 같다.)
 static func target_text(type: int) -> String:
 	if bool(CARDS[type].get("aim", false)): return "대상: 조준점 방향의 첫 사람"
+	if str(CARDS[type].effect) == "nullify": return "대상: 모두에게 걸린 카드 효과"
 	match int(CARDS[type].target):
 		Target.SELF: return "대상: 지금 던지는 사람(내 차례면 나)"
 		Target.OPPONENT: return "대상: 지금 던지는 사람" + ("" if turn_rule(type) == "others" else "(내 차례에 쓰면 나)")
 		Target.ALL: return "대상: 모든 플레이어"
 		Target.CASTER: return "대상: 카드 사용자"
 		Target.PICK: return "대상: Tab 으로 고른 사람" + ("(나도 가능)" if bool(CARDS[type].get("pick_self", false)) else "")
-	return "대상: 카드를 꺼내 든 상대"
+	return ""
 
 
 ## 차례 제한(2026-11-28): "others" = 남의 차례에만(가로채기·반띵·타이머 감소), "mine" = 내 차례에만(재도전), "" = 아무 때나.

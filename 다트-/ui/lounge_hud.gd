@@ -101,7 +101,6 @@ var _result_tokens: Label
 var _result_buttons: HBoxContainer
 var _result_key: String = ""
 var _overlay: Control
-var _target: int = 0
 var _link_dialog: AcceptDialog
 var _url: LineEdit
 var _link_error: Label
@@ -712,25 +711,14 @@ static func _card_phase(state: MatchState) -> bool:
 	return state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT]
 
 
-## Tab 이 대상 바꾸기인지: 무효(×0)·PICK 카드(이속 감소·왕머리 등)를 꺼내 들었고 고를 사람이 둘 이상일 때만.
+## Tab 이 대상 바꾸기인지: PICK 카드(이속 감소·왕머리 등)를 꺼내 들었고 고를 사람이 둘 이상일 때만.
 ## 아니면 Tab = 플레이어 목록(ui/player_list.gd).
 func tab_picks_target() -> bool:
 	if game == null or not _card_phase(game.controller.state): return false
 	var state: MatchState = game.controller.state
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	if me == null or me.pending_card < 0: return false
-	match int(Catalog.card(me.pending_card).target):
-		Catalog.Target.COUNTER: return _counter_targets(state, me).size() >= 2
-		Catalog.Target.PICK: return _pick_targets(state, me).size() >= 2
-	return false
-
-
-## 무효(×0)로 막을 수 있는 사람 = 나 말고 카드를 꺼내 들었거나 방금 쓴 카드가 아직 걸려 있는 사람(대기 시간이 없어져서, 2026-11-21).
-func _counter_targets(state: MatchState, me: MatchPlayer) -> Array[int]:
-	var ids: Array[int] = []
-	for player in state.players:
-		if player.peer_id != me.peer_id and (player.pending_card >= 0 or bool(player.card_effects.get("cancellable", false))): ids.append(player.peer_id)
-	return ids
+	return int(Catalog.card(me.pending_card).target) == Catalog.Target.PICK and _pick_targets(state, me).size() >= 2
 
 
 ## PICK 카드 대상 후보 = 나 말고 모두. 처음 고른 사람은 지금 던지는 사람(내가 던지는 중이면 첫 사람).
@@ -752,22 +740,12 @@ func _pick_target(state: MatchState, me: MatchPlayer) -> int:
 	return _pick
 
 
-## 무효(×0)로 막을 사람. Tab 으로 고른 사람이 카드를 내려놨으면 첫 사람으로 바꾼다. 없으면 0.
-func _counter_target(state: MatchState, me: MatchPlayer) -> int:
-	var ids: Array[int] = _counter_targets(state, me)
-	if ids.is_empty(): return 0
-	if not ids.has(_target): _target = ids[0]
-	return _target
-
-
-## 꺼내 든 카드가 걸릴 사람. 무효는 Tab 으로 고른 사람, 나머지는 누가 쓰든 지금 던지는 사람이다.
+## 꺼내 든 카드가 걸릴 사람. PICK 은 Tab 으로 고른 사람, 무효는 판 전체, 나머지는 누가 쓰든 지금 던지는 사람이다.
 func _target_name(state: MatchState, me: MatchPlayer) -> String:
+	if str(Catalog.card(me.pending_card).effect) == "nullify": return "모두에게 걸린 카드 효과 (판 초기화)"
 	if int(Catalog.card(me.pending_card).target) == Catalog.Target.ALL: return "모든 플레이어 (나 포함)"
 	if int(Catalog.card(me.pending_card).target) == Catalog.Target.CASTER: return "나 (카드 사용자)"
 	if bool(Catalog.card(me.pending_card).get("aim", false)): return "조준점 방향의 첫 사람 (화면 가운데로 겨누기)"
-	if int(Catalog.card(me.pending_card).target) == Catalog.Target.COUNTER:
-		var victim: int = _counter_target(state, me)
-		return state.find_player(victim).display_name + _tab_hint() if victim != 0 else "막을 카드가 없음"
 	if int(Catalog.card(me.pending_card).target) == Catalog.Target.PICK:
 		var picked: int = _pick_target(state, me)
 		if picked == me.peer_id: return "나" + _tab_hint()
@@ -862,7 +840,6 @@ func _blocked_card_reason(me: MatchPlayer) -> String:
 	var picked: int = _pick_target(state, me) if kind == Catalog.Target.PICK else 0
 	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, picked)
 	if not context.is_empty(): return context + " · 다른 카드를 선택하세요"
-	if kind == Catalog.Target.COUNTER: return "" if not _counter_targets(state, me).is_empty() else "막을 카드가 없습니다 · 다른 카드를 선택하세요"
 	# 효과가 걸릴 사람의 지금 효과로 중복을 본다(나 = 카드 사용자 카드, 고른 사람 = PICK, 나머지 = 던지는 사람).
 	var aimed: MatchPlayer = me if kind == Catalog.Target.CASTER else (state.find_player(picked) if kind == Catalog.Target.PICK else active)
 	return MatchCards.duplicate_reason(me.pending_card, aimed.card_effects if aimed != null else {}, me.peer_id)
@@ -1129,14 +1106,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_browse_card(me, -1 if event.keycode == KEY_Q else 1)
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_TAB and tab_picks_target():
-		# 대상을 고르는 건 무효(×0)뿐이다. 나머지 카드는 언제나 지금 던지는 사람에게 걸린다.
-		# 막을 사람이 둘 이상일 때만 Tab 이 대상 바꾸기다. 그 밖의 Tab 은 플레이어 목록(ui/player_list.gd, 2026-11-01).
-		if int(Catalog.card(me.pending_card).target) == Catalog.Target.PICK:
-			var picks: Array[int] = _pick_targets(state, me)
-			_pick = picks[(picks.find(_pick_target(state, me)) + 1) % picks.size()]
-		else:
-			var ids: Array[int] = _counter_targets(state, me)
-			_target = ids[(ids.find(_target) + 1) % ids.size()]
+		# 대상을 고르는 건 PICK 카드뿐이다. 나머지 카드는 언제나 지금 던지는 사람에게 걸린다(무효는 판 전체).
+		# 고를 사람이 둘 이상일 때만 Tab 이 대상 바꾸기다. 그 밖의 Tab 은 플레이어 목록(ui/player_list.gd, 2026-11-01).
+		var picks: Array[int] = _pick_targets(state, me)
+		_pick = picks[(picks.find(_pick_target(state, me)) + 1) % picks.size()]
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 		# Enter 는 예전 습관용 예비 키로만 남긴다(화면 안내는 F).
@@ -1144,7 +1117,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## 꺼내 든 카드를 쓴다(F · Enter). 다트 턴이 아니거나 든 카드가 없으면 false → GameView 가 F 를 착석·기계로 넘긴다.
-## 무효(×0)는 Tab 으로 고른 "카드를 꺼내 든 사람"에게, 나머지는 지금 던지는 사람에게 건다.
+## PICK 카드는 Tab 으로 고른 사람에게, 나머지는 지금 던지는 사람에게 건다(무효는 대상 없이 판 전체).
 func use_lifted_card() -> bool:
 	if game == null: return false
 	var state: MatchState = game.controller.state
@@ -1169,8 +1142,7 @@ func use_lifted_card() -> bool:
 	var kind: int = int(Catalog.card(me.pending_card).target)
 	var active: MatchPlayer = state.active_player()
 	var value: int = active.peer_id if active != null else 0
-	if kind == Catalog.Target.COUNTER: value = _counter_target(state, me)
-	elif kind == Catalog.Target.PICK: value = _pick_target(state, me)
+	if kind == Catalog.Target.PICK: value = _pick_target(state, me)
 	game.controller.request_card("use", value)
 	return true
 

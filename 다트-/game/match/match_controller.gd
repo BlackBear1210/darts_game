@@ -326,13 +326,6 @@ func time_left() -> float:
 	return maxf(_turn_end - _now(), 0.0)
 
 
-## 무효로 타이머 감소를 되돌린다: 줄였던 시간을 다시 붙인다.
-func add_time(seconds: float) -> void:
-	_turn_end += seconds
-	if state.phase == MatchState.Phase.AIMING:
-		_phase_end = _turn_end
-
-
 ## 타이머 감소 카드: 남은 조준 시간을 ratio 배로 줄인다(그래도 floor_seconds 는 남긴다). 줄인 뒤 남은 초.
 func cut_timer(ratio: float, floor_seconds: float) -> float:
 	var left: float = maxf(_turn_end - _now(), 0.0)
@@ -941,20 +934,19 @@ func start_card_test(selection: Dictionary) -> void:
 	_begin_turn()
 	var failures: PackedStringArray = []
 	var participants := state.players.duplicate()
-	# 무효 카드의 대상 효과가 먼저 있어야 한다. 나머지는 자리 순서대로 적용한다.
-	for counter_pass: bool in [false, true]:
+	# 무효(판 초기화)는 지울 효과가 먼저 걸려 있어야 하므로 맨 나중에 쓴다. 나머지는 자리 순서대로 적용한다.
+	for reset_pass: bool in [false, true]:
 		for player: MatchPlayer in participants:
 			var type: int = int(selection.get(player.peer_id, -1))
 			if not CardCatalog.is_available(type):
 				continue
-			var counter: bool = int(CardCatalog.card(type).target) == CardCatalog.Target.COUNTER
-			if counter != counter_pass:
+			if (str(CardCatalog.card(type).effect) == "nullify") != reset_pass:
 				continue
 			var target: int = local_peer_id
 			if player == thrower:
 				target = 0
 				for other: MatchPlayer in participants:
-					if other != thrower and (not counter or int(selection.get(other.peer_id, -1)) >= 0):
+					if other != thrower:
 						target = other.peer_id
 						break
 			# 내가 고른 카드가 직접 조준·선택하는 카드(끌어당기기·속박·정밀 조정 등)면 바로 쓰지 않고 손에 들려 준다.

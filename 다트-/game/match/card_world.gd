@@ -31,11 +31,12 @@ const PULL_COLOR := Color("ffb347")
 const CARD_COLOR := Color("f4ead2")
 
 var game: GameView
-## [방장] 무효로 되돌린 속박·끌어당기기(맞은 사람 peer ID → 종류). 아직 안 닿은 구슬은 닿아도 효과를 걸지 않는다.
+## [방장] 날아가는 중인 속박·끌어당기기 구슬(맞을 사람 peer ID → 종류). 닿으면 지운다.
+var _flying: Dictionary = {}
+## [방장] 무효로 지운 구슬(맞을 사람 peer ID → 종류). 닿아도 효과를 걸지 않는다.
 var _cancelled: Dictionary = {}
-## [방장] 효과가 걸린 사람(peer ID → true)과 끌려오기 전 자리. 무효로 되돌릴 때 쓴다.
+## [방장] 속박·끌려감이 걸린 사람(peer ID → 풀리는 방장 시각). 무효(×0)가 지금 걸린 것만 푼다.
 var _landed: Dictionary = {}
-var _pull_origins: Dictionary = {}
 
 
 func setup(owner: GameView) -> void:
@@ -45,10 +46,13 @@ func setup(owner: GameView) -> void:
 # ─────────────────────────────── 방장 판정 ───────────────────────────────
 
 ## [방장] MatchController.card_world 가 부른다. "bind"/"pull" → 맞은 사람 peer ID(0 = 빗나감), "card_throw" → 던졌으면 true,
-## "release" → 무효로 속박·끌어당기기 되돌리기(release).
+## "holding" → 지금 날아가거나 걸려 있는 속박·끌어당기기가 있나, "release_all" → 무효로 모두 풀기(release_all).
 func host_action(action: String, data: Dictionary) -> Variant:
-	if action == "release":
-		return release(data)
+	if action == "holding":
+		return holding()
+	if action == "release_all":
+		release_all()
+		return true
 	var caster := game.actors.get(int(data.get("peer_id", 0))) as PlayerView
 	if caster == null or caster.fallen:
 		return false if action == "card_throw" else 0
@@ -60,24 +64,30 @@ func host_action(action: String, data: Dictionary) -> Variant:
 	return null
 
 
-## [방장] 무효(×0)로 속박·끌어당기기를 되돌린다(2026-11-29, MatchCards._undo). 아직 안 닿았으면 닿아도 아무 일 없게,
-## 이미 묶였으면 풀고, 이미 끌려왔으면 끌려오기 전 자리 쪽으로 다시 밀어 보낸다. 모든 화면의 그물·고리도 걷는다.
-func release(data: Dictionary) -> bool:
-	var victim_id: int = int(data.get("victim", 0))
-	var kind: String = str(data.get("kind", "bind"))
-	if not _landed.has(victim_id):
-		_cancelled[victim_id] = kind
-	else:
-		_landed.erase(victim_id)
+## [방장] 지금 날아가는 구슬이나 아직 안 풀린 속박·끌려감이 있는가(무효로 지울 거리, MatchCards._has_board_traces).
+func holding() -> bool:
+	if not _flying.is_empty(): return true
+	var now: float = game.controller._now()
+	for until in _landed.values():
+		if float(until) > now: return true
+	return false
+
+
+## [방장] 무효(×0) 판 초기화(2026-11-30, MatchCards._wipe_board): 날아가는 구슬은 닿아도 아무 일 없게, 묶인 사람은 바로 풀고,
+## 끌려오던 사람은 그 자리에 멈춘다(끌려온 자리는 되돌리지 않는다). 모든 화면의 그물·고리도 걷는다.
+func release_all() -> void:
+	var now: float = game.controller._now()
+	for victim_id: int in _flying:
+		_cancelled[victim_id] = _flying[victim_id]
+		_send({"kind": "release", "victim": victim_id, "peer_id": 0})
+	_flying.clear()
+	for victim_id: int in _landed:
+		if float(_landed[victim_id]) <= now: continue
 		game.unfreeze_player(victim_id)
 		var victim := game.actors.get(victim_id) as PlayerView
-		if kind == "pull" and victim != null and _pull_origins.has(victim_id):
-			var back: Vector3 = (_pull_origins[victim_id] as Vector3) - victim.global_position
-			back.y = 0.0
-			victim.knockback = back.normalized() * minf(sqrt(2.0 * KNOCKBACK_DECAY * back.length()), PULL_MAX_SPEED)
-	_pull_origins.erase(victim_id)
-	_send({"kind": "release", "victim": victim_id, "peer_id": 0})
-	return true
+		if victim != null: victim.knockback = Vector3.ZERO
+		_send({"kind": "release", "victim": victim_id, "peer_id": 0})
+	_landed.clear()
 
 
 ## 보는 방향(몸 회전 + 고개 각도). 그냥 던진 다트(GameView.throw_stray)와 같은 계산이다.
@@ -122,7 +132,7 @@ func _aim_card(kind: String, caster: PlayerView) -> int:
 	var start: Vector3 = eye + direction * 0.4 + Vector3.DOWN * 0.15
 	var travel: float = maxf(start.distance_to(end) / ORB_SPEED, 0.05)
 	var victim_id: int = victim.identity.peer_id if victim != null else 0
-	if victim != null and kind == "pull": _pull_origins[victim_id] = victim.global_position
+	if victim_id != 0: _flying[victim_id] = kind
 	_send({"kind": kind, "from": start, "to": end, "duration": travel, "victim": victim_id, "peer_id": caster.identity.peer_id})
 	if victim_id != 0:
 		# 노드 트윈은 경기 화면이 지워지면 같이 사라진다(create_timer 는 지워진 뒤에도 불려 오류가 난다 — 11-17 기록).
@@ -134,13 +144,14 @@ func _aim_card(kind: String, caster: PlayerView) -> int:
 func _land(kind: String, victim_id: int, caster_id: int) -> void:
 	var victim := game.actors.get(victim_id) as PlayerView
 	var caster := game.actors.get(caster_id) as PlayerView
+	_flying.erase(victim_id)
 	if _cancelled.has(victim_id):
 		_cancelled.erase(victim_id)
 		return
 	if victim == null or victim.fallen:
 		return
-	_landed[victim_id] = true
 	if kind == "bind":
+		_landed[victim_id] = game.controller._now() + BIND_SECONDS
 		game.freeze_player(victim_id, BIND_SECONDS)
 		return
 	if caster == null or victim.seated:
@@ -151,6 +162,7 @@ func _land(kind: String, victim_id: int, caster_id: int) -> void:
 	# 넉백이 초당 KNOCKBACK_DECAY 씩 줄면 v²/(2·감속) 만큼 간다 → 그만큼 가도록 처음 빠르기를 정한다.
 	var speed: float = minf(sqrt(2.0 * KNOCKBACK_DECAY * distance), PULL_MAX_SPEED)
 	victim.knockback = toward.normalized() * speed
+	_landed[victim_id] = game.controller._now() + speed / KNOCKBACK_DECAY + PULL_STUN
 	game.freeze_player(victim_id, speed / KNOCKBACK_DECAY + PULL_STUN)
 
 
@@ -211,7 +223,7 @@ func _send(data: Dictionary) -> void:
 # ─────────────────────────────── 모든 화면의 겉모습 ───────────────────────────────
 
 ## 방장이 보낸 카드 연출 하나를 그린다. kind = "bind"(그물이 펼쳐지며 날아가 다리를 묶는다) · "pull"(갈고리가 밧줄을 끌고 날아가 걸린 사람을 끌어온다) ·
-## "card"(빙글 도는 카드) · "release"(무효로 풀림 — 묶인 그물을 걷는다).
+## "card"(빙글 도는 카드) · "release"(무효 판 초기화로 풀림 — 묶인 그물을 걷는다).
 func play(data: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless":
 		return

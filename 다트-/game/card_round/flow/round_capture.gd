@@ -128,8 +128,8 @@ func on_card_marked(seat: int, slot: int) -> void:
 	shot_once_looking(label, _ctx.table_cards.slot_transform(seat, slot).origin, 2.2, 1.7)
 
 
-## 무효 카드가 효과를 막았다 → 0.6초 뒤 찍는다.
-func on_nullified(_by: int, _target: int) -> void:
+## 무효 카드가 판을 초기화했다 → 0.6초 뒤 찍는다.
+func on_nullified(_by: int) -> void:
 	shot_after("07_nullify", 0.6)
 
 

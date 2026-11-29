@@ -321,12 +321,12 @@ func _deal() -> void:
 
 
 ## 카드 턴: 자리 순서대로 한 명씩 카드 한 장을 내거나 패스한다(2026-10-28 사용자 결정).
-## 대응 카드(무효 ×0)만 예외로, 누가 꺼내 들었을 때 그 대기 시간 안에 다른 사람도 낼 수 있다.
+## 무효(×0, 판 초기화)만 예외로, 지울 카드 효과가 있으면 남의 카드 턴에도 낼 수 있다.
 func _card_turn_stage() -> void:
 	ctx.phase = "card_turn"
 	ctx.hud.set_round(ctx.rules.round_number, RoundTracker.Stage.CARDS, _total_rounds())
 	await ctx.hud.banner("%d라운드 · 카드 턴" % ctx.rules.round_number,
-		"자리 순서대로 한 장씩 내거나 패스 · 무효(×0)는 누구나 대응", 1.3)
+		"자리 순서대로 한 장씩 내거나 패스 · 무효(×0)는 언제든 판 초기화", 1.3)
 	for seat in ctx.rules.order:
 		if ctx.rules.finished:
 			break

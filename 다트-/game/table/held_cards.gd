@@ -2,7 +2,7 @@ extends Node
 ## F5 경기의 캐릭터 왼손 카드 부채. 자기 것은 3인칭 모션 카메라에서도 보인다.
 ## 카드 라운드 시연(F6)의 상대 왼손 부채(game/card_round/flow/player_builder.gd)와 같은 HandFan·크기·자리를 쓴다.
 ##   - 손패가 한 장이라도 있으면 왼팔을 들어(CharacterMotion.holding_cards) 부채를 든다. 걷거나 투척선에 서 있어도 손을 따라간다.
-##   - 꺼내 든 카드(MatchPlayer.pending_slot)는 부채 위로 빠져나와 커진다 → 누가 카드를 쓰려는지 눈으로 보고 무효(×0)로 막을 수 있다.
+##   - 꺼내 든 카드(MatchPlayer.pending_slot)는 부채 위로 빠져나와 커진다 → 누가 카드를 쓰려는지 눈으로 볼 수 있다.
 ##   - 카드 앞면은 든 사람 눈 쪽을 본다(실제 카드처럼). 뒤로 돌아가 들여다보면 보인다.
 ## 보이기만 하는 노드다. 손패는 원래 모든 스냅샷에 있으므로 규칙·네트워크는 바꾸지 않는다.
 ## 카드 그림(CardFaces)은 굽기가 끝난 뒤에 만들어야 한다 → GameView._prepare_hand_fan 이 굽기 뒤에 이 노드를 붙인다.

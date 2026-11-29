@@ -19,7 +19,6 @@ const RESERVE_SLOTS: int = 2
 const DARTS_PER_TURN: int = 3
 ## 카드를 꺼내 든 뒤 쓸 수 있을 때까지 기다리는 시간(초).
 ## 2026-11-21 사용자 요청 "준비 중 대기시간을 없애줘": 0 — 고르거나 바꾸면 바로 쓴다.
-## 대신 무효(×0)는 "꺼내 든 카드"뿐 아니라 "방금 써서 아직 걸려 있는 카드"도 막을 수 있다(cancellable).
 ## 0 이 아닌 값으로 되돌려도 되도록 is_ready·ready_ratio 는 0 나누기를 피한다.
 const READY_SECONDS: float = 0.0
 const DECK_SIZE: int = 40
@@ -55,12 +54,6 @@ class Effect:
 	var result: String = ""
 	## 카드 목록의 "value"/"values" 에서 정한 수치(과녁 배율·이동 배율 같은 것). dart_modifiers 의 "mod" 로 실린다.
 	var value: float = 1.0
-	## 쓴 다트 턴 번호(RoundRules.turn_serial). 무효(×0)는 이번 다트 턴에 쓴 카드만 되돌린다(2026-11-29).
-	var turn_serial: int = -1
-	## 무효로 되돌릴 때 필요한 값(손패 섞기 전 손패, 훔친 카드, 과녁 변화, 심은 칸 등). 쓰는 쪽이 채운다.
-	var undo: Dictionary = {}
-	## 함께 걸린 묶음의 원래 효과 uid(전체 어지러움이 다른 사람에게 나눠 건 효과). 원래 효과를 무효로 풀면 같이 풀린다.
-	var group: int = 0
 
 
 class Seat:
@@ -78,8 +71,6 @@ class Seat:
 	var gold: int = 0
 	var retry_used: bool = false
 	var extra_turn: bool = false
-	## 마지막으로 쓴 카드의 효과. 대기 시간이 없어져서 무효(×0)는 이것도 막을 수 있다(cancellable).
-	var last_effect: Effect = null
 
 
 var seats: Array[Seat] = []
@@ -99,8 +90,6 @@ var winners: Array[int] = []
 var random := RandomNumberGenerator.new()
 var _next_uid: int = 0
 var _turn_start_score: float = 0.0
-## 다트 턴 번호. begin_turn 마다 1 씩 는다(무효가 "이번 다트 턴"을 알아보는 기준).
-var turn_serial: int = 0
 
 
 func _init(names: Array[String], bots: Array[bool], mode: WinMode = WinMode.ROUND_LIMIT, seed_value: int = 0) -> void:
@@ -258,7 +247,7 @@ func ready_ratio(seat: int, now: float) -> float:
 	return clampf((now - seats[seat].pending_since) / READY_SECONDS, 0.0, 1.0)
 
 
-## 이 카드를 쓸 수 있는 대상 자리들(나 / 상대 / 카드를 꺼내 든 상대).
+## 이 카드를 쓸 수 있는 대상 자리들(나 / 상대 / 모두 / Tab 으로 고른 사람).
 func valid_targets(seat: int, type: int) -> Array[int]:
 	var targets: Array[int] = []
 	match int(CardCatalog.card(type).target):
@@ -274,29 +263,23 @@ func valid_targets(seat: int, type: int) -> Array[int]:
 			for other in order:
 				if other != seat:
 					targets.append(other)
-		CardCatalog.Target.COUNTER:
-			for other in order:
-				if other != seat and (seats[other].pending != null or cancellable(seats[other].last_effect)):
-					targets.append(other)
 	return targets
 
 
-## 무효(×0)로 되돌릴 수 있는 효과인가(2026-11-29 사용자 결정): **이번 다트 턴에 쓴 카드**만 막는다.
-## 그 안에서는 과녁 배치 카드(숫자 섞기·점수 랜덤·고정·봉쇄·먹물), 쓰는 순간 끝나는 카드, 판 전체 카드(손패 섞기·전체 어지러움)도 막는다.
-## 되돌리는 방법은 카드마다 다르다 — 손패는 여기(_undo_cards), 과녁·지뢰·차례·시간·몸은 F5 MatchCards._undo.
-## 이미 끝난 효과 중 되돌릴 수 있는 것: 쓰는 순간 끝나는 카드(UNDO_AFTER_DONE). 다음 다트 한 발 카드가 이미 점수에 쓰였으면 못 막는다.
-## 무효·재도전은 막지 않는다(무효끼리 되돌리기 고리 · 경기당 1회 추가 차례는 별도 규칙).
-const NEVER_CANCELLABLE: Array[String] = ["nullify", "retry"]
-const UNDO_AFTER_DONE: Array[String] = ["hand_shuffle", "mine", "swap_turn", "skip_turn", "timer_cut", "pickpocket", "bind", "pull"]
-func cancellable(effect: Effect) -> bool:
-	if effect == null or effect.uid <= 0 or effect.turn_serial != turn_serial:
-		return false
-	var card_effect: String = str(CardCatalog.card(effect.card_type).effect)
-	if card_effect in NEVER_CANCELLABLE:
-		return false
-	if effect.state in [EffectState.QUEUED, EffectState.ACTIVE]:
-		return true
-	return effect.state == EffectState.DONE and card_effect in UNDO_AFTER_DONE
+## 무효(×0, 2026-11-30 사용자 결정) = 판 초기화: 쓰는 순간까지 쓴 모든 카드의 남은 효과를 모두에게서 지운다.
+## 누가 썼든·누구에게 걸렸든·다음 한 발/차례/라운드 어느 범위든 지운다(경기 끝까지 남는 지뢰는 F5 MatchCards._wipe_board).
+## 지우지 않는 것: 카드가 아닌 벌칙(몸 명중 어지러움·몸을 맞힌 투척자 벌칙)과 이미 끝난 결과(들어간 점수·섞인 손패·
+## 훔친 카드·바뀐 차례·줄어든 시간 · 예약된 재도전 차례). 쓴 뒤에 새로 쓰는 카드는 그대로 걸린다(면역 없음).
+const NOT_CARD_KINDS: Array[String] = ["body_dizzy", "hit_penalty"]
+func wipeable(effect: Effect) -> bool:
+	return effect.state in [EffectState.QUEUED, EffectState.ACTIVE] and effect.kind not in NOT_CARD_KINDS
+
+
+## 무효로 지울 카드 효과가 지금 규칙 쪽에 하나라도 있는가.
+func has_wipeable() -> bool:
+	for effect in effects:
+		if wipeable(effect): return true
+	return false
 
 
 ## 꺼내 든 카드를 쓸 수 없는 이유. 쓸 수 있으면 빈 글자.
@@ -315,12 +298,14 @@ func use_problem(seat: int, target: int, now: float) -> String:
 	if not is_ready(seat, now):
 		return "꺼내 든 뒤 %.1f초 기다려야 한다" % READY_SECONDS
 	if not valid_targets(seat, card.type).has(target):
-		return "카드를 꺼내 든 상대가 없다" if int(CardCatalog.card(card.type).target) == CardCatalog.Target.COUNTER else "대상이 맞지 않는다"
+		return "대상이 맞지 않는다"
+	if str(CardCatalog.card(card.type).effect) == "nullify" and not has_wipeable():
+		return "지울 카드 효과가 없다"
 	return ""
 
 
 ## 꺼내 든 카드를 쓴다. 카드는 손·테이블에서 사라지고(테이블에는 사용 표시), 효과가 기록된다.
-## 결과: {card, slot, effect, cancelled(무효로 사라진 상대 카드 또는 null), cancelled_slot}
+## 결과: {card, slot, effect} + 무효면 wiped(지운 카드 효과 수)
 func use(seat: int, target: int, now: float) -> Dictionary:
 	if not use_problem(seat, target, now).is_empty():
 		return {}
@@ -340,14 +325,13 @@ func use(seat: int, target: int, now: float) -> Dictionary:
 	effect.add = int(data.get("add", 0))
 	effect.mul = float(data.get("mul", 1.0))
 	effect.choice = card.choice
-	effect.turn_serial = turn_serial
 	if effect.kind == "wind":
 		effect.push = float(data.push) * (-1.0 if random.randf() < 0.5 else 1.0)
 		effect.label = "바람 ←" if effect.push < 0 else "바람 →"
 	if effect.kind == "reverse":
 		var roll: float = random.randf()
 		effect.axes = Vector2(-1, 1) if roll < 0.4 else (Vector2(1, -1) if roll < 0.8 else Vector2(-1, -1))
-	var result := {"card": card, "slot": slot, "effect": effect, "cancelled": null, "cancelled_slot": -1}
+	var result := {"card": card, "slot": slot, "effect": effect}
 	if effect.kind == "random_math":
 		var operation: int = random.randi_range(0, 3)
 		if operation == 0:
@@ -379,25 +363,16 @@ func use(seat: int, target: int, now: float) -> Dictionary:
 		effect.value = float(data.value)
 
 	if effect.kind == "nullify":
-		var victim: Card = seats[target].pending
+		# 판 초기화(wipeable 설명). 남의 손에 꺼내 든 카드는 아직 쓴 카드가 아니라 그대로 둔다.
+		var wiped: int = 0
+		for other in effects:
+			if not wipeable(other): continue
+			other.state = EffectState.NULLIFIED
+			other.result = "%s의 ×0에 지워짐" % seats[seat].name
+			wiped += 1
 		effect.state = EffectState.DONE
-		if victim != null:
-			result.cancelled = victim
-			result.cancelled_slot = slot_of(target, victim)
-			_remove_card(target, victim)
-			effect.result = "「%s」 막음" % CardCatalog.card(victim.type).name
-			_nullify_from(target, victim.type, effect)
-		else:
-			# 대기 시간이 없어졌으니 방금 쓴(아직 걸려 있는) 카드를 되돌린다(2026-11-21).
-			var undone: Effect = seats[target].last_effect
-			undone.state = EffectState.NULLIFIED
-			undone.result = "%s의 ×0에 막힘" % seats[seat].name
-			seats[target].last_effect = null
-			for other in effects:
-				if other.group == undone.uid: other.state = EffectState.NULLIFIED
-			_undo_cards(undone)
-			result["cancelled_effect"] = undone
-			effect.result = "「%s」 되돌림" % CardCatalog.card(undone.card_type).name
+		effect.result = "카드 효과 %d개 초기화" % wiped
+		result["wiped"] = wiped
 	elif effect.timing == CardCatalog.Timing.INSTANT:
 		# 쓰는 순간 끝나는 카드(차례 바꾸기·속박 등). 실제 처리는 F5 MatchCardActions 가 하고 결과 글을 적는다.
 		effect.state = EffectState.DONE
@@ -406,7 +381,6 @@ func use(seat: int, target: int, now: float) -> Dictionary:
 	elif effect.timing == CardCatalog.Timing.TURN and is_turn_of(target):
 		effect.state = EffectState.ACTIVE
 	if effect.kind == "hand_shuffle":
-		effect.undo["hands"] = _hands_now()
 		_shuffle_hands()
 		effect.state = EffectState.DONE
 	if effect.kind == "retry":
@@ -426,29 +400,9 @@ func use(seat: int, target: int, now: float) -> Dictionary:
 			shared.label = effect.label
 			shared.timing = CardCatalog.Timing.ROUND
 			shared.state = EffectState.ACTIVE
-			shared.turn_serial = turn_serial
-			shared.group = effect.uid
 			effects.append(shared)
 	effects.append(effect)
-	if effect.kind != "nullify":
-		seats[seat].last_effect = effect
 	return result
-
-
-## 무효로 사라진 카드도 로그에 남긴다(효과 패널에서 줄을 그어 보여 준다).
-func _nullify_from(seat: int, type: int, by: Effect) -> void:
-	var lost := Effect.new()
-	_next_uid += 1
-	lost.uid = _next_uid
-	lost.card_type = type
-	lost.source = seat
-	lost.target = seat
-	lost.kind = "lost"
-	lost.timing = CardCatalog.Timing.NEXT_DART
-	lost.label = CardCatalog.card(type).name
-	lost.state = EffectState.NULLIFIED
-	lost.result = "%s의 ×0에 막힘" % seats[by.source].name
-	effects.append(lost)
 
 
 ## 자리 seat 에서 카드를 뺀다(7칸이면 칸을 비우고, 보상 카드면 목록에서 지운다).
@@ -480,7 +434,6 @@ func begin_turn(position: int) -> void:
 	turn_position = position
 	darts_left = DARTS_PER_TURN
 	var seat: int = active_seat()
-	turn_serial += 1
 	_turn_start_score = seats[seat].score
 	for effect in effects:
 		if effect.target == seat and effect.state == EffectState.QUEUED and effect.timing == CardCatalog.Timing.TURN:
@@ -783,45 +736,6 @@ func _within_same_limit(seat: int) -> bool:
 	for card in seats[seat].slots:
 		if card != null and type_count(seat, card.type) > CardHandRules.SAME_CARD_LIMIT: return false
 	return true
-
-
-## 지금 모두의 손패(자리마다 7칸 사본). 손패 섞기를 무효로 되돌릴 때 쓴다.
-func _hands_now() -> Array:
-	var hands: Array = []
-	for seat in seats: hands.append(seat.slots.duplicate())
-	return hands
-
-
-## 무효로 되돌린 카드 중 손패를 바꾼 것을 되돌린다(2026-11-29).
-##   손패 섞기 = 섞기 전 자리로(그 사이 쓴 카드는 빼고, 새로 생긴 카드는 지금 주인의 빈 칸에) · 소매치기 = 훔친 카드를 돌려준다.
-func _undo_cards(effect: Effect) -> void:
-	match str(CardCatalog.card(effect.card_type).effect):
-		"hand_shuffle":
-			var before: Array = effect.undo.get("hands", [])
-			if before.size() != seats.size(): return
-			var holders: Dictionary = {}
-			for seat in seats:
-				for card in seat.slots:
-					if card != null: holders[card] = seat.index
-			for seat in seats:
-				seat.pending = null
-				for slot in range(HAND_SLOTS):
-					var card: Card = before[seat.index][slot]
-					seat.slots[slot] = card if card != null and holders.has(card) else null
-					if seat.slots[slot] != null: holders.erase(card)
-			for card: Card in holders:
-				var free: Array[int] = empty_slots(int(holders[card]))
-				if not free.is_empty(): seats[int(holders[card])].slots[free[0]] = card
-		"pickpocket":
-			var card: Card = effect.undo.get("card")
-			var thief: int = int(effect.undo.get("to", -1))
-			var victim: int = int(effect.undo.get("from", -1))
-			if card == null or thief < 0 or victim < 0 or not seats[thief].slots.has(card): return
-			var free: Array[int] = empty_slots(victim)
-			if free.is_empty(): return
-			_remove_card(thief, card)
-			seats[victim].slots[free[0]] = card
-
 
 
 # --- 종료·순위·골드 ---

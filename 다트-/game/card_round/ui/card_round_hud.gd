@@ -170,13 +170,11 @@ func show_effects(rules: Rules) -> void:
 		_effects.text = text
 
 
-## 효과 목록 한 줄의 값 글(계산식·무효·잃음 등).
+## 효과 목록 한 줄의 값 글(계산식·무효 등).
 func _effect_value(effect: Rules.Effect) -> String:
 	match effect.kind:
 		"math", "random_math", "nullify":
 			return effect.label
-		"lost":
-			return "✕ " + effect.label
 	return "「%s」" % effect.label
 
 

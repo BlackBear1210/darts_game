@@ -1,12 +1,12 @@
 extends RefCounted
-## 카드 행동(사람·봇이 같은 함수를 쓴다): 1~7 꺼내 들기 · 내려놓기 · 쓰기(대상 고르기) · ×0 무효로 막기 · 쓴 카드 표시,
+## 카드 행동(사람·봇이 같은 함수를 쓴다): 1~7 꺼내 들기 · 내려놓기 · 쓰기(대상 고르기) · ×0 무효로 판 초기화 · 쓴 카드 표시,
 ## 그리고 왼손 부채·테이블 카드를 규칙 상태에 맞추기, 봇의 카드 판단(BotBrain) 부르기.
 ## 규칙 판단(쓸 수 있나, 무엇이 되나)은 전부 rules/round_rules.gd 가 한다. 여기는 그 결과를 화면·소리·부채에 옮긴다.
 
 ## 테이블 7칸 카드에 사용 표시(페인트 X·그을림)를 남겼다 → 캡처(round_capture.gd)가 듣는다.
 signal card_marked(seat: int, slot: int)
-## ×0 무효로 상대가 꺼내 든 카드를 없앴다.
-signal nullified(by: int, target: int)
+## ×0 무효로 모든 카드 효과를 지웠다(판 초기화, 2026-11-30).
+signal nullified(by: int)
 ## 지금 던지는 사람에게 "차례 동안" 효과가 걸렸다 → 과녁 소품을 바로 보이게 한다(turn_effects.gd).
 signal turn_effect_added(target: int)
 ## 카드를 썼다(seat → target) — 봇이 대상을 손가락으로 가리킨다(gestures.gd).
@@ -44,14 +44,12 @@ func press_slot(seat: int, slot: int) -> void:
 
 
 ## 지금 이 자리가 이 칸을 꺼내 들 수 있나.
-## 자기 카드 턴이면 아무 카드나, 남의 턴이면 막을 대기 카드가 있는 대응 카드(무효 ×0)만.
+## 자기 카드 턴이면 아무 카드나, 남의 턴이면 지울 카드 효과가 있을 때 무효(×0)만.
 func can_lift(seat: int, slot: int) -> bool:
 	if seat == _ctx.card_turn_seat:
 		return true
 	var card: Rules.Card = _ctx.rules.card_at(seat, slot)
-	if card == null or int(CardCatalog.card(card.type).target) != CardCatalog.Target.COUNTER:
-		return false
-	return not _ctx.rules.valid_targets(seat, card.type).is_empty()
+	return card != null and str(CardCatalog.card(card.type).effect) == "nullify" and _ctx.rules.has_wipeable()
 
 
 ## 꺼내 들기 = 대기 상태. 모두가 보고(알림), READY_SECONDS 뒤부터 쓸 수 있다.
@@ -61,7 +59,7 @@ func lift(seat: int, slot: int) -> void:
 	if not can_lift(seat, slot):
 		if seat == Context.LOCAL_SEAT and not _ctx.autoplay:
 			var whose: String = "%s 카드 턴입니다" % _ctx.name_of(_ctx.card_turn_seat) if _ctx.card_turn_seat >= 0 else "지금은 카드를 낼 수 없습니다"
-			_ctx.hud.toast("%s · 대응 카드(무효)만 낼 수 있어요" % whose, Color("ff9a8a"), 1.6)
+			_ctx.hud.toast("%s · 무효(판 초기화)만 낼 수 있어요" % whose, Color("ff9a8a"), 1.6)
 		return
 	if not _ctx.rules.lift(seat, slot, _ctx.now):
 		return
@@ -114,14 +112,11 @@ func use(seat: int, target: int) -> bool:
 	var effect: Rules.Effect = result.effect
 	_spend(seat, int(result.slot))
 	var data: Dictionary = CardCatalog.card(card.type)
-	if result.cancelled != null:
-		# ×0 무효: 상대가 꺼내 든 카드도 같이 사라진다(소모).
-		var lost: Rules.Card = result.cancelled
-		var lost_name: String = CardCatalog.card(lost.type).name
+	if result.has("wiped"):
+		# ×0 무효: 지금까지 쓴 모든 카드 효과가 모두에게서 사라진다(판 초기화).
 		_ctx.stats.nullified = int(_ctx.stats.nullified) + 1
-		_spend(target, int(result.cancelled_slot))
-		_ctx.hud.toast("×0 무효! %s의 「%s」%s 사라졌다" % [_ctx.name_of(target), lost_name, Context.josa(lost_name, "이", "가", false)], Color("ff9a8a"))
-		nullified.emit(seat, target)
+		_ctx.hud.toast("×0 무효! %s 모든 카드 효과를 지웠다 (%d개)" % [Context.josa(_ctx.name_of(seat), "이", "가"), int(result.wiped)], Color("ff9a8a"))
+		nullified.emit(seat)
 	else:
 		var to_text: String = "자신" if target == seat else _ctx.name_of(target)
 		_ctx.hud.toast("%s → %s : 「%s」 %s" % [_ctx.name_of(seat), to_text, data.name, effect.label if effect.kind in ["math", "random_math"] else ""],

@@ -1,3 +1,14 @@
+# 2026-11-30 · 무효(×0) = 판 초기화
+
+- 사용자: "내가 무효카드를 쓰는 것을 기준으로 과거에 썼던 모든 카드의 효과를 없애는거야 … 초기화 된다고 생각되면 편할 것 같아. 내가 다트를 던지지 않는 턴이어도 똑같이."
+- 지우는 것: 모든 사람에게 걸린 카드 효과(다음 한 발·차례·라운드·모두 어지러움) · 모든 과녁(숫자 섞기·점수 랜덤·고정·봉쇄·먹물)·머신 효과 · 지뢰(경기 끝까지) · 점프 예약 · 지금 걸린 속박/끌려감.
+- 남기는 것: 들어간 점수 · 섞인 손패 · 훔친 카드 · 바뀐 차례 순서 · 줄어든 시간 · 몸 명중 어지러움·투척자 벌칙 · 재도전 차례 · 남이 꺼내 들기만 한 카드. 지울 게 없으면 "지울 카드 효과가 없다"로 막는다.
+- 코드: `RoundRules.use`(nullify 갈래·`wipeable`·`has_wipeable`) · 카드 목록 `times_0`(대상 ALL·INSTANT) · `MatchCards._wipe_board`·`_has_board_traces`·봇(`_bot_nullify`·`_hurt_by_others`) · `CardWorld.release_all`·`holding` · `MatchCardActions.context_problem`("nullify") · HUD 대상 글. F6 시연(card_actions·bot_brain·gestures)도 같은 규칙.
+- 걷어낸 것: 11-29 한 장 되돌리기(`Effect.undo`·`turn_serial`·`group`·`Seat.last_effect`·`cancellable`·`_undo`·`_rebuild_layout`·`undo_swap`·`add_time`·`CardWorld.release`) · `Target.COUNTER`·Tab 무효 대상.
+- 시험: `test_card_tuning`(규칙·경기 안 초기화 시나리오를 새 규칙으로) · `test_card_round` · `test_used_cards` · `test_bot_cards`(봇이 남이 건 바람을 무효로 지움) 고침. 관련 시험 20개 통과(몸으로 막기 시험의 lambda 오류 줄 두 개는 그 시험 코드 쪽, 결과는 통과).
+
+---
+
 # 2026-11-29 밤 · 6가지 요청(선 넘음 알림 · 이름표 · 음식 던지기 · 손님 방해 · 손으로 쥐기 · 몸에 박히는 다트)
 
 ① 내 차례에 투척선을 넘으면 바닥 줄무늬 + "LINE OVER" 배지 + 붉은 가장자리 + 부저(규칙은 그대로). ② 머리 위 이름표 = 화면에 그리는 어두운 알약 판 + 자리 색 모양, 차례면 금테.

@@ -216,7 +216,7 @@ func _personal() -> void:
 			developer_changed.emit(v)
 			_note.text = "개발자 모드를 %s. 설정을 닫았다 다시 열면 개발자 탭이 보여요." % ("켰어요" if v else "껐어요")))
 		Style.label(_body, "방장이면 설정에 「개발자」 탭이 생겨요 — 카드 시험대와 경기 조작. 경기 중 F1 봇 화면 · F2 다음 봇 · F3 턴 종료 · F4 선택 봇 차례.", 16, Style.MUTED)
-	Style.label(_body, "WASD 이동 · Enter 참여 · A/D 훔쳐보기 · S 의자 회전 · 병·캡슐 들고 좌클릭 = 마시기·열기\n다트 턴 중 Q·E / 1–7 카드 꺼내기 · F 사용 · T 감정표현\nTab 플레이어 목록 · 사람마다 목소리 볼륨(무효 카드를 들었을 땐 Tab = 대상 바꾸기)", 17, Style.MUTED)
+	Style.label(_body, "WASD 이동 · Enter 참여 · A/D 훔쳐보기 · S 의자 회전 · 병·캡슐 들고 좌클릭 = 마시기·열기\n다트 턴 중 Q·E / 1–7 카드 꺼내기 · F 사용 · T 감정표현\nTab 플레이어 목록 · 사람마다 목소리 볼륨(Tab 지목 카드를 들었을 땐 Tab = 대상 바꾸기)", 17, Style.MUTED)
 
 ## 음성 채팅(2026-11-01): 방식·키·장치·감도 + 마이크 테스트. 사람마다 볼륨은 경기 중 Tab 목록에서.
 func _voice_section() -> void:

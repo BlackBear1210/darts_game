@@ -62,7 +62,7 @@ func _ready() -> void:
 func handle(event: InputEvent) -> bool:
 	if not event is InputEventKey or (event as InputEventKey).keycode != KEY_TAB or event.echo:
 		return false
-	# 무효(×0) 카드를 꺼내 들고 막을 사람이 둘 이상이면 Tab 은 예전처럼 대상 바꾸기다(lounge_hud.gd).
+	# Tab 으로 고르는 카드(이속 감소·왕머리 등)를 꺼내 들고 고를 사람이 둘 이상이면 Tab 은 대상 바꾸기다(lounge_hud.gd).
 	if game.lounge_hud != null and game.lounge_hud.has_method("tab_picks_target") and game.lounge_hud.tab_picks_target():
 		return false
 	var now: float = Time.get_ticks_msec() / 1000.0

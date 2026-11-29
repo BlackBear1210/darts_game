@@ -92,17 +92,17 @@ func _check_lift_and_use() -> void:
 	_check(rules.seats[0].slots[0] == null and rules.seats[0].pending == null, "쓴 카드는 손·테이블 칸에서 빠진다")
 	var effect: Rules.Effect = used.effect
 	_check(effect.state == Rules.EffectState.QUEUED and effect.label == "+5", "효과는 다음 다트까지 대기")
-	# 무효: 꺼내 든 상대가 없으면 못 쓴다 → 상대가 꺼내면 그 카드를 없앤다.
+	# 무효(2026-11-30 판 초기화): 걸려 있는 카드 효과(+5)를 지운다. 남이 꺼내 들기만 한 카드는 손에 그대로 남는다.
+	rules.lift(1, 3, 2.0)
 	rules.lift(0, 1, 2.0)
-	_check(rules.use_problem(0, 1, 4.0) == "카드를 꺼내 든 상대가 없다", "무효는 꺼내 든 상대가 필요")
-	rules.lift(1, 3, 4.0)
-	var counter: Dictionary = rules.use(0, 1, 4.0)
-	_check(not counter.is_empty() and counter.cancelled != null and counter.cancelled_slot == 3, "무효가 상대 카드를 없앤다")
-	_check(rules.seats[1].slots[3] == null and rules.seats[1].pending == null, "무효 당한 카드도 테이블 칸에서 빠진다")
-	var lost: int = 0
-	for item in rules.effects:
-		lost += 1 if item.state == Rules.EffectState.NULLIFIED else 0
-	_check(lost == 1, "무효 당한 카드도 기록된다")
+	var reset: Dictionary = rules.use(0, 0, 4.0)
+	_check(not reset.is_empty() and int(reset.wiped) == 1, "무효가 걸려 있던 효과 하나를 지운다")
+	_check(effect.state == Rules.EffectState.NULLIFIED, "지운 효과는 무효 상태로 기록된다")
+	_check(rules.seats[1].pending != null and rules.seats[1].slots[3] != null, "꺼내 들기만 한 상대 카드는 손에 남는다")
+	# 지울 효과가 없으면 무효를 못 쓴다(카드도 안 쓴다).
+	_give(rules, 0, 1, "times_0")
+	rules.lift(0, 1, 5.0)
+	_check(rules.use_problem(0, 0, 5.0) == "지울 카드 효과가 없다", "지울 효과가 없으면 무효를 못 쓴다")
 
 
 func _check_scoring() -> void:
