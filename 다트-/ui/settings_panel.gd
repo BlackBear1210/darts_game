@@ -392,7 +392,8 @@ func _card_bench() -> void:
 		names.append(str(player.display_name))
 	_bench_target = clampi(_bench_target, 0, names.size() - 1)
 	Style.row(_body, "대상", Style.select(names, _bench_target, func(v: int) -> void: _bench_target = v))
-	Style.label(_body, "카드를 누르면 바로 씁니다. 대상은 카드가 정한 쪽이 먼저고(나에게 거는 카드·무효 등) 여기 고른 사람은 「상대 1명」·「Tab 지목」 카드에만 쓰입니다.", 16, Style.MUTED)
+	Style.label(_body, "카드를 누르면 바로 씁니다. 대상은 카드가 정한 쪽이 먼저고(나에게 거는 카드·무효 등) 여기 고른 사람은 「상대 1명」·「Tab 지목」 카드에만 쓰입니다.
+직접 겨누거나 고르는 카드(속박·끌어당기기·정밀 조정·홀짝·구역 카드)는 손에 들려 주고 창을 닫아요 — 조준·선택한 뒤 F 로 쓰세요.", 16, Style.MUTED)
 	for category in range(CardHandRules.CATEGORY_NAMES.size()):
 		Style.label(_body, str(CardHandRules.CATEGORY_NAMES[category]), 18, Style.GOLD)
 		var flow := HFlowContainer.new()
@@ -410,6 +411,14 @@ func _play_card(type: int) -> void:
 	var target: int = 0
 	if _bench_target > 0 and _bench_target - 1 < game.controller.state.players.size():
 		target = game.controller.state.players[_bench_target - 1].peer_id
+	# 직접 겨누거나 고르는 카드는 손에 들려 주고 창을 닫는다(2026-11-29 사용자 요청 "내가 지목해서 끌어당길 수 있게").
+	if Catalog.player_picks(type):
+		var held: String = game.controller.developer_hold_card(game.controller.local_peer_id, type)
+		if held.is_empty():
+			_close()
+			return
+		_note.text = "「%s」 못 들었어요 — %s" % [str(Catalog.card(type).name), held]
+		return
 	var problem: String = game.controller.developer_card(game.controller.local_peer_id, type, target)
 	_note.text = "「%s」 %s" % [str(Catalog.card(type).name), "사용!" if problem.is_empty() else "못 씀 — " + problem]
 

@@ -34,6 +34,7 @@ func _run() -> void:
 	_same_card_limit()
 	await _nullify_in_match()
 	await _shuffle_hop()
+	await _developer_hold_pull()
 	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, turn rules, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify this dart turn only (board·instant·whole-table undo), max 2 same cards")
 	quit(1 if _failed else 0)
 
@@ -326,4 +327,69 @@ func _shuffle_hop() -> void:
 	board.show_layout(rolled)
 	_check(board._hop_from.is_empty(), "값이 바뀐 배치(점수 랜덤)는 날아가는 연출을 하지 않는다")
 	board.queue_free()
+	await process_frame
+
+
+## 개발자 모드(2026-11-29 사용자 요청): 끌어당기기처럼 직접 겨누는 카드는 바로 쓰지 않고 손에 들려 준다 →
+## 서 있는 사람을 조준하고 F(use_lifted_card) 를 누르면 그 사람이 끌려온다.
+func _developer_hold_pull() -> void:
+	var main: Node = load("res://app/main.tscn").instantiate()
+	root.add_child(main)
+	var options := RoomSettings.new()
+	options.apply_preset(1)
+	options.social_lobby = true
+	options.solo = true
+	options.bot_count = 1
+	options.rounds = 9
+	main.session.host_room("테스터", 17953, options)
+	var until: float = Time.get_ticks_msec() / 1000.0 + 15.0
+	while Time.get_ticks_msec() / 1000.0 < until and main._game == null:
+		await process_frame
+	var game: GameView = main._game
+	game.developer_enabled = true
+	game.force_seat(1)
+	await create_timer(0.3).timeout
+	main.session.set_ready(true)
+	until = Time.get_ticks_msec() / 1000.0 + 15.0
+	while Time.get_ticks_msec() / 1000.0 < until and game.controller.state.phase != MatchState.Phase.AIMING:
+		await process_frame
+	var controller: MatchController = game.controller
+	controller.developer_enabled = true
+	controller.set_process(false)
+	controller.state.turn_index = controller.state.players.find(controller.state.find_player(1))
+	controller.cards.begin_dart_turn()
+	var pull: int = Catalog.type_of("pull")
+	_check(controller.developer_hold_card(1, pull).is_empty(), "개발자 모드에서 끌어당기기를 손에 들 수 있다")
+	var me: MatchPlayer = controller.state.find_player(1)
+	_check(me.pending_card == pull, "끌어당기기는 바로 쓰지 않고 꺼내 든 상태여야 한다")
+	# 봇 하나를 레인에 세우고 그쪽을 조준한다.
+	var bot_id: int = controller.state.players[1 - controller.state.players.find(me)].peer_id
+	var bot := game.actors[bot_id] as PlayerView
+	var mine := game.actors[1] as PlayerView
+	mine.seated = false
+	mine.update_posture()
+	mine.position = Vector3(0, 0, -4.2)
+	bot.seated = false
+	bot.update_posture()
+	for frame in range(3): await process_frame
+	# 봇은 차례가 아니면 자리로 걸어가므로 세운 직후에 쓴다. 물리 상태가 새 자리를 반영하도록 물리 프레임 하나만 기다린다.
+	# 몸 방향은 실제 게임에서 마우스 조작(yaw·pitch)이 정하는 값이라 여기서는 캐릭터에 직접 넣는다.
+	bot.position = Vector3(0, 0, -8.6)
+	await physics_frame
+	# 봇 AI 가 그사이 자리에 앉혔을 수 있다(앉은 사람은 끌려오지 않는다) → 다시 세운다.
+	bot.seated = false
+	bot.update_posture()
+	bot.position = Vector3(0, 0, -8.6)
+	var to: Vector3 = bot.global_position + Vector3.UP * 1.0 - mine.eye_position()
+	mine.rotation.y = atan2(-to.x, -to.z)
+	mine.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	var before: float = bot.global_position.distance_to(mine.global_position)
+	game.lounge_hud.use_lifted_card()
+	await create_timer(1.6).timeout
+	var after: float = bot.global_position.distance_to(mine.global_position)
+	var pulled: bool = controller.state.feed.any(func(line) -> bool: return "끌어당김" in str(line))
+	_check(me.pending_card < 0, "F 를 누르면 끌어당기기를 쓴다")
+	_check(pulled, "조준한 봇에게 걸려 끌어당겼다는 기록이 있어야 한다: %s" % [controller.state.feed.slice(-3)])
+	_check(after < before - 1.0, "봇이 내 쪽으로 끌려왔다(%.1fm → %.1fm)" % [before, after])
+	main.queue_free()
 	await process_frame

@@ -909,6 +909,15 @@ func developer_card(peer_id: int, type: int, target_peer: int) -> String:
 	return cards.developer_play(peer_id, type, target_peer)
 
 
+## [개발자 모드] 직접 조준·선택하는 카드를 쓰지 않고 손에 들려 준다(MatchCards.developer_hold). 못 들면 이유.
+func developer_hold_card(peer_id: int, type: int) -> String:
+	if not multiplayer.is_server() or not developer_enabled:
+		return "방장의 개발자 모드에서만 쓸 수 있습니다"
+	if cards == null:
+		return "이 방은 카드를 쓰지 않습니다"
+	return cards.developer_hold(peer_id, type)
+
+
 ## 같은 맵의 혼자 플레이 대기실에서 조합 한 턴을 바로 연다.
 func start_card_test(selection: Dictionary) -> void:
 	if not multiplayer.is_server() or not developer_enabled or not room_settings.solo or state.phase != MatchState.Phase.WAITING:
@@ -940,7 +949,9 @@ func start_card_test(selection: Dictionary) -> void:
 					if other != thrower and (not counter or int(selection.get(other.peer_id, -1)) >= 0):
 						target = other.peer_id
 						break
-			var problem: String = developer_card(player.peer_id, type, target)
+			# 내가 고른 카드가 직접 조준·선택하는 카드(끌어당기기·속박·정밀 조정 등)면 바로 쓰지 않고 손에 들려 준다.
+			var hold: bool = player == thrower and CardCatalog.player_picks(type)
+			var problem: String = developer_hold_card(player.peer_id, type) if hold else developer_card(player.peer_id, type, target)
 			if not problem.is_empty():
 				failures.append("%s: %s (%s)" % [player.display_name, CardCatalog.card(type).name, problem])
 	notice = "카드 조합 테스트 · Esc에서 다시 시작" if failures.is_empty() else "적용 실패 · " + " / ".join(failures)

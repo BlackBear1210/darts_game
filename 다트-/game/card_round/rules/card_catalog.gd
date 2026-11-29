@@ -215,6 +215,12 @@ static func timing_text(type: int) -> String:
 	return "다음 다트 한 발" if int(CARDS[type].timing) == Timing.NEXT_DART else "대상의 차례 동안"
 
 
+## 쓰는 사람이 직접 겨누거나(속박·끌어당기기) 값을 골라야(정밀 조정·홀짝·구역 카드) 하는 카드인가.
+## 개발자 모드는 이런 카드를 바로 쓰지 않고 손에 들려 준다 — 창을 닫고 직접 조준·선택한 뒤 F 로 쓴다(2026-11-29).
+static func player_picks(type: int) -> bool:
+	return bool(CARDS[type].get("aim", false)) or CARDS[type].has("choice")
+
+
 ## 펍 경기(F5) 전용 카드인가 — 사람 몸·목소리·차례 순서가 있어야 하는 카드(2026-11-21 새 카드).
 static func is_live(type: int) -> bool:
 	return bool(CARDS[type].get("live", false))

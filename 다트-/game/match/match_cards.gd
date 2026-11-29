@@ -466,6 +466,26 @@ func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	return ""
 
 
+## [개발자 모드] 카드 한 장을 손패에 넣고 꺼내 든다(쓰지는 않는다). 직접 조준·선택하는 카드(CardCatalog.player_picks)를
+## 시험할 때 쓴다 — 창을 닫고 사람을 겨누거나 값을 고른 뒤 F 로 진짜 사용 경로를 지난다. 손패가 가득이면 첫 칸을 비운다.
+func developer_hold(peer_id: int, type: int) -> String:
+	var seat: int = peers.find(peer_id)
+	if seat < 0 or controller.state.find_player(peer_id) == null:
+		return "그 사람이 경기에 없습니다"
+	if controller.state.phase not in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT]:
+		return "다트 턴(조준·비행) 중에만 쓸 수 있습니다"
+	rules.lower(seat)
+	var free: Array[int] = rules.empty_slots(seat)
+	if free.is_empty():
+		rules._remove_card(seat, rules.seats[seat].slots[0])
+		free = rules.empty_slots(seat)
+	rules.place(seat, free[0], rules.new_card(type))
+	rules.lift(seat, free[0], controller._now())
+	_sync()
+	controller._publish()
+	return ""
+
+
 ## [개발자 모드] 점수를 직접 바꾼다. 규칙 쪽 점수판도 같이 맞춘다.
 func developer_set_score(peer_id: int, points: int) -> void:
 	var seat: int = peers.find(peer_id)
