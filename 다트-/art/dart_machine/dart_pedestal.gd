@@ -6,7 +6,11 @@ const Counter = preload("res://art/dart_machine/dart_counter.gd")
 const HALF_WIDTH := 1.20
 const TOP := 4.56
 const BACK := -1.12
-const KICK_HEIGHT := 1.22
+## 2026-11-29 사용자 결정: 과녁 아래가 받침에 묻히지 않게 받침 윗부분(남은 다트 창 비탈 · 데크 · 다트 받이 쟁반)을 이만큼 낮췄다.
+## 예전 데크 1.28m 는 과녁 면을 가로질러, 과녁 크게(×1.5)·분리·이동으로 내려온 아래쪽(최저 0.98m = BoardChaos.WINDOW_RADIUS)을 가렸다.
+## 지금 데크 0.95m · 앞 끝 0.85~0.89m. 아래 문(점검 문·흡기구)은 줄어든 앞면 높이에 맞춰 납작해졌다.
+const DECK_DROP := 0.33
+const KICK_HEIGHT := 1.22 - DECK_DROP
 const KICK_FRONT := 1.12
 const TOE_HEIGHT := 0.15
 const UPPER_FRONT := -0.70
@@ -55,8 +59,9 @@ static func _veneer() -> ImageTexture:
 static func lower_profile() -> PackedVector2Array:
 	return PackedVector2Array([
 		Vector2(TOE_HEIGHT, BACK), Vector2(TOE_HEIGHT, KICK_FRONT - 0.14),
-		Vector2(0.26, KICK_FRONT), Vector2(0.81, KICK_FRONT),
-		Vector2(1.18, 0.94), Vector2(KICK_HEIGHT, 0.84), Vector2(1.26, 0.25), Vector2(1.28, -0.21), Vector2(1.28, BACK)
+		Vector2(0.26, KICK_FRONT), Vector2(0.81 - DECK_DROP, KICK_FRONT),
+		Vector2(1.18 - DECK_DROP, 0.94), Vector2(KICK_HEIGHT, 0.84), Vector2(1.26 - DECK_DROP, 0.25),
+		Vector2(1.28 - DECK_DROP, -0.21), Vector2(1.28 - DECK_DROP, BACK)
 	])
 
 
@@ -77,13 +82,16 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 			Kit.box(self, "SideLouvre", Vector3(0.014, 0.035, 0.47 - i * 0.024), Vector3(outer_x, 0.47 + i * 0.069, -0.53), trim)
 	var depth := KICK_FRONT - BACK
 	Kit.rounded_box(self, "Plinth", Vector3(2.34, TOE_HEIGHT + 0.025, depth - 0.10), Vector3(0, 0.085, (BACK + KICK_FRONT) * 0.5), frame, 0.042)
-	Kit.rounded_box(self, "ServiceRebate", Vector3(1.97, 0.45, 0.016), Vector3(0, 0.51, KICK_FRONT + 0.004), trim, 0.017)
-	Kit.box(self, "WalnutAccessDoor", Vector3(1.94, 0.421, 0.019), Vector3(0, 0.51, KICK_FRONT + 0.011), wood)
-	Kit.rounded_box(self, "FlushPull", Vector3(0.21, 0.043, 0.022), Vector3(0, 0.638, KICK_FRONT + 0.027), metal, 0.010)
+	# 앞면(0.26 ~ 0.81 - DECK_DROP m) 안에 점검 문을 둔다. 문 가운데 = 앞면 가운데.
+	var door_y := (0.26 + 0.81 - DECK_DROP) * 0.5
+	var door_height := 0.81 - DECK_DROP - 0.26 - 0.04
+	Kit.rounded_box(self, "ServiceRebate", Vector3(1.97, door_height + 0.03, 0.016), Vector3(0, door_y, KICK_FRONT + 0.004), trim, 0.017)
+	Kit.box(self, "WalnutAccessDoor", Vector3(1.94, door_height, 0.019), Vector3(0, door_y, KICK_FRONT + 0.011), wood)
+	Kit.rounded_box(self, "FlushPull", Vector3(0.21, 0.035, 0.022), Vector3(0, door_y + door_height * 0.3, KICK_FRONT + 0.027), metal, 0.010)
 	for side: float in [-1.0, 1.0]:
-		for i in range(4):
-			Kit.box(self, "IntakeSlot", Vector3(0.28, 0.012, 0.012), Vector3(side * 0.64, 0.43 + 0.035 * i, KICK_FRONT + 0.025), trim)
-	Kit.rounded_box(self, "DeckLip", Vector3(2.28, 0.034, 0.046), Vector3(0, 1.202, 0.906), metal, 0.012)
+		for i in range(3):
+			Kit.box(self, "IntakeSlot", Vector3(0.28, 0.012, 0.012), Vector3(side * 0.64, door_y - 0.035 + 0.035 * i, KICK_FRONT + 0.025), trim)
+	Kit.rounded_box(self, "DeckLip", Vector3(2.28, 0.034, 0.046), Vector3(0, 1.202 - DECK_DROP, 0.906), metal, 0.012)
 	# 고정 눈금과 캐리지 포인터는 단독 이동·회전을 읽는 기준선이다.
 	Kit.rounded_box(self, "TravelScale", Vector3(0.84, 0.069, 0.025), Vector3(0, 4.115, -0.662), frame, 0.008)
 	for i in range(-4, 5):
@@ -92,7 +100,7 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 	_travel_index = Kit.box(self, "TravelPointer", Vector3(0.029, 0.048, 0.017), Vector3(0, 4.092, -0.637), metal)
 	var tray := Node3D.new()
 	tray.name = "ReturnTray"
-	tray.position = Vector3(0, 1.249, 0.56)
+	tray.position = Vector3(0, 1.249 - DECK_DROP, 0.56)
 	tray.rotation.x = 0.068
 	add_child(tray)
 	Kit.rounded_box(tray, "RecessedLip", Vector3(1.73, 0.026, 0.42), Vector3.ZERO, frame, 0.012)
@@ -118,7 +126,7 @@ func set_travel(offset_x: float) -> void:
 func _build_readout(trim: Material, frame: Material, metal: Material) -> void:
 	var console := Node3D.new()
 	console.name = "Readout"
-	console.position = Vector3(0, 0.998, 1.037)
+	console.position = Vector3(0, 0.998 - DECK_DROP, 1.037)
 	console.rotation.x = -0.452
 	add_child(console)
 	Kit.rounded_box(console, "Bezel", Vector3(1.92, 0.353, 0.065), Vector3.ZERO, metal, 0.030)

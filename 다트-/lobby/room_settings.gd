@@ -96,9 +96,13 @@ func allowed_types(special: bool) -> Array[int]:
 		if (int(entry.category) == CardHandRules.Category.SPECIAL) == special: result.append(index)
 	return result
 
-func draw_card(random: RandomNumberGenerator) -> int:
+## exclude = 이번에는 뽑지 않을 카드(손패에 이미 같은 카드가 CardHandRules.SAME_CARD_LIMIT 장인 것, 2026-11-29).
+## 빼고 나면 고를 카드가 없을 때(방장이 카드를 거의 다 끈 방)만 빼지 않고 뽑는다.
+func draw_card(random: RandomNumberGenerator, exclude: Array[int] = []) -> int:
 	var special: bool = special_cards and random.randf() * 100.0 < special_chance
-	var types: Array[int] = allowed_types(special)
+	var types: Array[int] = _without(allowed_types(special), exclude)
+	if types.is_empty(): types = _without(allowed_types(false), exclude)
+	if types.is_empty() and special_cards: types = _without(allowed_types(true), exclude)
 	if types.is_empty(): types = allowed_types(false)
 	if types.is_empty() and special_cards: types = allowed_types(true)
 	if types.is_empty(): return -1
@@ -115,6 +119,10 @@ func draw_card(random: RandomNumberGenerator) -> int:
 		weights.append(weight / float(totals[category]) * CardHandRules.DRAW_WEIGHTS[category])
 
 	return types[random.rand_weighted(weights)]
+
+static func _without(types: Array[int], exclude: Array[int]) -> Array[int]:
+	return types.filter(func(type: int) -> bool: return type not in exclude)
+
 
 func to_snapshot() -> Dictionary:
 	var data: Dictionary = {}

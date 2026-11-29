@@ -21,6 +21,9 @@ const WOBBLE_SPEED: float = 42.0
 ## 크기 카드("다트 크기 증가") 겉모습 배율. 날아가는 다트·손에 든 다트(FirstPersonArm.held_dart)가 같이 쓴다.
 ## 판정(겹친 면적)은 BoardChaos.LARGE_RADIUS 가 따로 정한다.
 const LARGE_SIZE: float = 1.8
+## 날아가 꽂히는 큰 다트의 배율(2026-11-28 사용자 요청 "일반 다트의 3배 정도"). 손에 든 다트는 손가락 자리(LARGE_SIZE)에 맞춰
+## 두고, 손을 떠나는 순간 LARGE_SIZE → 이 배율로 비행 동안 부드럽게 커진다(launch_size). 판정 면적은 그대로다.
+const LARGE_FLIGHT_SIZE: float = 3.0
 
 ## [힘 증가 카드 — 2026-11-17 밤 사용자 요청 "날아갈 때 다트 뒤로 바람을 표현해서 빠르게 날아가는 효과"]
 ## 깃 뒤에 깔때기 모양 원뿔 두 겹을 붙이고 줄무늬(바람 줄기)를 다트 → 꼬리 쪽으로 빠르게 흘린다.
@@ -66,6 +69,8 @@ signal landed(at: Vector3, hit_board: bool)
 @onready var _visual: Node3D = $Visual
 
 var size_multiplier: float = 1.0
+## 손을 떠나는 순간의 배율(음수 = size_multiplier 와 같다). 큰 다트가 손에서 덜컥 커지지 않게 한다.
+var launch_size: float = -1.0
 ## 힘 증가 카드가 걸린 다트(fly 전에 정한다) — 바람 줄기를 단다.
 var powered: bool = false
 var _wind: Array[ShaderMaterial] = []
@@ -144,11 +149,16 @@ func fly(start: Vector3, target: Vector3, duration: float, hit_board: bool = tru
 	look_at(start + velocity, Vector3.UP)
 	# 판정 원점은 유지하고 외형만 손에서 출발해 착탄점으로 합류시킨다.
 	set_visual_start(global_position + global_basis * release_offset)
-	_visual.scale = Vector3.ONE * size_multiplier
+	_visual.scale = Vector3.ONE * _size_at(0.0)
 	if powered and _wind.is_empty():
 		_add_wind()
 	_set_wind(0.0)
 	set_physics_process(true)
+
+
+## 비행 진행(0 = 손을 떠남, 1 = 꽂힘)에 따른 크기 카드 배율.
+func _size_at(progress: float) -> float:
+	return size_multiplier if launch_size < 0.0 else lerpf(launch_size, size_multiplier, progress)
 
 
 ## 로컬 화면의 다트 촉에서 출발한 외형이 비행 동안 판정 궤적에 합류한다.
@@ -205,7 +215,7 @@ func _physics_process(delta: float) -> void:
 	look_at(global_position + velocity, Vector3.UP)
 	var progress := 1.0 if _bounced else minf(flight_time / _duration, 1.0)
 	_visual.global_position = global_position + _release_offset * (1.0 - progress)
-	_visual.scale = Vector3.ONE * lerpf(1.0, LANDED_SCALE, progress) * size_multiplier
+	_visual.scale = Vector3.ONE * lerpf(1.0, LANDED_SCALE, progress) * _size_at(progress)
 	# 깃이 공기를 타며 몸통 축으로 돈다(손을 떠난 직후 빠르고 점점 느려진다).
 	_visual.rotation.z = TAU * SPIN_TURNS * _duration * (1.0 - pow(1.0 - progress, 2.0)) * 0.5
 	# 바람 줄기: 손을 떠나며 바로 켜지고, 빗나가 계속 날아가면 멈춘 뒤처럼 사라진다.
@@ -226,6 +236,20 @@ func _physics_process(delta: float) -> void:
 		elif _stuck_age < 0.0:
 			_stuck_age = 0.0
 			landed.emit(global_position, false)
+
+
+## 갈라진 과녁의 틈(보조판)에 꽂힌 0점 다트: 잠깐 떨다가 아래로 빠져 떨어져 사라진다(2026-11-28 사용자 요청
+## "피자 분리 판정을 확실하게"). 그대로 두면 조각이 다시 모일 때 조각에 꽂힌 것처럼 보여 "틈이 아닌데 0점"으로 읽혔다.
+const DROP_DELAY: float = 0.35
+const DROP_SECONDS: float = 0.55
+const DROP_DISTANCE: float = 0.9
+func drop_out() -> void:
+	var tween := create_tween()
+	tween.tween_interval(DROP_DELAY)
+	tween.tween_property(self, "global_position", global_position + Vector3.DOWN * DROP_DISTANCE, DROP_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(self, "rotation:x", rotation.x - 1.3, DROP_SECONDS)
+	tween.parallel().tween_property(_visual, "scale", _visual.scale * 0.6, DROP_SECONDS)
+	tween.tween_callback(queue_free)
 
 
 ## 꽂힌 직후: 촉 끝을 축으로 꼬리가 부르르 떤다(줄어드는 사인). 판정·위치는 바꾸지 않는다.

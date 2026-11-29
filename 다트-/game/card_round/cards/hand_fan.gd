@@ -40,6 +40,8 @@ const TUCK_DROP: float = 0.68
 var row_camera: Camera3D
 ## 0 = 평소, 1 = 좌클릭 충전 중(game.gd 가 HUD 의 조준 집중 값을 넣는다). 화면 줄 손패에만 쓴다.
 var tuck: float = 0.0
+## 지금 차례에는 쓸 수 없는 카드 칸(어둡게 보인다, 2026-11-28 사용자 요청 "내 차례에 못 쓰는 안내"). GameView 가 정한다.
+var dimmed_slots: Array[int] = []
 
 ## 1인칭 한 줄 손패에서 카드 한 장의 화면 크기(px). 줄 배치(_process)와 HUD 의 손패 위 '내가 쓴 카드' 줄(ui/used_cards.gd)이 같이 쓴다.
 static func row_card_size(viewport_size: Vector2) -> Vector2:
@@ -184,6 +186,8 @@ func _process(delta: float) -> void:
 		card.position = card.position.lerp(spot, weight)
 		card.quaternion = card.quaternion.slerp((turn * Basis(Vector3.RIGHT, PI / 2)).get_rotation_quaternion(), weight)
 		card.scale = card.scale.lerp(Vector3.ONE * size, weight)
+		# 꺼내 든 카드는 설명을 읽어야 하므로 밝게 두고, 이유는 HUD 카드 설명이 적는다.
+		card.set_dim(not lifted and order[i] in dimmed_slots)
 		if lifted:
 			card.set_glow(0.4 + 0.5 * ready_ratio, READY_GLOW if ready_ratio >= 1.0 else CardView.GLOW_COLOR)
 		elif bool(card.get_meta("reward", false)):

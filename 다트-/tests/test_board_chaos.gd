@@ -96,7 +96,8 @@ func _run() -> void:
 	var expected: Vector2 = BoardChaos.group_direction(0) * float(both.split) * BoardLayout.RADIUS
 	_check(Vector2(group0.position.x, group0.position.y).is_equal_approx(expected), "조각 0 자리 = 방향 × 벌어짐")
 	# 20번 칸(12시, 조각 0) 한가운데를 노려 꽂으면 조각 0 에 붙는다.
-	var q20 := Vector2(0, 0.45)
+	# 12시 정가운데는 왼쪽·오른쪽 반쪽 경계라 소수점 오차로 어느 반쪽인지가 바뀐다 → 왼쪽 반쪽(조각 0) 안을 노린다.
+	var q20 := Vector2(-0.03, 0.45)
 	var seen20: Vector2 = (q20 + BoardChaos.group_direction(0) * float(both.split)).rotated(float(both.angle))
 	_check(BoardChaos.score(seen20, both, layout) == 20, "회전+분리 겹쳐도 20점")
 	var dart := Node3D.new()

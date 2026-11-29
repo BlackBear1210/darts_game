@@ -309,7 +309,10 @@ func _check_board_follows_layout() -> void:
 	shuffled.numbers = BoardLayout.DEFAULT_NUMBERS.duplicate()
 	shuffled.numbers.reverse()
 	board.show_layout(shuffled)
-	await process_frame
+	# 2026-11-29 숫자 섞기 연출: 숫자가 원래 칸에서 새 칸으로 날아가 앉는다 → 다 앉은 뒤에 자리를 본다
+	# (게임에서는 GameView 가 매 프레임 show_chaos 로 자리를 갱신한다).
+	await create_timer(BoardView.HOP_SECONDS + BoardView.HOP_STAGGER * 20.0 + 0.05).timeout
+	board.show_chaos(board.get("_shape"))
 	# 12시(0번 칸) 숫자 글자가 새 순서의 첫 숫자와 같다.
 	var top := face.find_child("Number_%d" % shuffled.numbers[0], true, false) as Label3D
 	assert(top.text == str(shuffled.numbers[0]) and top.position.x > -0.001 and top.position.x < 0.001 and top.position.y > 0)

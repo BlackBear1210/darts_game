@@ -7,11 +7,20 @@ extends CanvasLayer
 ## 덮개는 짧은 셰이더 한 장(ColorRect)이라 그림 파일이 없다. 움직임 큰 효과는 "화면 흔들림 줄이기" 설정을 따른다.
 
 const Preferences = preload("res://ui/player_preferences.gd")
-## 정전: 과녁만 희미하게 보이는 둥근 빛(화면 높이 비율)과 켜지고 꺼지는 빠르기(초당).
-const BLACKOUT_MARGIN := 1.10
+## 정전(2026-11-28 사용자 요청): 펍 불이 다 나가고 **과녁도 안 보인다**(예전엔 과녁만 둥글게 밝혀 정전 의미가 없었다).
+## 대신 가끔 불이 지지직 깜빡여 잠깐씩만 보인다 — 깜빡임 묶음 사이 간격(초)·한 묶음 길이(초)·초당 깜빡임 수.
+## 어둠은 화면 전체 한 장(ColorRect)이라 HUD(조준점·점수)는 그 위에 그대로 보인다.
 const FADE_RATE: float = 3.0
-## 딸꾹질: 다음 딸꾹까지(초)와 위로 튀는 각도(라디안).
-const HICCUP_GAP := Vector2(1.4, 2.6)
+const BLACKOUT_DARK: float = 0.95
+const BLACKOUT_LIT: float = 0.25
+const FLICKER_GAP := Vector2(1.2, 3.2)
+const FLICKER_LENGTH := Vector2(0.25, 0.6)
+const FLICKER_RATE := Vector2(12.0, 20.0)
+## 딸꾹질(2026-11-28 사용자 요청 "정박으로 가다가 중간에 엇박"): 정박 간격(초) · 정박이 몇 번 이어진 뒤 엇박인가 ·
+## 엇박은 빠른 박(정박 × 앞 값)과 느린 박(정박 × 뒤 값)이 번갈아 온다. 위로 튀는 각도(라디안).
+const HICCUP_BEAT: float = 1.7
+const HICCUP_STEADY := Vector2i(2, 3)
+const HICCUP_OFFBEAT := Vector2(0.45, 1.7)
 const HICCUP_KICK: float = 0.16
 ## 유체이탈: 몸 뒤·위로 물러나는 거리(m).
 const OUTBODY_BACK: float = 1.4
@@ -24,15 +33,10 @@ const ONESHOT_ROLL: float = 0.14
 
 const BLACKOUT_SHADER := """
 shader_type canvas_item;
-uniform vec2 hole = vec2(0.5, 0.5);
-uniform float radius = 0.11;
 uniform float strength = 0.0;
-uniform float aspect = 1.777;
+uniform float darkness = 0.95;
 void fragment() {
-	vec2 d = (UV - hole) * vec2(aspect, 1.0);
-	float lit = 1.0 - smoothstep(radius * 0.55, radius, length(d));
-	float flicker = 0.93 + 0.07 * sin(TIME * 23.0) * sin(TIME * 7.3);
-	COLOR = vec4(0.0, 0.0, 0.03, strength * (0.94 - lit * 0.7) * flicker);
+	COLOR = vec4(0.0, 0.0, 0.03, strength * darkness);
 }
 """
 const SCOPE_SHADER := """
@@ -55,6 +59,14 @@ var _dark: float = 0.0
 var _zoom: float = 0.0
 var _hiccup: float = 0.0
 var _next_hiccup: float = 0.0
+## 정박이 몇 번 남았나(0 이 되면 다음 박은 엇박) · 다음 엇박이 빠른 박인가.
+var _steady_left: int = 0
+var _fast_next: bool = true
+## 정전 깜빡임: 다음 묶음 시작 시각 · 지금 묶음 시작·끝 시각 · 초당 깜빡임 수.
+var _flicker_next: float = 0.0
+var _flicker_from: float = 0.0
+var _flicker_until: float = 0.0
+var _flicker_rate: float = 16.0
 var _base_fov: float = -1.0
 var _random := RandomNumberGenerator.new()
 
@@ -95,13 +107,19 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 	var dark: bool = active != null and bool(active.card_effects.get("blackout", false))
 	_dark = move_toward(_dark, 1.0 if dark else 0.0, delta * FADE_RATE)
 	_blackout.visible = _dark > 0.0
-	# 딸꾹질: 가끔 화면(조준)이 위로 툭 튀었다가 돌아온다.
+	if _blackout.visible:
+		var material := _blackout.material as ShaderMaterial
+		material.set_shader_parameter("strength", _dark)
+		material.set_shader_parameter("darkness", _blackout_darkness(time, dark))
+	# 딸꾹질: 정박으로 화면(조준)이 위로 툭 튀다가, 가끔 한 박 빠르거나 느리게 튄다(엇박).
 	if bool(mine.get("hiccup", false)):
 		if time >= _next_hiccup:
 			_hiccup = 1.0
-			_next_hiccup = time + _random.randf_range(HICCUP_GAP.x, HICCUP_GAP.y)
+			_next_hiccup = time + hiccup_gap()
 	else:
-		_next_hiccup = time + HICCUP_GAP.x
+		_next_hiccup = time + HICCUP_BEAT
+		_steady_left = HICCUP_STEADY.x
+		_fast_next = true
 	_hiccup = move_toward(_hiccup, 0.0, delta * 3.5)
 	camera.rotation.x += sin(_hiccup * PI) * HICCUP_KICK * maxf(motion, 0.5)
 	# 원샷: 크게 출렁인다(취한 사람처럼 좌우로 쏠리고 화면이 기운다).
@@ -131,20 +149,28 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		camera.cull_mask = 0xfffff
 
 
-## 모든 카메라 흔들림·FOV·과녁 이동을 적용한 다음 실제 숫자 띠의 화면 크기로 조명을 잡는다.
-func light_board(camera: Camera3D, board: BoardView) -> void:
-	if not _blackout.visible: return
-	var viewport_size := camera.get_viewport().get_visible_rect().size
-	var center := board.sight_center()
-	var material := _blackout.material as ShaderMaterial
-	var hole := Vector2(-4, -4)
-	var radius := 0.0
-	if not camera.is_position_behind(center):
-		var projected := camera.unproject_position(center)
-		var rim := camera.unproject_position(center + camera.global_basis.y * board.sight_radius())
-		hole = projected / viewport_size
-		radius = projected.distance_to(rim) / maxf(viewport_size.y, 1) * BLACKOUT_MARGIN
-	material.set_shader_parameter("hole", hole)
-	material.set_shader_parameter("radius", maxf(0.001, radius))
-	material.set_shader_parameter("strength", _dark)
-	material.set_shader_parameter("aspect", viewport_size.x / maxf(viewport_size.y, 1))
+## 정전 어둠의 진하기. 묶음마다 불이 몇 번 지지직 켜졌다(BLACKOUT_LIT) 꺼진다(BLACKOUT_DARK) — 묶음 사이는 깜깜하다.
+func _blackout_darkness(time: float, dark: bool) -> float:
+	if not dark:
+		_flicker_next = time + _random.randf_range(FLICKER_GAP.x * 0.5, FLICKER_GAP.y * 0.5)
+		return BLACKOUT_DARK
+	if time >= _flicker_next:
+		_flicker_from = time
+		_flicker_until = time + _random.randf_range(FLICKER_LENGTH.x, FLICKER_LENGTH.y)
+		_flicker_rate = _random.randf_range(FLICKER_RATE.x, FLICKER_RATE.y)
+		_flicker_next = _flicker_until + _random.randf_range(FLICKER_GAP.x, FLICKER_GAP.y)
+	if time >= _flicker_until:
+		return BLACKOUT_DARK
+	var lit: bool = sin((time - _flicker_from) * _flicker_rate * TAU) > 0.3
+	return BLACKOUT_LIT if lit else BLACKOUT_DARK
+
+
+## 다음 딸꾹까지 걸리는 시간(초). 정박 HICCUP_STEADY 번 → 엇박 한 번(빠른 박·느린 박이 번갈아) → 다시 정박.
+func hiccup_gap() -> float:
+	if _steady_left > 0:
+		_steady_left -= 1
+		return HICCUP_BEAT
+	_steady_left = _random.randi_range(HICCUP_STEADY.x, HICCUP_STEADY.y)
+	var factor: float = HICCUP_OFFBEAT.x if _fast_next else HICCUP_OFFBEAT.y
+	_fast_next = not _fast_next
+	return HICCUP_BEAT * factor

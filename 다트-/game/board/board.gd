@@ -21,6 +21,13 @@ const PINNED_META := "pinned_dart"
 ## 경기 끝 벌칙으로 판에 묶인 꼴찌(2026-11-23). 판을 다시 그려도 지우지 않는다.
 const VICTIM_NAME := "StrappedVictim"
 const BoardVictim = preload("res://game/board/board_victim.gd")
+const Sfx = preload("res://art/audio/sfx.gd")
+## 숫자 섞기 연출 A "제자리 찾아 날기"(2026-11-29 사용자 결정): 숫자 배치가 같은 숫자들의 자리 바꿈으로 바뀌면
+## 숫자 하나하나가 숫자 띠 바깥으로 살짝 떠서 새 자리로 날아가 앉는다. 한 숫자가 나는 시간(초) · 칸마다 늦게 출발하는 간격(초) ·
+## 가장 높이 뜰 때 숫자 띠 반지름에 더하는 비율. 무효로 되돌릴 때·차례가 바뀌어 원래 배치로 돌아갈 때도 같은 연출이다.
+const HOP_SECONDS: float = 0.6
+const HOP_STAGGER: float = 0.022
+const HOP_LIFT: float = 0.2
 
 var layout := BoardLayout.new()
 ## 고정 점수 글자는 같은 타일의 외곽 숫자와 각도·방향을 공유하고 반경만 다르다.
@@ -52,6 +59,9 @@ var _bull_groups: Array[Node3D] = []
 var _selected_sector: int = -2
 var _choice_marks: Array[Node3D] = []
 var _shape: Dictionary = BoardChaos.rest()
+## 숫자 섞기 연출: 칸마다 그 숫자가 원래 있던 칸(_hop_from[칸]) · 시작 시각(초, 음수 = 연출 없음).
+var _hop_from: Array[int] = []
+var _hop_started: float = -1.0
 
 
 func _ready() -> void:
@@ -80,6 +90,7 @@ func show_layout(data: BoardLayout) -> void:
 	if _face == null: return
 	var values: Dictionary = layout.to_snapshot()
 	if _shown_values == values: return
+	_start_hop(_shown_values.get("numbers", []), layout.numbers)
 	_shown_values = values
 	_ring_prints.clear()
 	_primary.clear()
@@ -228,18 +239,57 @@ func _badge(sector: int, typeface: Font) -> Label3D:
 
 func _place_badges() -> void:
 	var r := BoardLayout.RADIUS * BoardArt.NUMBER_RATIO
+	var hop_age: float = Time.get_ticks_msec() / 1000.0 - _hop_started if _hop_started >= 0.0 else -1.0
+	if hop_age > HOP_SECONDS + HOP_STAGGER * 20.0:
+		_hop_started = -1.0
+		hop_age = -1.0
 	for sector in range(_primary.size()):
 		var label := _primary[sector]
 		# 분리는 칸 경계에서만 일어난다. 번호는 한 장의 타일 중심을 따라가고 글자만 바로 세운다.
 		var angle := sector * TAU / 20.0
-		label.position = Vector3(sin(angle) * r, cos(angle) * r, 0.004)
+		var radius := r
+		if hop_age >= 0.0 and sector < _hop_from.size():
+			# 숫자 섞기: 원래 칸에서 가까운 쪽으로 돌아 새 칸까지, 가운데쯤에서 가장 높이 뜬다.
+			var travel: float = smoothstep(0.0, 1.0, clampf((hop_age - sector * HOP_STAGGER) / HOP_SECONDS, 0.0, 1.0))
+			var steps: int = posmod(sector - _hop_from[sector] + 10, 20) - 10
+			angle = (_hop_from[sector] + steps * travel) * TAU / 20.0
+			radius = r * (1.0 + HOP_LIFT * sin(PI * travel))
+		label.position = Vector3(sin(angle) * radius, cos(angle) * radius, 0.004)
 		label.rotation.z = -_spin.rotation.z
 		label.scale = Vector3.ONE
 		label.visible = true
-		if _shape.get("cover", false):
+		if _shape.get("cover", false) and hop_age < 0.0:
 			_fit_guard_edge(label, sector, angle, r)
 	for mark in _ring_prints:
 		mark.align()
+
+
+## 숫자 배치가 같은 숫자들의 자리 바꿈이면(숫자 섞기·무효로 되돌림·차례가 바뀌어 원래대로) 날아가 앉는 연출을 시작한다.
+## 값 자체가 바뀌었으면(점수 랜덤 변경) 연출하지 않는다. 같은 숫자가 여럿이면 앞에서부터 짝짓는다.
+func _start_hop(before: Array, after: Array[int]) -> void:
+	_hop_from.clear()
+	if before.size() != after.size() or before.size() != 20 or before == after:
+		return
+	var sorted_before := before.duplicate()
+	sorted_before.sort()
+	var sorted_after := after.duplicate()
+	sorted_after.sort()
+	if sorted_before != sorted_after:
+		return
+	var used: Array[bool] = []
+	used.resize(before.size())
+	used.fill(false)
+	for sector in range(after.size()):
+		var from: int = sector
+		for index in range(before.size()):
+			if not used[index] and int(before[index]) == after[sector]:
+				from = index
+				used[index] = true
+				break
+		_hop_from.append(from)
+	_hop_started = Time.get_ticks_msec() / 1000.0
+	if is_inside_tree():
+		Sfx.play_at(self, "riffle", global_position, -6.0, 1.15)
 
 
 ## 가림막 경계에서 '20'의 뒷자리만 읽히지 않게 한다. 같은 원래 구역 안에서만 옮긴다.
@@ -296,6 +346,10 @@ func _add_ring_print(badge: Label3D, title: String, text: String, radius_ratio: 
 	_ring_prints.append(RingPrint.new(badge, tag, radius_ratio))
 
 
+## 지목·선택한 구역을 덮는 색(구역 지목·더블 오어 낫싱·봉쇄 구역·지뢰 심기 고르는 중).
+const CHOICE_COLOR := Color(0.1, 0.5, 1.0, 0.62)
+
+
 ## 카드로 지목할 칸을 두 반쪽 모두 강조한다. 조각을 따라 움직이는 표시다.
 func show_choice(sector: int) -> void:
 	if sector == _selected_sector: return
@@ -309,7 +363,9 @@ func show_choice(sector: int) -> void:
 	var material := StandardMaterial3D.new()
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(1.0, 0.8, 0.15, 0.3)
+	# 2026-11-28 사용자 요청 "지목된 구역이 눈에 잘 안 들어온다": 옅은 노랑(크림 칸과 섞였다) → 진한 파랑.
+	# 과녁의 검정·크림·빨강·초록 어디에도 없는 색이라 어느 칸에 걸려도 구별된다.
+	material.albedo_color = CHOICE_COLOR
 	var angle: float = sector * TAU / 20.0
 	for half in range(2):
 		var marker := MeshKit.sector(_groups[sector * 2 + half], "CardChoice", BoardLayout.OUTER_BULL * BoardLayout.RADIUS, BoardLayout.RADIUS, angle - PI / 20 if half == 0 else angle, angle if half == 0 else angle + PI / 20, 0.006, material)

@@ -97,12 +97,12 @@ func _run() -> void:
 		assert(layout.ring_multipliers == [1, 2, 3], "링 배수를 바꾸면 방해 카드가 상대를 도와준다: %s" % [layout.ring_multipliers])
 		assert(layout.inner_bull_score <= 50 and layout.outer_bull_score <= 25, "불 점수가 기본보다 높아지면 안 된다")
 
-	# 4) 점수 고정: 낮은 값으로만 고정한다(높은 값이면 상대를 도와준다).
+	# 4) 점수 고정: 낮은 값으로만 고정한다(높은 값이면 상대를 도와준다). 2026-11-28 사용자 결정: 1~10점.
 	for attempt in range(8):
 		controller.developer_clear_effects()
 		assert(controller.developer_card(1, Catalog.type_of("score_lock"), 0).is_empty())
 		for region in controller.state.find_player(1).layout.overrides:
-			assert(int(controller.state.find_player(1).layout.overrides[region]) <= 6, "고정 값이 높으면 방해가 아니다")
+			assert(int(controller.state.find_player(1).layout.overrides[region]) <= 10, "고정 값이 높으면 방해가 아니다")
 	var lock: float = _with_card("score_lock", 3)
 	assert(lock < base, "점수 고정이 점수를 깎아야 한다: %.1f → %.1f" % [base, lock])
 

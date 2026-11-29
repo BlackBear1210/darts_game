@@ -47,6 +47,8 @@ var actions: RefCounted
 var mines: Array[int] = []
 ## 이번 라운드에 마지막으로 과녁에 꽂힌 자리(과녁 정규화 좌표, 좌표 고정 카드). 없으면 INF.
 var last_landing := Vector2.INF
+## 이번 다트 턴이 시작될 때 던지는 사람의 과녁(점수 고정 제외). 과녁 카드를 무효로 지운 뒤 여기서 다시 쌓는다(2026-11-29).
+var _turn_layout: Dictionary = {}
 
 ## F5 경기 규칙: 무효(×0) 말고는 누가 쓰든 대상이 지금 던지는 사람 하나다. 효과 계산은 RoundRules 그대로 쓴다.
 class MatchRules extends "res://game/card_round/rules/round_rules.gd":
@@ -54,7 +56,10 @@ class MatchRules extends "res://game/card_round/rules/round_rules.gd":
 		if int(CardCatalog.card(type).target) == CardCatalog.Target.CASTER:
 			return [seat]
 		if int(CardCatalog.card(type).target) in [CardCatalog.Target.COUNTER, CardCatalog.Target.PICK]:
-			return super(seat, type)
+			var picked: Array[int] = super(seat, type)
+			# 나도 고를 수 있는 PICK 카드(왕머리, 2026-11-28 사용자 요청).
+			if bool(CardCatalog.card(type).get("pick_self", false)): picked.append(seat)
+			return picked
 		var targets: Array[int] = []
 		if active_seat() >= 0: targets.append(active_seat())
 		return targets
@@ -148,6 +153,8 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 	if result.has("cancelled_effect"):
 		card_text += " · 「%s」 되돌림" % Catalog.card(result.cancelled_effect.card_type).name
 	controller.add_feed(controller.feed_entry("card", player, card_text, controller.state.find_player(peers[effect.target])))
+	if result.has("cancelled_effect"):
+		_undo(result.cancelled_effect)
 	_apply_now(effect)
 	if str(data.effect) == "random_card":
 		_random_card(player, seat, value)
@@ -193,7 +200,8 @@ func _use(seat: int, type: int, value: int) -> Dictionary:
 	var target_kind: int = int(Catalog.card(type).target)
 	var counter: bool = target_kind == Catalog.Target.COUNTER
 	var pick: bool = target_kind == Catalog.Target.PICK
-	if pick and (value == peers[seat] or peers.find(value) < 0):
+	var self_ok: bool = bool(Catalog.card(type).get("pick_self", false))
+	if pick and (value == peers[seat] and not self_ok or peers.find(value) < 0):
 		value = _default_pick(peers[seat])
 	var target: int = seat if target_kind == Catalog.Target.CASTER else peers.find(value if counter or pick else controller.state.active_player().peer_id)
 	if target < 0:
@@ -225,13 +233,54 @@ static func duplicate_reason(type: int, effects: Dictionary, _source_peer: int =
 func _apply_now(effect) -> void:
 	var thrower: MatchPlayer = controller.state.active_player()
 	if thrower == null: return
-	thrower.layout.apply_card_change(effect.kind, effect.choice, _random)
+	var change: Dictionary = thrower.layout.apply_card_change(effect.kind, effect.choice, _random)
+	if not change.is_empty(): effect.undo["layout"] = change
 	_refresh_live()
 	if effect.kind == "lock_scores":
 		_round_overrides = thrower.layout.overrides.duplicate()
 		for player in controller.state.players: player.layout.overrides = _round_overrides.duplicate()
 	if effect.kind in CHAOS_KINDS: _start_chaos(effect.kind)
 	if effect.kind in FLIGHT_KINDS and controller.state.phase == MatchState.Phase.FLIGHT: controller.redirect_flight()
+
+## 무효(×0)로 이번 다트 턴의 카드를 되돌렸다(2026-11-29). 상태(NULLIFIED)·손패는 RoundRules 가 이미 되돌렸고,
+## 여기서는 경기 화면 쪽에 남은 흔적을 지운다: 과녁 배치 · 지뢰 · 점프 예약 · 타이머 · 차례 바꾸기 · 속박/끌어당기기.
+## 날아가는 다트에 걸린 궤적 카드였으면 꽂히는 자리를 다시 계산한다.
+func _undo(effect) -> void:
+	var kind: String = str(Catalog.card(effect.card_type).effect)
+	if effect.undo.has("layout"):
+		if kind == "lock_scores":
+			for region in effect.undo.layout.get("overrides", {}):
+				_round_overrides.erase(region)
+				for player in controller.state.players: player.layout.overrides.erase(region)
+		_rebuild_layout()
+	match kind:
+		"mine":
+			mines.erase(int(effect.undo.get("spot", -1)))
+		"skip_turn":
+			actions.skips.erase(int(effect.undo.get("peer", 0)))
+		"timer_cut":
+			controller.add_time(float(effect.undo.get("seconds", 0.0)))
+		"swap_turn":
+			actions.undo_swap(effect)
+		"bind", "pull":
+			if effect.undo.has("victim") and controller.card_world.is_valid():
+				controller.card_world.call("release", {"victim": int(effect.undo.victim), "kind": kind})
+	if effect.kind in FLIGHT_KINDS and controller.state.phase == MatchState.Phase.FLIGHT:
+		controller.redirect_flight()
+
+
+## 던지는 사람의 과녁을 이번 다트 턴 시작 모습 + 라운드 점수 고정 + 아직 살아 있는 이번 턴 과녁 카드 순서대로 다시 쌓는다.
+func _rebuild_layout() -> void:
+	var thrower: MatchPlayer = controller.state.active_player()
+	if thrower == null or _turn_layout.is_empty(): return
+	thrower.layout.apply_snapshot(_turn_layout)
+	thrower.layout.overrides = _round_overrides.duplicate()
+	for effect in rules.effects:
+		if effect.turn_serial != rules.turn_serial or effect.state == Rules.EffectState.NULLIFIED or not effect.undo.has("layout"): continue
+		if str(effect.kind) == "lock_scores": continue
+		thrower.layout.apply_delta(effect.undo.layout)
+	_refresh_live()
+
 
 ## 머신 효과 하나를 켠다. 이미 켜진 효과를 또 쓰면 시작 시각은 그대로(모양이 덜컥 튀지 않게) 두고 카드만 소모된다.
 func _start_chaos(kind: String) -> void:
@@ -283,6 +332,7 @@ func begin_dart_turn() -> void:
 	active.layout.overrides = _round_overrides.duplicate()
 	active.layout.ring_scale = float(mods.get("ring_scale", 1.0))
 	if mods.shuffle: active.layout.numbers.shuffle()
+	_turn_layout = active.layout.to_snapshot()
 	# 머신은 차례마다 제자리에서 시작한다. 차례 시작에 켜지는 효과(미리 걸어 둔 "차례 동안" 카드)는 지금부터 움직인다.
 	_chaos_from.clear()
 	if not is_equal_approx(float(mods.get("board_scale", 1.0)), 1.0): _start_chaos("board_zoom")
@@ -416,6 +466,26 @@ func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	return ""
 
 
+## [개발자 모드] 카드 한 장을 손패에 넣고 꺼내 든다(쓰지는 않는다). 직접 조준·선택하는 카드(CardCatalog.player_picks)를
+## 시험할 때 쓴다 — 창을 닫고 사람을 겨누거나 값을 고른 뒤 F 로 진짜 사용 경로를 지난다. 손패가 가득이면 첫 칸을 비운다.
+func developer_hold(peer_id: int, type: int) -> String:
+	var seat: int = peers.find(peer_id)
+	if seat < 0 or controller.state.find_player(peer_id) == null:
+		return "그 사람이 경기에 없습니다"
+	if controller.state.phase not in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT]:
+		return "다트 턴(조준·비행) 중에만 쓸 수 있습니다"
+	rules.lower(seat)
+	var free: Array[int] = rules.empty_slots(seat)
+	if free.is_empty():
+		rules._remove_card(seat, rules.seats[seat].slots[0])
+		free = rules.empty_slots(seat)
+	rules.place(seat, free[0], rules.new_card(type))
+	rules.lift(seat, free[0], controller._now())
+	_sync()
+	controller._publish()
+	return ""
+
+
 ## [개발자 모드] 점수를 직접 바꾼다. 규칙 쪽 점수판도 같이 맞춘다.
 func developer_set_score(peer_id: int, points: int) -> void:
 	var seat: int = peers.find(peer_id)
@@ -457,7 +527,8 @@ func modifiers(peer_id: int) -> Dictionary:
 func landing_points(hit: Dictionary) -> int:
 	var player: MatchPlayer = controller.state.active_player()
 	var mods: Dictionary = modifiers(player.peer_id)
-	var shape: Dictionary = shape_now()
+	# 꽂히는 시각(비행 끝 _phase_end)의 모양으로 센다 — 방장 프레임이 조금 늦게 와도 비행 계산·화면과 같은 순간이다.
+	var shape: Dictionary = shape_now(minf(0.0, controller._phase_end - controller._now()) if controller.state.phase == MatchState.Phase.FLIGHT else 0.0)
 	# 관통 다트는 셔터를 뚫는다(MatchController._solve 도 셔터 앞면에 박지 않는다).
 	shape.cover = bool(mods.get("cover", false)) and not bool(mods.get("pierce", false))
 	var total: int = 0

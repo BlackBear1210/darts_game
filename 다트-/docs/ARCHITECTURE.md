@@ -57,6 +57,8 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/table/token_stacks.gd`(2026-11-28 밤): 테이블 위 토큰 코인 더미(보이기만). 2026-11-29 저녁: 더미마다 자리 색 받침(가운데 자리 기호)과 주인 이름표(`set_pile_owner`). 각 화면이 내 개수를 방장에게 → 방장이 `"tokens"` 이벤트로 모두에게(`GameView._send_tokens/_accept_tokens/_broadcast_tokens`).
 - 조준 집중(2026-11-28 밤): 좌클릭 충전 중 `LoungeHUD.aim_focus()`(0~1)만큼 주변 HUD 를 흐리고 1인칭 손패를 내린다(`HandFan.tuck`). 새 HUD 요소는 `_update_focus` 목록에 넣는다.
 - `ui/used_cards.gd`(2026-11-28): 이번 라운드에 쓴 카드 — 오른쪽 위 상대 사람별 묶음(킬로그는 그 아래), 손패 줄 위 내 카드, 상대가 새로 쓴 카드는 과녁 옆까지 날아왔다 돌아간다. 방장 `MatchCards._used_cards` 가 `card_effects["used_cards"]`(Vector2i(카드 번호, 상태))로 보내고 화면은 읽기만 한다. 예전 '적용 중' 카드 줄(`ui/active_cards.gd`)을 대신한다.
+- `ui/choice_picker.gd`(2026-11-28): 정밀 조정·홀짝 카드를 들면 조준점 아래 큰 두 칸(Z·X). 고른 값은 방장 상태(`card_effects.choice`)를 읽기만 한다. 구역 카드는 `LoungeHud` 가 조준점이 가리키는 과녁 칸을 골라 파랗게 보여 준다.
+- `game/match/wind_streaks.gd`(2026-11-29): 바람 카드가 걸린 동안 레인에 흐르는 바람 줄기(모든 화면, 판정과 무관). GameView 가 던지는 사람의 card_effects.push 를 넘긴다.
 - `game/table/seat_cards.gd`, `held_cards.gd`: 매트 위 앞면 카드와 다른 캐릭터 왼손 카드 부채. 스냅샷의 hand/pending_slot 을 보여 주기만 한다.
 - `game/lounge/emotes.gd`: T 감정표현. 손님 → 방장 `"emote"` 액션, 방장이 간격 확인 후 `"emote"` 이벤트. 봇 반응은 방장이 킬로그로 정한다.
 - `network/voice_chat.gd`(2026-11-01): `NetworkSession/VoiceChat`. 마이크 → 16 kHz μ-law 40 ms 묶음 → 손님 `_voice_up`(채널 3) → 방장이 발신자·방·크기·초당 양 검사 후 `_voice_down` 으로 같은 방 사람에게 중계. 말하는 사람마다 AudioStreamGenerator 재생기(버스 `Voice`). `class_name` 없이 `preload` 로 쓴다.

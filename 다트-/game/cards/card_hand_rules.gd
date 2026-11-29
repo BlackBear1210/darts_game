@@ -15,6 +15,8 @@ const CATEGORY_NAMES: Array[String] = ["연산", "다트", "과녁", "피지컬"
 ## 회의록 예시: 연산 +15/−10/×2/÷2 · 다트 속도/폭/무게 · 과녁 분리/숫자 변경/가림 · 물리 바람/어지러운 시야.
 const CATEGORY_HINTS: Array[String] = ["점수 연산", "다트 성질 변화", "과녁 변형·가림", "바람·시야 방해", "손패·라운드 효과"]
 const HAND_LIMIT: int = 7
+## 한 사람 손패에 같은 카드는 이만큼까지(2026-11-29 사용자 결정). 나눠 주기·소매치기·손패 섞기가 지킨다.
+const SAME_CARD_LIMIT: int = 2
 ## 종류별 지급 가중치(밸런스 조정 지점). CARD_PLAN 승인 제안값(2026-11-12).
 const DRAW_WEIGHTS: Array[float] = [1.2, 1.0, 1.0, 1.0, 0.6]
 

@@ -33,6 +33,8 @@ const THEME_NOTES: Array[String] = ["나무 바·당구대·바텐더", "인형�
 const PRESET_ICONS: Array[String] = ["casual", "party", "classic"]
 
 var settings := RoomSettings.new()
+## 방 만들기 화면이 처음 골라 두는 놀이 방식. 2026-11-29 사용자 결정: 우리 기본 방은 "파티 · 변수가 가득"(특수 카드·소품·펍).
+const DEFAULT_PRESET: int = 1
 var player_name: String = "플레이어"
 var password: String = ""
 var port: int = 7000
@@ -118,6 +120,7 @@ class Shade extends Control:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Style.theme()
+	settings.apply_preset(DEFAULT_PRESET)
 	# 화면 없는 서버·검사에서는 3D 배경을 만들지 않는다(펍 장면 로딩 시간 절약).
 	if DisplayServer.get_name() != "headless":
 		_backdrop = Backdrop.new()

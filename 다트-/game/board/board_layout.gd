@@ -42,42 +42,86 @@ func shuffle_with(random: RandomNumberGenerator) -> void:
 
 ## 값 계열 방해카드의 실제 변화. F5와 F6의 범위가 달라지지 않게 공유한다.
 ## 2026-11-22 협동 시너지를 없애면서 인원수 배율을 걷어냈다 — 누가 쓰든 한 장 분량으로 걸린다.
-func apply_card_change(kind: String, choice: int, random: RandomNumberGenerator) -> void:
+## 돌려주는 값 = 이 카드가 바꾼 것(무효로 되돌린 뒤 남은 카드들을 다시 얹을 때 apply_delta 로 쓴다, 2026-11-29).
+##   숫자 섞기 = 자리 순서(perm), 점수 랜덤 = 새 숫자·불 점수, 점수 고정 = 더한 고정 칸, 봉쇄·먹물 = 더한 칸. 바꾼 것이 없으면 빈 사전.
+func apply_card_change(kind: String, choice: int, random: RandomNumberGenerator) -> Dictionary:
 	match kind:
 		"shuffle":
-			shuffle_with(random)
+			# 위치 i 의 새 숫자 = 예전 perm[i] 자리의 숫자. 자리 순서로 남겨야 앞선 카드를 무효로 지워도 다시 섞을 수 있다.
+			var perm: Array[int] = []
+			for index in range(numbers.size()): perm.append(index)
+			for index in range(perm.size() - 1, 0, -1):
+				var other := random.randi_range(0, index)
+				var held := perm[index]
+				perm[index] = perm[other]
+				perm[other] = held
+			var delta := {"perm": perm}
+			apply_delta(delta)
+			return delta
 		"random_scores":
 			# 2026-11-22: 링 배수까지 무작위로 바꾸면 가장 넓은 싱글 링이 평균 ×2 가 되어
 			# "방해" 카드인데 맞는 사람 점수가 오히려 44% 올라갔다(실측). 링은 그대로 두고 숫자와 불만 바꾼다.
-			for index in range(20): numbers[index] = random.randi_range(1, 20)
-			inner_bull_score = random.randi_range(15, 45)
-			outer_bull_score = random.randi_range(5, 25)
+			var values: Array[int] = []
+			for index in range(20): values.append(random.randi_range(1, 20))
+			var delta := {"numbers": values, "inner": random.randi_range(15, 45), "outer": random.randi_range(5, 25)}
+			apply_delta(delta)
+			return delta
 		"lock_scores":
 			var regions: Array[int] = []
 			for region in range(82):
 				if not overrides.has(region): regions.append(region)
 			# 2026-11-22: 1~20 중 하나로 고정하면 높은 값이 걸릴 때 맞는 사람 점수가 오히려 올랐다(실측).
 			# 방해 카드이므로 낮은 값으로만 고정한다.
-			var value: int = random.randi_range(1, 6)
+			# 2026-11-28 사용자 요청: 1~10점 중 하나.
+			var value: int = random.randi_range(1, 10)
+			var fixed: Dictionary = {}
 			for index in range(mini(regions.size(), random.randi_range(5, 20))):
 				var selected: int = random.randi_range(0, regions.size() - 1)
-				overrides[regions[selected]] = value
+				fixed[regions[selected]] = value
 				regions.remove_at(selected)
+			var delta := {"overrides": fixed}
+			apply_delta(delta)
+			return delta
 		"block_sector":
 			# 2026-11-22 협동 시너지를 없애며 예전 3인 단계(고른 칸 + 양옆)를 기본으로 올렸다.
-			if choice < 0: return
+			if choice < 0: return {}
+			var added: Array[int] = []
 			for offset: int in [0, 1, -1]:
 				var selected: int = posmod(choice + offset, 20)
-				if selected not in blocked_sectors: blocked_sectors.append(selected)
+				if selected not in blocked_sectors and selected not in added: added.append(selected)
+			var delta := {"blocked": added}
+			apply_delta(delta)
+			return delta
 		"ink_board":
 			var sectors: Array[int] = []
 			for index in range(20):
 				if index not in hidden_sectors: sectors.append(index)
 			# 2026-11-22 협동 시너지를 없애며 예전 2인 단계(8칸)를 기본으로 올렸다.
-			while hidden_sectors.size() < 8 and not sectors.is_empty():
+			var added: Array[int] = []
+			while hidden_sectors.size() + added.size() < 8 and not sectors.is_empty():
 				var selected: int = random.randi_range(0, sectors.size() - 1)
-				hidden_sectors.append(sectors[selected])
+				added.append(sectors[selected])
 				sectors.remove_at(selected)
+			var delta := {"hidden": added}
+			apply_delta(delta)
+			return delta
+	return {}
+
+
+## apply_card_change 가 돌려준 변화를 다시 얹는다(무효로 앞 카드를 지운 뒤 남은 카드를 순서대로 다시 건다).
+func apply_delta(delta: Dictionary) -> void:
+	if delta.has("perm"):
+		var before: Array[int] = numbers.duplicate()
+		var perm: Array = delta.perm
+		for index in range(mini(perm.size(), numbers.size())): numbers[index] = before[int(perm[index])]
+	if delta.has("numbers"): numbers.assign(delta.numbers)
+	if delta.has("inner"): inner_bull_score = int(delta.inner)
+	if delta.has("outer"): outer_bull_score = int(delta.outer)
+	for region in delta.get("overrides", {}): overrides[int(region)] = int(delta.overrides[region])
+	for sector in delta.get("blocked", []):
+		if int(sector) not in blocked_sectors: blocked_sectors.append(int(sector))
+	for sector in delta.get("hidden", []):
+		if int(sector) not in hidden_sectors: hidden_sectors.append(int(sector))
 
 
 static func sector_at(point: Vector2) -> int:
