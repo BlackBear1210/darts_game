@@ -1,3 +1,13 @@
+# 2026-11-30 · 화질별 계단선 방지
+
+- 화질(가벼움·기본·높음)의 3D 설정은 `PlayerPreferences.apply_3d_quality` 한 곳(`RENDER_SCALE`·`USE_TAA`·`SCREEN_AA`·`MSAA` 표). 기본·높음 = TAA, 가벼움 = FXAA, 1 미만 배율은 FSR1 확대.
+- 다트판 숫자는 `BoardView.RaisedText`(3D 글자 + 넓힌 윤곽 테두리). **TextMesh 에 FontVariation 굵게를 쓰지 말 것** — 4·8 등에서 앞면이 안 생긴다. 시험은 `as BoardView.RaisedText` 로 `.text` 를 읽는다.
+- MSAA 는 '높음'(성능 좋은 컴퓨터용, 4배)에만 둔다 — 내장 그래픽에서 2배만으로 GPU +10ms(측정). 가벼움·기본에 넣지 말 것. FSR2 도 +12ms.
+- TAA 는 빠르게 움직이는 작은 물체에 잔상을 남길 수 있다. 날아가는 다트가 번져 보이면 그 노드에만 처리하거나 기본 화질을 SMAA 로 내릴 것.
+- 지글거림 점검 도구(Git 제외): `.godot/shimmer_qa.gd`(차이 그림 + 같은 평면 겹침 검사) · `.godot/aa_fps_bench.gd`·`aa_taa_bench.gd`(설정별 프레임). 펍 테마로 찍으려면 `theme_id = 0` + `lounge.apply_theme()`.
+
+---
+
 # 2026-11-30 · 무효(×0) = 판 초기화
 
 - 무효는 대상이 없다(카드 목록 `Target.ALL` · `Timing.INSTANT`). 규칙 쪽은 `RoundRules.wipeable(effect)` 한 곳이 "지울 효과"를 정한다 — 카드가 아닌 벌칙은 `NOT_CARD_KINDS` 에 넣는다.

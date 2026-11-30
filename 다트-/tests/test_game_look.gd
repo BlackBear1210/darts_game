@@ -314,7 +314,7 @@ func _check_board_follows_layout() -> void:
 	await create_timer(BoardView.HOP_SECONDS + BoardView.HOP_STAGGER * 20.0 + 0.05).timeout
 	board.show_chaos(board.get("_shape"))
 	# 12시(0번 칸) 숫자 글자가 새 순서의 첫 숫자와 같다.
-	var top := face.find_child("Number_%d" % shuffled.numbers[0], true, false) as Label3D
+	var top := face.find_child("Number_%d" % shuffled.numbers[0], true, false) as BoardView.RaisedText
 	assert(top.text == str(shuffled.numbers[0]) and top.position.x > -0.001 and top.position.x < 0.001 and top.position.y > 0)
 	assert(face.find_children("Triple_*", "MeshInstance3D", true, false).size() == 40)
 	board.queue_free()

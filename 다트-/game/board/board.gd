@@ -30,13 +30,116 @@ const HOP_STAGGER: float = 0.022
 const HOP_LIFT: float = 0.2
 
 var layout := BoardLayout.new()
+
+
+## 다트판 숫자·고정 점수 글자(2026-11-30 사용자 요청 "글자가 뿌옇다 → 3D 글자로, 살짝 튀어나오게, 어두운 테두리").
+## 글꼴 그림을 붙인 평면 글자(Label3D)는 멀리서 흐려졌다 → 글꼴 윤곽을 두께 있게 뽑은 메시 두 겹.
+##   앞 = 밝은 글자(TextMesh, 판에서 FACE_DEPTH 만큼 튀어나온다)
+##   뒤 = 앞 글자의 바깥 윤곽을 RIM_GROW 만큼 넓힌 어두운 판(RIM_DEPTH — 앞 글자 둘레로 보이는 테두리)
+## 가장자리가 진짜 면이라 TAA·MSAA 가 다듬는다. 두 겹의 윗면은 깊이 차만큼(세계 약 5mm) 떨어져 깜빡이지 않는다.
+## 테두리를 글꼴 굵게(embolden)로 만들면 4·8 같은 글자의 윤곽이 꼬여 TextMesh 가 앞면을 못 만든다(2026-11-30 확인) → 직접 넓힌다.
+## 뒷면은 노드 원점(판 면 바로 위)에 닿는다. 숫자는 위치·회전·크기만 바뀌므로 Node3D 하나로 다룬다.
+class RaisedText extends Node3D:
+	## 판 기준 길이(BoardView 노드 단위, 세계에서는 판 배율만큼 커진다 — F5 는 2.5배). 글자 높이는 약 0.045.
+	const FACE_DEPTH: float = 0.005
+	const RIM_DEPTH: float = 0.003
+	const RIM_GROW: float = 0.0025
+	## 곡선을 나누는 간격(글꼴 px). 0.5(기본)는 "20" 한 개가 3400 삼각형, 3 이면 660 — 투척선 거리에서 차이가 안 보인다.
+	const CURVE_STEP: float = 3.0
+	var text: String = "":
+		set(value):
+			text = value
+			_rebuild()
+	var _face: MeshInstance3D
+	var _rim: MeshInstance3D
+
+	func _init(font: Font, size: int, pixel: float, face_material: Material, rim_material: Material) -> void:
+		var mesh := TextMesh.new()
+		mesh.font = font
+		mesh.font_size = size
+		mesh.pixel_size = pixel
+		mesh.depth = FACE_DEPTH
+		mesh.curve_step = CURVE_STEP
+		_face = _layer(mesh, face_material, FACE_DEPTH)
+		_rim = _layer(null, rim_material, RIM_DEPTH)
+
+	func _layer(mesh: Mesh, material: Material, depth: float) -> MeshInstance3D:
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.position.z = depth * 0.5
+		add_child(node)
+		return node
+
+	func _rebuild() -> void:
+		(_face.mesh as TextMesh).text = text
+		_rim.mesh = _rim_mesh(_face.mesh)
+
+	## 앞 글자 앞면 삼각형의 바깥 변(한 삼각형에만 쓰인 변)을 이어 윤곽을 얻고, 바깥 윤곽만 RIM_GROW 만큼 둥글게 넓혀
+	## 앞면 + 옆면을 만든다(구멍은 메운다 — 0·8 의 속도 어두운 판이 받친다). 재질이 양면이라 감기는 방향을 맞추지 않는다.
+	static func _rim_mesh(face: Mesh) -> ArrayMesh:
+		var faces: PackedVector3Array = face.get_faces()
+		var top: float = -INF
+		for point in faces: top = maxf(top, point.z)
+		var edges: Dictionary = {}
+		for t in range(0, faces.size(), 3):
+			if absf(faces[t].z - top) > 1e-5 or absf(faces[t + 1].z - top) > 1e-5 or absf(faces[t + 2].z - top) > 1e-5: continue
+			for pair: Array in [[faces[t], faces[t + 1]], [faces[t + 1], faces[t + 2]], [faces[t + 2], faces[t]]]:
+				var a := Vector2(pair[0].x, pair[0].y).snapped(Vector2.ONE * 1e-6)
+				var b := Vector2(pair[1].x, pair[1].y).snapped(Vector2.ONE * 1e-6)
+				if edges.has([b, a]): edges.erase([b, a])
+				else: edges[[a, b]] = true
+		var next: Dictionary = {}
+		for edge: Array in edges: next[edge[0]] = edge[1]
+		var loops: Array[PackedVector2Array] = []
+		while not next.is_empty():
+			var start: Vector2 = next.keys()[0]
+			var loop := PackedVector2Array()
+			var at: Vector2 = start
+			while next.has(at):
+				loop.append(at)
+				var to: Vector2 = next[at]
+				next.erase(at)
+				at = to
+			if loop.size() >= 3: loops.append(loop)
+		# 바깥 윤곽 = 가장 넓은 윤곽과 같은 방향으로 도는 윤곽(구멍은 반대로 돈다).
+		var outer_clockwise: bool = false
+		var widest: float = 0.0
+		for loop in loops:
+			var area: float = absf(_area(loop))
+			if area > widest:
+				widest = area
+				outer_clockwise = Geometry2D.is_polygon_clockwise(loop)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var half: float = RIM_DEPTH * 0.5
+		for loop in loops:
+			if Geometry2D.is_polygon_clockwise(loop) != outer_clockwise: continue
+			for grown: PackedVector2Array in Geometry2D.offset_polygon(loop, RIM_GROW, Geometry2D.JOIN_ROUND):
+				var cap: PackedInt32Array = Geometry2D.triangulate_polygon(grown)
+				for index in cap: st.add_vertex(Vector3(grown[index].x, grown[index].y, half))
+				for i in range(grown.size()):
+					var p: Vector2 = grown[i]
+					var q: Vector2 = grown[(i + 1) % grown.size()]
+					for corner: Vector3 in [Vector3(p.x, p.y, half), Vector3(q.x, q.y, half), Vector3(q.x, q.y, -half),
+							Vector3(p.x, p.y, half), Vector3(q.x, q.y, -half), Vector3(p.x, p.y, -half)]:
+						st.add_vertex(corner)
+		return st.commit()
+
+	static func _area(loop: PackedVector2Array) -> float:
+		var sum: float = 0.0
+		for i in range(loop.size()): sum += loop[i].cross(loop[(i + 1) % loop.size()])
+		return sum * 0.5
+
+
 ## 고정 점수 글자는 같은 타일의 외곽 숫자와 각도·방향을 공유하고 반경만 다르다.
 class RingPrint:
-	var badge: Label3D
-	var label: Label3D
+	var badge: Node3D
+	var label: Node3D
 	var radius_ratio: float
 
-	func _init(anchor: Label3D, value: Label3D, ratio: float) -> void:
+	func _init(anchor: Node3D, value: Node3D, ratio: float) -> void:
 		badge = anchor
 		label = value
 		radius_ratio = ratio
@@ -44,11 +147,13 @@ class RingPrint:
 	func align() -> void:
 		label.transform = badge.transform
 		label.scale = Vector3.ONE * maxf(badge.scale.x, 0.8)
-		label.position = Vector3(badge.position.x * radius_ratio, badge.position.y * radius_ratio, 0.003)
+		label.position = Vector3(badge.position.x * radius_ratio, badge.position.y * radius_ratio, BADGE_Z)
 		label.visible = badge.visible
 
+## 숫자·고정 점수 글자의 뒷면 높이(판 칸 윗면 0.0005 바로 위).
+const BADGE_Z: float = 0.0006
 var _ring_prints: Array[RingPrint] = []
-var _primary: Array[Label3D] = []
+var _primary: Array[RaisedText] = []
 var _pins: Array[Node3D] = []
 var _legend: Label3D
 var _face: Node3D
@@ -219,22 +324,30 @@ func _build_bulls() -> void:
 ## 숫자판은 구역마다 하나씩 득점 타일에 붙인다. 절단선이 지날 때 한쪽 타일 안으로 붙인다.
 ## 무효화·먹물·섞기에서도 각 숫자는 구역 인덱스를 따르며, 같은 점수가 여럿이어도 섞이지 않는다.
 func _build_badges() -> void:
-	var typeface := FontVariation.new()
-	typeface.base_font = ThemeDB.fallback_font
-	typeface.variation_embolden = 0.7
 	for sector in range(20):
-		_primary.append(_badge(sector, typeface))
+		_primary.append(_badge(sector))
 
-func _badge(sector: int, typeface: Font) -> Label3D:
-	var holder := _groups[sector * 2]
-	var title := "Number_%d" % layout.numbers[sector]
-	var label := MeshKit.label(holder,title,str(layout.numbers[sector]),Vector3.ZERO,72,Color("fff5cc"),0.00083)
-	label.font = typeface
-	label.outline_size = 4
-	label.outline_modulate = Color("111e25")
-	label.double_sided = false
+func _badge(sector: int) -> RaisedText:
+	var label := _raised_text(_groups[sector * 2], "Number_%d" % layout.numbers[sector], 72, 0.00083,
+		MeshKit.material("BoardNumber_Glow", "fff5cc", 0.0, 0.45), _rim_material("BoardNumberRim", "111e25"))
+	label.text = str(layout.numbers[sector])
 	if sector in layout.blocked_sectors: label.text = "0"
 	if sector in layout.hidden_sectors: label.text = "●"
+	return label
+
+
+## 테두리 = 빛을 받지 않는 어두운 색 · 양면(RaisedText._rim_mesh 가 감기는 방향을 맞추지 않는다).
+func _rim_material(key: String, color: String) -> StandardMaterial3D:
+	var material := MeshKit.material(key, color)
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+
+func _raised_text(parent: Node3D, title: String, size: int, pixel: float, face_material: Material, rim_material: Material) -> RaisedText:
+	var label := RaisedText.new(ThemeDB.fallback_font, size, pixel, face_material, rim_material)
+	label.name = title
+	parent.add_child(label, true)
 	return label
 
 func _place_badges() -> void:
@@ -254,7 +367,7 @@ func _place_badges() -> void:
 			var steps: int = posmod(sector - _hop_from[sector] + 10, 20) - 10
 			angle = (_hop_from[sector] + steps * travel) * TAU / 20.0
 			radius = r * (1.0 + HOP_LIFT * sin(PI * travel))
-		label.position = Vector3(sin(angle) * radius, cos(angle) * radius, 0.004)
+		label.position = Vector3(sin(angle) * radius, cos(angle) * radius, BADGE_Z)
 		label.rotation.z = -_spin.rotation.z
 		label.scale = Vector3.ONE
 		label.visible = true
@@ -293,7 +406,7 @@ func _start_hop(before: Array, after: Array[int]) -> void:
 
 
 ## 가림막 경계에서 '20'의 뒷자리만 읽히지 않게 한다. 같은 원래 구역 안에서만 옮긴다.
-func _fit_guard_edge(label: Label3D, sector: int, angle: float, radius: float) -> void:
+func _fit_guard_edge(label: RaisedText, sector: int, angle: float, radius: float) -> void:
 	var origin := _groups[sector * 2].position
 	var center: Vector3 = _spin.transform * (origin + label.position) / BoardLayout.RADIUS
 	var half_width := 0.072 * label.text.length() * label.scale.x * _spin.scale.x
@@ -336,13 +449,10 @@ func _show_values() -> void:
 		_add_ring_print(_primary[sector], "FixedScore%d" % region, text, radius_ratio)
 
 
-func _add_ring_print(badge: Label3D, title: String, text: String, radius_ratio: float) -> void:
-	var tag := MeshKit.label(badge.get_parent(), title, text, Vector3.ZERO, 46, Color("ffda86"), 0.00065)
-	tag.font = badge.font
-	tag.outline_size = 5
-	tag.outline_modulate = Color("192126")
-	tag.shaded = false
-	tag.double_sided = false
+func _add_ring_print(badge: RaisedText, title: String, text: String, radius_ratio: float) -> void:
+	var tag := _raised_text(badge.get_parent(), title, 46, 0.00065,
+		MeshKit.material("BoardFixedScore_Glow", "ffda86", 0.0, 0.45), _rim_material("BoardFixedScoreRim", "192126"))
+	tag.text = text
 	_ring_prints.append(RingPrint.new(badge, tag, radius_ratio))
 
 

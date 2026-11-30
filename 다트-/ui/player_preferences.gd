@@ -76,10 +76,28 @@ static func load_saved() -> void:
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
 	apply()
 
+## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검, 사용자 결정 "TAA 켜기").
+## 계단선 방지가 꺼져 있어 가는 물체·다트판 철사·바닥 이음선이 카메라가 조금만 움직여도 깜빡였다.
+## 내장 그래픽(AMD Radeon, 1920x1080, 기본 화질)에서 잰 GPU 시간·다트판 깜빡임(크게 바뀐 픽셀):
+##   없음 13.0ms 0.54% · FXAA/SMAA +1~2ms 0.35% · TAA +4ms 0.01% · MSAA 2배 +10ms · FSR2 +12ms.
+## 픽셀보다 가는 철사의 깜빡임은 여러 프레임을 겹치는 TAA 만 잡는다 → 기본·높음 = TAA, 가벼움 = FXAA(빠르기 우선).
+## '높음'은 성능 좋은 컴퓨터용(2026-11-30 사용자 결정 "배포하면 좋은 컴퓨터도 있다") — TAA 에 MSAA 4배를 더한다.
+## 내장 그래픽에는 무겁다(가벼움·기본을 쓰면 된다).
+## 줄여 그린 화면(가벼움 65%·기본 85%)은 단순히 늘리면 TAA 와 겹쳐 뿌옇다(사용자 "글자가 뿌옇다") → 선명하게 늘리는 FSR1(+1.9ms).
+## FSR2 는 TAA 와 함께 못 쓰고 무겁다(+12ms).
+const USE_TAA: Array[bool] = [false, true, true]
+const SCREEN_AA: Array[Viewport.ScreenSpaceAA] = [Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_DISABLED, Viewport.SCREEN_SPACE_AA_DISABLED]
+const MSAA: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_4X]
+const RENDER_SCALE: Array[float] = [0.65, 0.85, 1.0]
+
 ## 메뉴의 3D 배경과 옷장도 경기에서 고른 렌더 해상도를 따른다. 2D 글자는 원 해상도로 남는다.
-static func apply_3d_quality(viewport: Viewport, high_msaa: Viewport.MSAA = Viewport.MSAA_2X) -> void:
-	viewport.scaling_3d_scale = [0.65, 0.85, 1.0][quality]
-	viewport.msaa_3d = high_msaa if quality == 2 else Viewport.MSAA_DISABLED
+## turning_preview: 옷장 미리보기처럼 캐릭터가 빙글 도는 작은 화면 — TAA 잔상이 남지 않게 TAA 대신 SMAA 를 쓴다.
+static func apply_3d_quality(viewport: Viewport, turning_preview: bool = false) -> void:
+	viewport.scaling_3d_scale = RENDER_SCALE[quality]
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if RENDER_SCALE[quality] < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.msaa_3d = MSAA[quality]
+	viewport.use_taa = USE_TAA[quality] and not turning_preview
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if USE_TAA[quality] and turning_preview else SCREEN_AA[quality]
 
 
 static func apply() -> void:

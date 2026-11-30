@@ -130,7 +130,7 @@ func _build_view() -> void:
 	add_child(container)
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
-	Preferences.apply_3d_quality(_viewport, Viewport.MSAA_4X)
+	Preferences.apply_3d_quality(_viewport, true)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	container.add_child(_viewport)
 	_world = Node3D.new()

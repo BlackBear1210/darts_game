@@ -122,7 +122,7 @@ func _run() -> void:
 	shuffled.overrides[0] = 37
 	board.show_layout(shuffled)
 	board.show_chaos(BoardChaos.rest())
-	var mark := group0.get_node("FixedScore0") as Label3D
+	var mark := group0.get_node("FixedScore0") as BoardView.RaisedText
 	_check(mark.visible and spin_root.find_child("SplitFixedScore0", true, false) == null, "구역마다 고정 점수 하나")
 	var split_state := BoardChaos.from_ages({"vertical": 1.5, "spin": 0.8, "scale": 1.35})
 	board.show_chaos(split_state)
