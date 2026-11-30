@@ -22,7 +22,7 @@ const EDGE := Color("3b2c20")
 const RIBBON := Color("8c3a3c")
 const RIBBON_LINE := Color("cfa55b")
 
-var tagline: String = "다트를 던져라. 판을 뒤집어라."
+var tagline: String = ""
 var _age: float = 0.0
 var _image: Texture2D
 

@@ -194,13 +194,13 @@ func _corner_items() -> void:
 	tokens.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tokens.add_theme_color_override("font_outline_color", Style.INK)
 	tokens.add_theme_constant_override("outline_size", 5)
-	var version := Style.label(self, "DARTY  ·  프로토타입 2026.10  ·  LAN 1–4명", 17, Style.MUTED)
+	var version := Style.label(self, "", 17, Style.MUTED)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	version.offset_left = 48
 	version.offset_right = 700
 	version.offset_top = -66
 	version.offset_bottom = -36
-	var tip := Style.label(self, "TIP  ·  오른쪽 과녁을 클릭하면 연습 다트가 진짜로 날아가요", 17, Style.GOLD)
+	var tip := Style.label(self, "TIP  ·  오른쪽 과녁을 클릭해보세요", 17, Style.GOLD)
 	tip.name = "BoardTip"
 	# [2026-11-29] 오른쪽 아래 → 왼쪽 아래(버전 줄 위). 로비 구도를 넓혀 머신 아래 "남은 다트" 창이 오른쪽 아래에 보이게 됐는데
 	#   TIP 글자가 그 창을 덮었다.
