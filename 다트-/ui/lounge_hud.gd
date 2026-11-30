@@ -1052,8 +1052,11 @@ func _prompt_for(focus: Dictionary) -> Array:
 		if not _blocked_card_reason(me).is_empty(): card_keys = [["Q · E", "다른 카드 선택"]]
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
-	# 카드를 들고 있으면 F 는 카드 쓰기라 "착석 · 기계" 칩은 뺀다(한 키에 두 안내가 겹치지 않게).
-	var interact: Array = [] if me != null and me.pending_card >= 0 and _card_phase(state) else [[key, "착석 · 기계"]]
+	# 카드를 들고 있으면 F 는 카드 쓰기라 "착석" 칩은 뺀다(한 키에 두 안내가 겹치지 않게).
+	# 2026-11-30 사용자 요청: 늘 떠 있으면 시선을 뺏는다 → 내 의자 옆(앉을 수 있을 때)에서만 띄운다.
+	# 기계·소품·꾸미기 방은 가까이 가면 위의 focus 안내가 따로 뜬다.
+	var holding_card: bool = me != null and me.pending_card >= 0 and _card_phase(state)
+	var interact: Array = [[key, "착석"]] if not holding_card and game.can_sit(game.controller.local_peer_id) else []
 	# 라운드당 다트(2026-11-15): 손에 든 다트 수를 함께 보여 준다(차례 밖에서 던지면 그만큼 줄고 다음 라운드에 다시 찬다).
 	var darts: Array = [["좌클릭 꾹", "다트 %d개" % me.darts]] if me != null and me.darts > 0 else []
 	if game.can_throw_from(game.controller.local_peer_id) and not darts.is_empty():
