@@ -341,6 +341,8 @@ func _ready() -> void:
 func set_machine_skin(arcade: bool) -> void:
 	if machine != null and machine.arcade != arcade:
 		machine.build(arcade)
+		# 머신을 다시 지으면 메시가 새로 생긴다 → 그림자 걸러내기(_prepare_pub)를 이 가지에만 다시 한다.
+		trim_shadow_casters(machine, self)
 
 
 ## 과녁 벽 점수판을 지금 점수로 갱신한다. active_id = 지금 던지는 사람, punish_id = 벌칙으로 묶인 사람(0 = 없음).
@@ -456,9 +458,11 @@ func _prepare_pub() -> void:
 ## 방에 그림자를 만드는 조명은 둘뿐인데(카드 테이블 펜던트·과녁 스포트) 메시 2,100여 개가 전부 그림자 패스에 올라가 있었다.
 ## 두 조명 모두 사정거리가 있으므로, 어느 조명의 사정거리에도 닿지 않는 메시는 그림자를 켜 둘 이유가 없다.
 ## 그림자를 만드는 DirectionalLight3D(해)가 있으면 방 전체가 사정거리 안이므로 거리로는 아무것도 끄지 않는다.
-func trim_shadow_casters(branch: Node3D) -> int:
+## light_branch 를 주면 조명은 그 가지에서 찾고 메시만 branch 에서 거른다 — 라운지처럼 자기 안에
+## 그림자 조명이 없는 가지를 거를 때 쓴다(없으면 예전처럼 같은 가지에서 둘 다 찾는다).
+func trim_shadow_casters(branch: Node3D, light_branch: Node3D = null) -> int:
 	var lights: Array[Dictionary] = []
-	for light: Light3D in _find_lights(branch, []):
+	for light: Light3D in _find_lights(light_branch if light_branch != null else branch, []):
 		if not light.shadow_enabled:
 			continue
 		if light is DirectionalLight3D:

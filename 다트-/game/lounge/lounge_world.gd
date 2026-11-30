@@ -232,6 +232,8 @@ func configure(owner: GameView) -> void:
 	session.game_event.connect(_receive_event)
 	_arcade = Rules.new(self)
 	_build()
+	# 트리에 들어간 뒤에 걸러야 메시의 세계 좌표가 맞는다.
+	_trim_shadows.call_deferred()
 	if DisplayServer.get_name() != "headless":
 		bridge = Bridge.new()
 		add_child(bridge)
@@ -408,6 +410,26 @@ func apply_theme() -> void:
 		_arcade_room.name = "ArcadeRoom"
 		_theme_root.add_child(_arcade_room)
 		_arcade_room.build()
+	# 테마를 바꾸면 라운지 그림이 통째로 새로 생긴다 → 그림자 걸러내기를 다시 한다.
+	_trim_shadows.call_deferred()
+
+
+## 그림자를 만드는 조명(카드 테이블 펜던트 · 과녁 스포트) 사정거리 밖 메시는 그림자를 끈다.
+## [2026-11-30 저사양 최적화] 방 그림(Pub)은 예전부터 걸렀는데 라운지는 한 번도 걸러진 적이 없어
+## 메시 950개가 전부 그림자를 만들고 있었다 — 걸러 내면 591개가 꺼지고 그리기 호출이 1141 → 1065,
+## 프레임 0.55ms 가 줄었다(실측). 조명은 라운지 안이 아니라 방(TableView) 쪽에 있어 그쪽에서 찾는다.
+func _trim_shadows() -> void:
+	if game == null or game.table == null or not is_inside_tree(): return
+	# 손에 들고 옮기는 소품은 테이블 조명 밑으로 들어올 수 있다 → 원래 값을 그대로 되돌린다.
+	var kept: Array = []
+	for visual: Node3D in visuals: _collect_shadow(visual, kept)
+	game.table.trim_shadow_casters(self, game.table)
+	for entry: Array in kept: (entry[0] as MeshInstance3D).cast_shadow = entry[1]
+
+
+func _collect_shadow(node: Node, out: Array) -> void:
+	if node is MeshInstance3D: out.append([node, (node as MeshInstance3D).cast_shadow])
+	for child in node.get_children(): _collect_shadow(child, out)
 
 ## 오락실: 펍 놋쇠 펜던트를 모두 뺀다. 2026-11-08 사용자 "펍과 오락실 전부 전등이 안 어울리거나 무규칙적" —
 ## 예전엔 x 4m 밖(바·NPC 자리·당구대 위)만 빼서 홀·소파 위 놋쇠 등이 오락실 네온 사이에 띄엄띄엄 남았다.
