@@ -193,6 +193,9 @@ const RESEND_SECONDS: float = 2.0
 ## 마지막으로 내보낸 원본 상태와 그 시각 — 같으면 다시 보내지 않는다(_publish).
 var _sent_state: Array = []
 var _sent_at: float = -100.0
+## 마지막으로 내보낸 손님 자리와 그 시각(_publish_roam — 소품과 따로 보낸다).
+var _sent_roam: Dictionary = {}
+var _sent_roam_at: float = -100.0
 var _projectiles: Array[Dictionary] = []
 var _elapsed: float = 0.0
 var _last_deal: int = -1
@@ -1305,12 +1308,25 @@ func _publish() -> void:
 	# 비교는 "남은 초"로 바꾸기 전 원본 값으로 한다 — 환산한 값(to_public)은 시간이 흘러 늘 달라지므로
 	# 오락실도 원본(claw·gacha·hoop)을 본다.
 	var signature: Array = [objects, music, intoxication, stun_until, effects,
-		_arcade.claw, _arcade.gacha, _arcade.hoop, mischief.call("to_public")]
-	if signature == _sent_state and time - _sent_at < RESEND_SECONDS:
+		_arcade.claw, _arcade.gacha, _arcade.hoop]
+	if signature != _sent_state or time - _sent_at >= RESEND_SECONDS:
+		_sent_state = signature.duplicate(true)
+		_sent_at = time
+		session.receive_game_event.rpc("lounge", public_state())
+	_publish_roam(time)
+
+
+## 돌아다니는 손님 자리는 소품 꾸러미와 따로 보낸다.
+## [2026-11-30 멀티 지연 줄이기] 한 꾸러미로 묶여 있어서, 손님이 한 걸음 걸을 때마다 "바뀐 게 없으면 안 보낸다"가
+## 풀려 소품 23개(한 꾸러미 6.6KB)가 통째로 따라 나갔다 — 손님이 돌아다니는 동안 사람당 58KB/s(실측).
+## 손님 자리만 따로 보내면 같은 10Hz 라도 0.7KB/s 다. 늦게 들어온 사람은 RESEND_SECONDS 심장박동으로 받는다.
+func _publish_roam(time: float) -> void:
+	var roam: Dictionary = mischief.call("to_public")
+	if roam == _sent_roam and time - _sent_roam_at < RESEND_SECONDS:
 		return
-	_sent_state = signature.duplicate(true)
-	_sent_at = time
-	session.receive_game_event.rpc("lounge", public_state())
+	_sent_roam = roam.duplicate(true)
+	_sent_roam_at = time
+	session.receive_game_event.rpc("lounge_roam", {"match_id": game.controller.state.match_id, "roam": roam})
 
 
 ## 지금 라운지 상태를 보낼 모양으로 만든다. 시각은 모두 "남은 초 · 몇 초 전"으로 바꾸고
@@ -1330,9 +1346,7 @@ func public_state() -> Dictionary:
 		if copy.has("drank"): copy.drank = time - float(copy.drank)
 		public_objects.append(copy)
 	var data := {"match_id": game.controller.state.match_id, "objects": public_objects, "music": music, "intoxication": intoxication,
-		"stun": {}, "effects": {}, "arcade": _arcade.to_public(),
-		# [요청 ④] 돌아다니는 손님 자리(손님 경로 → [x, y, z, 몸 방향, 걷기, 앉음, 손가락질]).
-		"roam": mischief.call("to_public")}
+		"stun": {}, "effects": {}, "arcade": _arcade.to_public()}
 	# 시각/스턴 시간은 남은 초로 전달한다. 컴퓨터마다 다른 단조 시계를 공유하지 않는다.
 	for id in stun_until: data.stun[id] = maxf(0, float(stun_until[id]) - time)
 	for id in effects:
@@ -1358,6 +1372,10 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 	if kind == "npc_plan":
 		_play_npc_plan(data)
 		return
+	# [요청 ④] 돌아다니는 손님 자리(손님 경로 → [x, y, z, 몸 방향, 걷기, 앉음, 손가락질]). 소품 꾸러미와 따로 온다.
+	if kind == "lounge_roam":
+		mischief.call("from_public", data.get("roam", {}))
+		return
 	if kind != "lounge": return
 	var time: float = now()
 	# 방장은 바뀌는 값만 보낸다(FIXED_FIELDS 는 내 쪽에 이미 있다) → 통째로 바꾸지 않고 덮어쓴다.
@@ -1382,7 +1400,6 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		for name in data.effects[id]: list[name] = time + float(data.effects[id][name])
 		effects[int(id)] = list
 	_arcade.from_public(data.get("arcade", {}))
-	mischief.call("from_public", data.get("roam", {}))
 
 # ─────────────────────────────── 보이기(모든 화면) ───────────────────────────────
 
