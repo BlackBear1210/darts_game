@@ -19,6 +19,10 @@ const GRAVITY: float = 12.0
 ## 오르기는 그대로라 머리 위 다트를 막는 꼭대기 구간이 거의 줄지 않고, 내려오기만 0.42 → 0.30초로 빨라진다(공중 0.80 → 0.68초).
 ## 2026-11-27 점프를 높인 뒤 내려오기 0.32초 · 공중 0.80초 — 떨어지는 빠르기는 그대로다.
 const FALL_GRAVITY: float = 26.0
+## 점프 높이 = Space 를 누른 시간(2026-11-30 사용자 요청 "살짝 누르면 낮은 점프, 길게 누르면 최대 점프").
+## 누르는 순간 바로 뛰고(막기 반응은 그대로), 올라가는 도중 떼면 그때부터 내려올 때 중력(FALL_GRAVITY)이라 곧 꼭대기를 찍는다.
+## 탁 치면 약 0.65m, 꼭대기까지(약 0.47초) 누르고 있으면 최대 1.31m — 그 사이는 누른 만큼. 한 번 떼면 다시 눌러도 더 오르지 않는다.
+## 조작에 "jump_held" 가 없으면(봇·막는 봇·놀리는 봇) 누르고 있는 것으로 본다 → 늘 최대 높이(_jump_cut).
 const EYE_HEIGHT: float = 1.55
 ## 앉은 눈높이(m). 스툴 위에 앉은 캐릭터의 눈(character_factory.gd 의 눈 높이 1.34m)과 같게 맞춘다.
 ## 2026-10-31: 예전 0.95m 는 테이블 윗면(0.85m)보다 10cm 높을 뿐이라 매트 위 카드가 거의 안 보였다(사용자 피드백).
@@ -106,6 +110,8 @@ var _peek_tagged: bool = false
 var drink_pose: float = 0.0
 ## 맞아서 밀려나는 속도(방장 시뮬레이션에서만 쓰고 위치로 모두에게 반영된다). 매 프레임 줄어든다.
 var knockback: Vector3 = Vector3.ZERO
+## 이번 점프에서 Space 를 뗐다 → 남은 오르기도 FALL_GRAVITY(낮은 점프). 다시 뛸 때 지운다.
+var _jump_cut: bool = false
 ## 가챠 "왕머리" 같은 장난 효과(보이기만). LoungeWorld 가 매 프레임 넣는다.
 var head_scale: float = 1.0
 ## 카드 키 변화(2026-11-21): 지금 보이는 몸 배율(경기 상태 card_effects.body_scale 로 부드럽게 따라간다).
@@ -246,6 +252,7 @@ func _process(delta: float) -> void:
 	_rig.lean = peek * PEEK_ANGLE
 	_rig.head_tilt = peek * PEEK_HEAD_TILT
 	_turn_body_in_chair(delta)
+	_rig.land_in = _landing_in() if airborne else INF
 	_rig.animate(delta, ground_speed, posture, airborne, pitch, aiming)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
@@ -460,6 +467,14 @@ func drink_pose_tilt() -> float:
 	return CharacterRig.drink_curve(drink_pose).y
 
 
+## 착지까지 남은 시간(초). 내려오는 중이거나 Space 를 떼 FALL_GRAVITY 로 바뀐 뒤에만 안다(올라가는 중 = INF).
+## 다른 사람 화면은 _jump_cut 을 모르므로 꼭대기를 지난 뒤부터 맞춘다. 바닥 높이는 0(airborne 과 같은 기준).
+func _landing_in() -> float:
+	if velocity.y > 0.0 and not _jump_cut:
+		return INF
+	return (velocity.y + sqrt(velocity.y * velocity.y + 2.0 * FALL_GRAVITY * maxf(position.y, 0.0))) / FALL_GRAVITY
+
+
 ## 조작은 방장만 넣는다. 사람은 자기 입력(GameView._accept_controls), 봇은 GameView._drive_bot 이 만든 값이다.
 func simulate(delta: float, controls: Dictionary) -> void:
 	rotation.y = float(controls.get("yaw", rotation.y))
@@ -485,9 +500,12 @@ func simulate(delta: float, controls: Dictionary) -> void:
 		velocity.z = direction.z * speed + knockback.z
 		knockback = knockback.move_toward(Vector3.ZERO, delta * 9.0)
 		if not is_on_floor():
-			velocity.y -= (GRAVITY if velocity.y > 0.0 else FALL_GRAVITY) * delta
+			if velocity.y > 0.0 and not bool(controls.get("jump_held", true)):
+				_jump_cut = true
+			velocity.y -= (GRAVITY if velocity.y > 0.0 and not _jump_cut else FALL_GRAVITY) * delta
 		elif bool(controls.get("jump", false)):
 			velocity.y = JUMP_SPEED
+			_jump_cut = false
 		else:
 			velocity.y = 0
 		move_and_slide()

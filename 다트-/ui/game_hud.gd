@@ -221,7 +221,7 @@ func _process(_delta: float) -> void:
 		throw_status = "충전 취소"
 	_charge.value = throw_input.timing * 100
 	_charge.visible = can_throw
-	_help.text = "%s · %s\nWASD 이동 · 마우스 시점 · Space 점프 · Ctrl 숙이기\n왼쪽 버튼 유지: 충전 / 놓기: 투척 / 오른쪽 버튼: 취소 · Esc: 마우스 해제/복귀" % [seat_text, throw_status]
+	_help.text = "%s · %s\nWASD 이동 · 마우스 시점 · Space 점프(길게 누를수록 높게) · Ctrl 숙이기\n왼쪽 버튼 유지: 충전 / 놓기: 투척 / 오른쪽 버튼: 취소 · Esc: 마우스 해제/복귀" % [seat_text, throw_status]
 	if game.developer_enabled:
 		_help.text += "\n개발: F1 봇 화면 · F2 다음 봇 · F3 턴 종료 · F4 선택 봇 차례"
 	_result.text = ""

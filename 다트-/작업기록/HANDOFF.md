@@ -1,3 +1,11 @@
+# 2026-11-30 · 점프 높이 = Space 누른 시간
+
+- 조작 dict 의 `"jump_held"`(bool)가 높이를 정한다. **봇·자동 점프는 이 키를 넣지 말 것** — 없으면 최대 높이다. 사람 입력(GameView·F6 local_input)만 Space 누름 상태를 넣는다.
+- 최대 높이(JUMP_SPEED·GRAVITY)는 점프로 다트 막기 기준(test_body_block)이라 그대로다. 낮은 점프 높이를 바꾸려면 떼었을 때 쓰는 중력(지금 FALL_GRAVITY)을 바꾼다 — 떨어지는 빠르기도 같이 바뀌니 따로 상수를 둘 것.
+- 점프 모션 배속은 `CharacterMotion.land_in`(PlayerView 가 매 프레임 넣음)을 본다. 다른 화면은 `_jump_cut` 을 몰라 꼭대기를 지난 뒤부터 맞춘다.
+
+---
+
 # 2026-11-30 · 화질별 계단선 방지
 
 - 화질(가벼움·기본·높음)의 3D 설정은 `PlayerPreferences.apply_3d_quality` 한 곳(`RENDER_SCALE`·`USE_TAA`·`SCREEN_AA`·`MSAA` 표). 기본·높음 = TAA, 가벼움 = FXAA, 1 미만 배율은 FSR1 확대.

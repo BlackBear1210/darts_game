@@ -2,7 +2,7 @@ extends RefCounted
 ## 사람(내 자리) 조작: 키보드·마우스 → 카드 행동·걷기·앉기·시선·설정 창·빨리 감기, 그리고 지금 던질 수 있는지(투척 입력 켜기).
 ## autoplay(자동 검사·캡처) 때는 카드·이동 키를 받지 않는다(Esc·C 는 받는다).
 ##
-## 키: Q·E 카드 넘기기 · 1~7(넘패드 포함) 꺼내 들기 · 8·9 보상 카드 · F 쓰기 · Tab 대상 바꾸기 · WASD 이동 · Space 점프 · Ctrl 숙이기
+## 키: Q·E 카드 넘기기 · 1~7(넘패드 포함) 꺼내 들기 · 8·9 보상 카드 · F 쓰기 · Tab 대상 바꾸기 · WASD 이동 · Space 점프(길게 누를수록 높게) · Ctrl 숙이기
 ##     R 앉기/일어나기 · V 말하기 · C 전체 보기 · Esc 설정 · Shift(누르는 동안) 3배 빨리
 ##     T 감정표현 피자판(ui/emote_wheel.gd) · 왼클릭 = 손가락으로 가리키기(flow/gestures.gd)
 ##     내 던질 차례: 왼클릭 길게 → 놓기 = 던지기(DartThrowController 가 먼저 가져간다), 오른클릭 = 충전 취소
@@ -131,14 +131,17 @@ func drive_local(delta: float) -> void:
 	var actor: PlayerView = _ctx.actors[Context.LOCAL_SEAT]
 	var axis := Vector2.ZERO
 	var crouch: bool = false
+	# Space 를 떼면 올라가기를 멈춘다(짧게 = 낮은 점프, PlayerView._jump_cut).
+	var jump_held: bool = false
 	# 피자판이 열려 있어도(마우스가 보여도) 걸을 수는 있다.
 	if (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or _wheel.is_open) and not _ctx.hud.settings_open and not _mover.stunned(Context.LOCAL_SEAT):
 		axis = Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 			float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))).limit_length()
 		crouch = Input.is_physical_key_pressed(KEY_CTRL)
+		jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 	if actor.seated and axis != Vector2.ZERO and _ctx.phase != "cards":
 		_mover.stand(Context.LOCAL_SEAT)
-	actor.simulate(delta, {"move": axis, "yaw": _view.yaw if not actor.seated else actor.rotation.y, "pitch": _view.pitch, "jump": _jump, "crouch": crouch})
+	actor.simulate(delta, {"move": axis, "yaw": _view.yaw if not actor.seated else actor.rotation.y, "pitch": _view.pitch, "jump": _jump, "crouch": crouch, "jump_held": jump_held})
 	_jump = false
 
 

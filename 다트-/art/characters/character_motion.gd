@@ -59,6 +59,11 @@ const THROW_RATE := 1.6
 ## (안 바꾸면 33프레임까지 흘러 아직 떠 있는데 착지 자세가 먼저 나온다).
 const JUMP_TAKEOFF := 10.0 / 30.0
 const JUMP_RATE := 0.79
+## 착지 자세 프레임(29)과 배속 한계. 2026-11-30 Space 를 짧게 누르면 낮게 뛰게 되며(공중 0.45초) JUMP_RATE 로는
+## 땅에 닿을 때 아직 꼭대기 자세(20프레임 근처)라 다리를 편 채 서 버렸다 → 착지까지 남은 시간(land_in)을 알면
+## 그 시간에 착지 프레임이 오게 빨리 튼다. 꾹 눌러 최대로 뛰면 계산값이 JUMP_RATE 근처라 예전과 같다.
+const JUMP_LAND := 29.0 / 30.0
+const JUMP_RATE_MAX := 3.0
 ## 마시는 동안 고개를 뒤로 젖히는 각도(라디안).
 const DRINK_HEAD_BACK := 0.45
 ## 손 IK 목표: 두 눈 사이에서 오른손목까지(모델 기준 m — 오른쪽 +X, 위 +Y, 앞 -Z). 눈 메시(Eye_L·Eye_R)가 있는 모델만 쓴다.
@@ -91,6 +96,8 @@ var lean := 0.0
 var head_tilt := 0.0
 ## 왕머리 배율. PlayerView 가 넣고 여기서 부드럽게 따라간다.
 var head_scale := 1.0
+## 착지까지 남은 시간(초). PlayerView 가 물리로 계산해 넣는다 — 모르면(올라가는 중) INF.
+var land_in := INF
 ## 지금 틀고 있는 온몸 모션.
 var clip := ""
 ## 선택한 Tripo 모션. 한 번 재생하고 기본 동작으로 돌아간다.
@@ -302,7 +309,13 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 	if moving:
 		_player.speed_scale = clampf(speed_ratio * WALK_RATE, WALK_RATE_MIN, WALK_RATE_MAX)
 	else:
-		_player.speed_scale = JUMP_RATE if next == JUMP else 1.0
+		_player.speed_scale = _jump_rate() if next == JUMP else 1.0
+
+
+func _jump_rate() -> float:
+	if not is_finite(land_in) or land_in <= 0.0:
+		return JUMP_RATE
+	return clampf((JUMP_LAND - _player.current_animation_position) / land_in, JUMP_RATE, JUMP_RATE_MAX)
 
 
 func _next_clip(moving: bool, posture: Posture, airborne: bool) -> String:

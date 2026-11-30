@@ -539,10 +539,13 @@ func _physics_process(delta: float) -> void:
 		_send_elapsed = 0
 		var axis := Vector2.ZERO
 		var crouch: bool = false
+		# Space 를 아직 누르고 있는가 — 떼면 올라가기를 멈춘다(PlayerView._jump_cut, 짧게 = 낮은 점프).
+		var jump_held: bool = false
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			axis = Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 				float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))).limit_length()
 			crouch = Input.is_physical_key_pressed(KEY_CTRL)
+			jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 		# 벌칙으로 과녁판에 묶였으면 A·D 가 판을 돌리는 방향이 된다(2026-11-23 사용자 요청).
 		# D = 시계 방향(각도가 줄어든다) · A = 반시계. 방향이 바뀔 때만 방장에게 보낸다.
 		if strapped_id == controller.local_peer_id:
@@ -555,7 +558,7 @@ func _physics_process(delta: float) -> void:
 		if local != null and local.seated and axis.y > 0:
 			_yaw -= MOTION_INTERVAL * 0.65
 		if is_processing_unhandled_input():
-			send_controls(axis, _yaw, _pitch, _jump, crouch)
+			send_controls(axis, _yaw, _pitch, _jump, crouch, jump_held)
 		_jump = false
 		if multiplayer.is_server():
 			_motion_sequence += 1
@@ -652,23 +655,25 @@ func _walk_bot_home(actor: PlayerView, delta: float) -> void:
 	actor.simulate(delta, BotDriver.walk_controls(actor.position, seat))
 
 
-func send_controls(axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool) -> void:
+## jump_held: Space 를 누르고 있는가(빼면 누르고 있는 것 = 최대 높이 점프).
+func send_controls(axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true) -> void:
 	_sequence += 1
 	# 손님도 자기 조작을 바로 들고 있는다 — 방장 응답을 기다리지 않고 _predict_local 이 먼저 걷게 한다.
-	_accept_controls(controller.local_peer_id, _sequence, axis, yaw, pitch, jump, crouch)
+	_accept_controls(controller.local_peer_id, _sequence, axis, yaw, pitch, jump, crouch, jump_held)
 	if not multiplayer.is_server():
-		session.request_movement.rpc_id(1, controller.state.match_id, _sequence, {"move": axis, "yaw": yaw, "pitch": pitch, "jump": jump, "crouch": crouch})
+		session.request_movement.rpc_id(1, controller.state.match_id, _sequence, {"move": axis, "yaw": yaw, "pitch": pitch, "jump": jump, "crouch": crouch, "jump_held": jump_held})
 
 
 func _receive_controls(sender: int, match_id: int, sequence: int, controls: Dictionary) -> void:
 	if match_id != controller.state.match_id:
 		return
-	if not (controls.get("move") is Vector2 and controls.get("yaw") is float and controls.get("pitch") is float and controls.get("jump") is bool and controls.get("crouch") is bool):
+	if not (controls.get("move") is Vector2 and controls.get("yaw") is float and controls.get("pitch") is float and controls.get("jump") is bool and controls.get("crouch") is bool
+			and controls.get("jump_held", true) is bool):
 		return
-	_accept_controls(sender, sequence, controls.move, controls.yaw, controls.pitch, controls.jump, controls.crouch)
+	_accept_controls(sender, sequence, controls.move, controls.yaw, controls.pitch, controls.jump, controls.crouch, controls.get("jump_held", true))
 
 
-func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool) -> void:
+func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true) -> void:
 	var actor := actors.get(sender) as PlayerView
 	if actor == null or actor.identity.is_bot or not axis.is_finite() or not is_finite(yaw) or not is_finite(pitch):
 		return
@@ -677,7 +682,7 @@ func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pit
 		return
 	_controls[sender] = {"sequence": sequence, "move": axis.limit_length(), "yaw": wrapf(yaw, -PI, PI),
 		"pitch": clampf(pitch, -1.25, 1.25), "jump": jump or bool(previous.get("jump", false)),
-		"crouch": crouch, "at": controller._now()}
+		"crouch": crouch, "jump_held": jump_held, "at": controller._now()}
 
 
 func _receive_motion(match_id: int, sequence: int, poses: Array) -> void:

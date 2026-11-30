@@ -1,3 +1,16 @@
+# 2026-11-30 · 점프 높이 = Space 누른 시간
+
+- 사용자: "스페이스바를 살짝 누르면 낮은 점프, 길게 누르면 최대 점프" → 추천(누르면 바로 뛰고, 올라가는 도중 떼면 멈춤)으로 진행.
+- 몸 물리(`game/player/player.gd` `simulate`): 조작 `jump_held` 가 false 가 되면 `_jump_cut` → 남은 오르기도 내려올 때 중력(FALL_GRAVITY). 한 번 떼면 다시 눌러도 더 안 오른다.
+  `jump_held` 가 없으면 누르고 있는 것(봇·막는 봇·놀리는 봇 = 늘 최대).
+- 입력·네트워크: `GameView` 가 Space 누름 상태를 0.05초마다 조작에 실어 보낸다(`send_controls(..., jump_held)` · RPC dict `"jump_held"` · `_receive_controls` 는 bool 이 아니면 버리고 없으면 true). F6 시연 `local_input.gd` 도 같다.
+- 모션(`art/characters/character_motion.gd`): 낮은 점프는 공중 0.45초라 JUMP_RATE 로는 착지 순간 꼭대기 자세였다 → `PlayerView._landing_in()` 이 넣는 `land_in` 으로 착지 프레임(29)이 땅에 닿을 때 오게 배속을 맞춘다(JUMP_RATE~3배). 최대 점프는 예전과 거의 같다.
+- 실측(60Hz): 탁 침 0.65m · 0.2초 누름 1.10m · 꾹(약 0.47초 이상) 1.35m(예전 최대 그대로 — 점프로 다트 막기 기준 유지). 화면 안내 글 "Space 점프(길게 누를수록 높게)".
+- 시험: 새 `tests/test_jump_height.gd`(높이·봇·다시 누르기·손님 조작 검사) · test_script_load · test_client_prediction · test_body_block · test_game_look · test_input_lock · test_card_round 통과.
+  모션은 `.godot/jump_anim_qa.gd`(Git 제외)로 펍에서 찍어 착지 프레임이 땅에 닿는 순간과 맞는 것을 확인. 커밋 전.
+
+---
+
 # 2026-11-30 · 인게임 지글거림 점검 → 화질별 계단선 방지(TAA)
 
 - 사용자: "인게임 화면에 오브젝트가 지글지글하게 보이는데, 3D 오브젝트에 겹치는 곳이 있나?" · "맵은 펍 기준"(오락실 후순위) · "TAA 켜기".

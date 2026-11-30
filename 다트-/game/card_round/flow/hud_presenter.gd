@@ -123,7 +123,7 @@ func prompt_text() -> String:
 	if not _ctx.cards_open:
 		return "카드를 나눠 주는 중… (위·가운데·밑장 중 어디서 빼는지 보기) · C 전체 보기 · Esc 설정"
 	if _ctx.phase == "darts":
-		return "카드는 카드 턴에만 쓴다 · 옆으로 돌아 방해선 너머(과녁 쪽)에서 몸으로 막기 · Space 점프로 막기 · R 앉기"
+		return "카드는 카드 턴에만 쓴다 · 옆으로 돌아 방해선 너머(과녁 쪽)에서 몸으로 막기 · Space 점프로 막기(길게 누를수록 높게) · R 앉기"
 	if _ctx.card_turn_seat == Context.LOCAL_SEAT:
 		return "내 카드 턴 · Q·E 넘기기(1~9 바로 꺼내기) → F 쓰기 · Enter 패스"
 	if _ctx.card_turn_seat >= 0:
