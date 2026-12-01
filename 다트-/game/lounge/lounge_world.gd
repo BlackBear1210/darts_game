@@ -425,6 +425,21 @@ func _trim_shadows() -> void:
 	for visual: Node3D in visuals: _collect_shadow(visual, kept)
 	game.table.trim_shadow_casters(self, game.table)
 	for entry: Array in kept: (entry[0] as MeshInstance3D).cast_shadow = entry[1]
+	_drop_guest_shadows()
+
+
+## 배경 손님(NPC)은 그림자를 만들지 않는다.
+## [2026-12-01 사용자 "게임 자체적으로 렉이 늘었다"] 캐릭터 한 명이 삼각형 14만 개가 되면서
+## 손님 5명의 그림자 패스만으로 한 프레임에 그리는 삼각형이 206만 → 134만으로 35% 늘어나 있었다(실측).
+## 손님은 경기와 상관없는 배경이라 그림자를 빼도 규칙·판정은 그대로다. 사람·봇 캐릭터 그림자는 남긴다.
+func _drop_guest_shadows() -> void:
+	for npc: Node3D in mischief.call("guests"):
+		_turn_shadow_off(npc)
+
+
+func _turn_shadow_off(node: Node) -> void:
+	if node is MeshInstance3D: (node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children(): _turn_shadow_off(child)
 
 
 func _collect_shadow(node: Node, out: Array) -> void:
