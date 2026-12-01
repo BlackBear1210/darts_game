@@ -1,6 +1,7 @@
 extends RefCounted
 ## Contact frames are expressed in the approved skin's hand space.
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
+const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
 const HANDLE := Vector3(0.108, 0.016, 0)
 const PINCH := Vector3(0.042718, 0.100762, 0.070292)
 static var meshes := {}
@@ -26,6 +27,10 @@ var fan: Node3D
 var projectile: DartView
 var large := false
 var pitch := 0.0
+## 던진 뒤 손가락이 펴지는 정도(1 = 쥔 손, 0 = 편 손). CharacterMotion 이 넣는다.
+var opening := 0.0
+## 지금 빈손 마시기 자세를 넣고 있는가(CharacterMotion).
+var bare := false
 
 func _init(skeleton: Skeleton3D, model: Node3D):
 	rig = skeleton
@@ -66,17 +71,30 @@ static func hand_rests(skeleton: Skeleton3D) -> Array:
 static func grip_surfaces(surfaces: Array, skin: Skin, rests: Array) -> Array:
 	var out: Array = []
 	for source: Array in surfaces:
+		if HandShapes.fits(source):
+			# 새 손: 관절에서 굽혀 구워 둔 모양을 쓴다(셰이프 순서는 같다).
+			var baked: Array[Array] = [HandShapes.shape(source, "grip"), HandShapes.shape(source, "pinch"), HandShapes.shape(source, "large"),
+				HandShapes.elbow(source, "R"), HandShapes.elbow(source, "L")]
+			out.append([source, baked])
+			continue
 		var a: Array = source.duplicate()
 		Grip.bind_thumb(a,skin,rests[0])
 		var shapes: Array[Array] = [Grip.surface_pose(a,skin,rests[0],false),
 			Grip.surface_pose(a,skin,rests[1],false,&"hand.L",rests[2]),Grip.surface_pose(a,skin,rests[0],true)]
 		out.append([a, shapes])
+	# 굽힌 팔 셰이프(ElbowR·ElbowL)는 팔 면에만 있다 — 다른 면은 같은 개수로 채운다(한 메시의 면은 셰이프 수가 같아야 한다).
+	var most: int = 0
+	for entry: Array in out:
+		most = maxi(most, (entry[1] as Array).size())
+	for entry: Array in out:
+		while (entry[1] as Array).size() < most:
+			(entry[1] as Array).append(HandShapes.same(entry[0]))
 	return out
 
 ## grip_surfaces 결과로 메시를 붙인다(메인 스레드). 재질은 원본 것을 그대로 쓴다.
 static func assemble_grip(source: ArrayMesh, grip: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	for shape in ["RightGrip","LeftPinch","RightLarge"]:
+	for shape: String in (["RightGrip","LeftPinch","RightLarge","ElbowR","ElbowL"] as Array).slice(0, (grip[0][1] as Array).size()):
 		mesh.add_blend_shape(shape)
 	mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
 	for i in range(grip.size()):
@@ -135,9 +153,9 @@ func apply(layer: SkeletonModifier3D):
 			grip.basis = Basis(Vector3.RIGHT,pitch).scaled(Vector3.ONE*scale_factor)
 			projectile.global_transform = rig.global_transform*grip.translated_local(Vector3(0,0,-0.045))
 	# 쥔 손가락: 작은 손잡이·병목 = RightGrip(0) · 큰 물건(wide) = RightLarge(2). 다트는 예전 그대로.
-	body.set_blend_shape_value(0,maxf(mug if not wide else 0.0,dart if not large else 0.0))
+	body.set_blend_shape_value(0,maxf(mug if not wide else 0.0,maxf(dart,opening) if not large else 0.0))
 	body.set_blend_shape_value(1,card)
-	body.set_blend_shape_value(2,maxf(mug if wide else 0.0,dart if large else 0.0))
+	body.set_blend_shape_value(2,maxf(mug if wide else 0.0,maxf(dart,opening) if large else 0.0))
 
 func _orient(fore: int, hand: int, target: Basis, amount: float):
 	# Carry the roll on the forearm; preserve its longitudinal axis.

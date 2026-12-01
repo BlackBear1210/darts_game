@@ -31,10 +31,17 @@ var wrist_aim := Vector3(0.14, -0.15, -0.34)
 var wrist_back := Vector3(0.11, -0.11, -0.23)
 var wrist_reach := Vector3(0.08, -0.08, -0.62)
 var wrist_drop := Vector3(0.26, -0.62, -0.24)
-## 손목이 가장 덜 꺾이는 방향에서 다트 축 둘레로 손을 더 돌리는 각(도). −75 = 손등·엄지 쪽이 보이게 집는다.
-var roll_offset: float = -75.0
+## 손목이 가장 덜 꺾이는 방향에서 다트 축 둘레로 손을 더 돌리는 각(도).
+## [2026-11-30 사용자 "누가 손목을 저렇게 꺾어서 던지냐 · 관절이 하나 더 있는 것 같다"] −75 는 손목을 40° 넘게 젖혀야 해서
+## 엄지 뿌리와 아래팔 사이에 마디가 하나 더 있는 것처럼 보였다 → −10: 아래팔과 손이 거의 일직선.
+var roll_offset: float = -10.0
+## 다트 손의 손목(도): [가운데, 굽힘·젖힘 여유, 옆 여유]. 겨누고 당기는 동안은 펴져 있고, 놓은 뒤 손목을 털 때만 조금 굽는다.
+## 가운데 −10 = 손등과 아래팔 윗면이 한 줄로 보이는 각(쉬는 자세의 손은 손등이 10° 젖혀져 있다).
+## 넘치는 각은 아래팔이 맡는다(팔꿈치·어깨는 화면 밖이라 따라 옮겨도 된다).
+var wrist_hold := Vector3(-10.0, 2.5, 2.0)
+var wrist_snap := Vector3(-22.0, 6.0, 4.0)
 ## 놓은 뒤 손목이 앞으로 꺾이는 각(도).
-var snap_angle: float = 35.0
+var snap_angle: float = 22.0
 ## 놓은 뒤 손바닥이 아래를 보게 아래팔을 돌리는 정도(0~1).
 var follow_turn: float = 1.0
 ## 다트가 겨누는 점(카메라 기준) = 화면 가운데의 먼 곳(과녁 거리쯤).
@@ -53,6 +60,11 @@ const CULL_MARGIN: float = 8.0
 ##   집는 점(LoungeWorld.HOLDS.grasp — 3인칭과 같은 표)에 오게 손목을 놓은 뒤, 다트 손과 같은 팔 맞추기(_place_arm)로 팔을 따라오게 한다.
 ## 소품 크기: 팔·손을 Arm.HAND_SCALE 로 줄여 보이므로 소품도 1인칭 뷰모델 관례대로 줄인다(PROP_SCALE).
 const PROP_SCALE: float = 0.62
+## 소품을 쥔 손목의 여유(다트 손 wrist_hold 와 같은 뜻, 도) — 잔을 들어도 손목이 크게 꺾여 보이지 않게(2026-11-30).
+var wrist_prop := Vector3(-10.0, 5.0, 14.0)
+## 마실 때(잔을 입 앞으로 올릴 때 · 기울여 부을 때)의 손목 여유. 너무 좁히면 팔꿈치가 화면에 드러난다.
+var wrist_sip := Vector3(-5.0, 10.0, 14.0)
+var wrist_pour := Vector3(-22.0, 10.0, 14.0)
 ## 집는 점 자리(카메라 기준 m): 평소 = 화면 오른쪽 아래 · 마실 때 = 입 앞 · 힘 모으기(우클릭 누름) = 뒤·위로 젖힘.
 var prop_carry := Vector3(0.19, -0.165, -0.45)
 var prop_mouth := Vector3(0.07, -0.06, -0.27)
@@ -261,7 +273,7 @@ func _pose_arm(p: Motion.Pose) -> void:
 	if p.aim < 1.0:
 		var follow: Basis = _follow_hand(aimed, toward_elbow, p.snap)
 		hand = Basis(aimed.get_rotation_quaternion().slerp(follow.get_rotation_quaternion(), 1.0 - p.aim))
-	_place_arm(wrist, hand, toward_elbow)
+	_place_arm(wrist, hand, toward_elbow, wrist_snap.lerp(wrist_hold, p.aim))
 	# 손에 든 다트: 손 뼈 × 쥐는 자리(approved_dart_grip.barrel) — 3인칭 손과 같은 약속.
 	var grip := Transform3D(hand * barrel.basis, wrist + hand * (barrel.origin * Arm.HAND_SCALE))
 	var dart: Transform3D = grip * Transform3D(Basis.IDENTITY, -Arm.GRIP_PIVOT)
@@ -270,8 +282,8 @@ func _pose_arm(p: Motion.Pose) -> void:
 
 ## 손목 자리·손 방향이 정해지면 팔을 따라오게 한다(다트 손·소품 손 공통 — 2026-11-29 _pose_arm 에서 떼어 냈다, 결과는 같다).
 ## 손목이 사람 손목 한계 안에서만 꺾이도록 아래팔 방향을 자르고, 팔꿈치를 거기에 둔 뒤 화면 밖 어깨를 위팔 길이만큼 옮긴다.
-func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3) -> void:
-	var forearm: Vector3 = ArmIK.limit_forearm(hand, toward_elbow, _chain.wrist_neutral, Grip.PALM)
+func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3, limit: Vector3 = ArmIK.FREE) -> void:
+	var forearm: Vector3 = ArmIK.limit_forearm(hand, toward_elbow, _chain.wrist_neutral, Grip.PALM, limit)
 	var elbow: Vector3 = wrist + forearm * _fore_length
 	var shoulder_now: Vector3 = elbow + (shoulder - elbow).normalized() * _upper_length
 	_move_shoulder(shoulder_now)
@@ -335,7 +347,7 @@ func hold_prop(pose: Dictionary, delta: float) -> void:
 	var wide: bool = bool(pose.get("wide", false))
 	var wrist: Vector3 = at - hand * (Grip.barrel(wide).origin * Arm.HAND_SCALE)
 	var solved: Array[Vector3] = _solve_elbow(wrist)
-	_place_arm(wrist, hand, (solved[0] - solved[1]).normalized())
+	_place_arm(wrist, hand, (solved[0] - solved[1]).normalized(), wrist_prop.lerp(wrist_sip.lerp(wrist_pour, drink.y), drink.x))
 	arm.set_fingers(0.0, wide)
 	_redraw()
 

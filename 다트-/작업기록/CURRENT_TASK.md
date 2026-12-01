@@ -1,3 +1,16 @@
+# 2026-12-01 · 캐릭터 재제작(준·솜·온) — 새 몸 · 1인칭 손목 · 앉은 자세 · 대머리 · 꾸미기 31개
+
+- 사용자(디자인 담당) 요청: "점과 점이 이어져서 매쉬 없이인 것 같다" → A안으로 준·솜·온 메시를 새로 → 입술 · 골반 · 사람 같은 팔 · 1인칭 손목 · 앉는 자세 · 대머리 · 튜브/헤드셋 같은 소품. 최종 피드백 뒤 "확인했어, dev_1 에 올리자".
+- 범위: 보이는 것만. **규칙·점수·카드·네트워크는 안 건드렸다.** 뼈 이름·애니메이션·충돌 캡슐·손 소켓도 그대로.
+- 새 파일 5개(`art/characters/`): `character_hand_shapes.gd`(구워 둔 손 모양) · `character_joints.gd`(보조 관절) · `character_seat_pose.gd`(앉은 자세) · `outfit_clay.gd`·`outfit_extras.gd`(꾸미기 소품 31개).
+- 고친 것: `character_look_data.res`(1.9 → 9.6MB) · `character_looks.gd` · `player_outfit.gd` · 옷/살 셰이더 · 쥐기·몸짓·자세 층 · 1인칭 팔/손/IK · `room_kit.gd`+`pub_game.tscn`(발걸이 고리 9개 +5.9cm) · `npc_idle.gd`(시가 손) · `app/player_wallet.gd`(값표만) · `game/lounge/wardrobe.gd`(카드 사진 각도만).
+- 팀 커밋과 겹친 파일은 `character_motion.gd`(점프 높이) · `wardrobe.gd`(화질) 둘. 세 갈래로 합쳤고 충돌 0.
+- 검증(dev_1 a26d27f 위에 얹은 복사본 = 저장소와 같은 코드): 헤드리스 35/35 PASS · `run_multiplayer.py` 2·3·4인 5/5(기다림 60초) · `run_first_idea.py` 2인 PASS(3·4인은 280초 안에 안 끝남 — 고치기 전도 같음) · `run_lounge.py` 는 고치기 전 dev_1 에서도 같은 자리("remote card use during dart turn")에서 실패 · 펍 창 화면으로 1인칭/앉기/소품/옷장 확인 · 처음 입히기 87 → 57ms.
+- 못 한 것: 사람이 직접 던지고 앉아 본 확인 · 사람끼리 하는 멀티 확인.
+- 파일마다 왜·무엇을: `작업기록/2026-12-01_캐릭터재제작_손목_앉은자세_대머리_꾸미기31종.md`
+
+---
+
 # 2026-11-30 · pull 뒤 최적화 점검 — 라운지 스냅샷이 다시 터졌다
 
 - 사용자 요청: "최적화 한 번 할 거 있나 봐 줘, 또 렉 걸릴까 봐." (커밋 19개를 pull 한 직후)

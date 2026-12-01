@@ -39,9 +39,9 @@ const RAIL_TOP := 1.23
 const COVE_R := 0.6
 ## 바 스툴 방석 윗면(바 윗면 1.1m 에 맞는 높이). 바에 앉은 손님은 이 높이에 앉힌다.
 const BAR_STOOL_TOP := 0.8
-## 앉는 면에서 앉은 발바닥까지 내려간 높이(m). 앉은 다리 자세(CharacterPoseLayer.SEAT_THIGH·SEAT_SHIN)로 잰 값
-## (앉는 면 0.6m 의자 → 발바닥 0.222m). 의자·바 스툴 발 고리 윗면을 여기에 맞춘다(2026-11-08).
-const SEATED_SOLE_DROP := 0.378
+## 앉는 면에서 앉은 발바닥까지 내려간 높이(m). 앉은 자세(art/characters/character_seat_pose.gd 의 SOLE_DROP)와 같은 값이다.
+## (앉는 면 0.6m 의자 → 발바닥 0.281m). 의자·바 스툴 발 고리 윗면을 여기에 맞춘다(2026-11-08, 2026-11-30 자세를 다시 잡으며 0.378 → 0.319).
+const SEATED_SOLE_DROP := 0.319
 ## 자리 깔개(SeatRug) 아랫면 높이·두께(m). 윗면 = 0.0325m — 펍 러그(0.012m)·오락실 러그(0.026m)보다 높다.
 const SEAT_RUG_BASE := 0.0125
 const SEAT_RUG_THICKNESS := 0.02

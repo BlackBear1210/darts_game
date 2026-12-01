@@ -25,6 +25,8 @@ const SKIN_SHADER_TWO_SIDED: Shader = preload("res://art/characters/character_sk
 const CLOTH_SHADER: Shader = preload("res://art/characters/character_cloth.gdshader")
 ## 경기 선수 몸은 소품 잡기(character_prop_grip.gd)가 손가락 블렌드 셰이프를 붙인 변환본이다 → 캐릭터 몸도 같은 변환을 거친다.
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
+const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
+const Joints = preload("res://art/characters/character_joints.gd")
 ## 손바닥 좌표틀(손 두께 변형). 다트 쥐기 자세 파일의 PALM 과 같다.
 const PALM: Basis = preload("res://art/characters/approved_dart_grip.gd").PALM
 
@@ -34,10 +36,14 @@ const IDS: Array[String] = ["base", "jun", "som", "on"]
 
 ## 꾸미기 "hair" 칸 번호 순서(player_outfit.gd SLOTS 의 "hair" 줄과 같은 순서). 0 = 그 캐릭터의 기본 헤어(HAIR_OF).
 ## 새 헤어는 맨 뒤에 붙인다(저장된 번호가 바뀌지 않게). 모양 = 자료의 kind "hair" 조각(id = 이 키).
-const HAIRS: Array[String] = ["", "wavy", "spiky", "bob", "curls", "crew", "pony", "bun"]
+const HAIRS: Array[String] = ["", "wavy", "spiky", "bob", "curls", "crew", "pony", "bun", "sweep", "sidebun", "flattop", "bald"]
 ## 캐릭터마다 기본 헤어. 기본(base)은 헤어 0 이면 승인 모델 그대로라 이 값은 "기본 인형"을 쓸 때만 본다.
 ## 솜 기본 = 올림머리(bun, 2026-11-28 밤 — 시안의 틀어 올린 머리). 단발(bob)은 꾸미기에서 고를 수 있다.
-const HAIR_OF: Dictionary = {"base": "wavy", "jun": "spiky", "som": "bun", "on": "curls"}
+## 대머리(2026-11-30): 머리카락 조각 대신 정수리를 둥글린 머리(자료 clean.balds)를 쓴다. 몸 메시 키에 이 꼬리표를 붙여 따로 만든다.
+const BALD := "~bald"
+const HAIR_OF: Dictionary = {"base": "wavy", "jun": "sweep", "som": "sidebun", "on": "flattop"}
+## 새 헤어 키 → 자료 clean.hairs 의 키.
+const CLEAN_HAIR: Dictionary = {"sweep": "jun", "sidebun": "som", "flattop": "on"}
 ## 헤어 조각의 고정 색(캐릭터 색표에 없는 키) — 포니테일 · 올림머리 머리끈.
 const HAIR_FIXED_COLORS: Dictionary = {"tie": "7d2f3c"}
 ## 인형 머리 색 키(자료 heads.k): 0 피부 · 1 흰자 · 2 눈동자 · 3 입 · 4 눈썹.
@@ -159,8 +165,13 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 		var base: ArrayMesh = instance.get_meta(BASE_META)
 		# 기본 인형은 몸(머리)만 바꾸고 옷은 승인 옷 그대로.
 		var chosen: ArrayMesh = base
-		if doll and (id != "base" or part_name == "Body"):
-			chosen = part_mesh(id, part_name, base)
+		if doll and part_name == "Body" and _clean_body():
+			Joints.install(skeleton, instance)
+		if doll and part_name == "Bottom_01" and _clean_body():
+			Joints.install_legs(skeleton, instance)
+		if doll and (id != "base" or part_name == "Body" or (part_name == "Bottom_01" and _clean_body())):
+			var bald: bool = part_name == "Body" and hair == "bald" and _data_resource().clean.has("balds")
+			chosen = part_mesh(id + BALD if bald else id, part_name, base)
 		if gripped and skeleton != null:
 			chosen = PropGrip.grip_mesh(chosen, instance.skin, skeleton)
 		instance.mesh = chosen
@@ -211,6 +222,24 @@ static func part_mesh(id: String, part_name: String, base: ArrayMesh) -> ArrayMe
 	return _meshes[key]
 
 
+## 1인칭 팔: 기본 캐릭터(승인 모델 그대로)도 손은 새 손을 쓴다. 다른 캐릭터는 이미 새 몸이라 아무것도 하지 않는다.
+static func wear_hand(model: Node3D) -> void:
+	var body := model.find_child("Body", true, false) as MeshInstance3D
+	if body == null or not (body.mesh is ArrayMesh):
+		return
+	var current := body.mesh as ArrayMesh
+	var base: ArrayMesh = body.get_meta(BASE_META) if body.has_meta(BASE_META) else current
+	if _clean_body():
+		Joints.install(model.find_child("Skeleton3D", true, false) as Skeleton3D, body)
+	if current == base and _data_resource().clean.has("arms"):
+		body.mesh = part_mesh("base", "Body", base)
+
+
+## 새 팔(보조 관절에 나눠 붙는 팔) 자료가 있는가.
+static func _clean_body() -> bool:
+	return _data_resource().clean.has("arms")
+
+
 static func _mesh_key(id: String, part_name: String, base: ArrayMesh) -> String:
 	return "%s/%s/%s" % [id, part_name, _resource_key(base)]
 
@@ -255,6 +284,9 @@ static func prewarm_step() -> bool:
 		# 기본 인형 = 기본 캐릭터 몸(머리만 인형) — 기본 캐릭터에 다른 헤어를 골랐을 때.
 		if _prewarm_base.has("Body"):
 			_prewarm_queue.append(["base", "Body"])
+			if _data_resource().clean.has("balds"):
+				for id: String in IDS:
+					_prewarm_queue.append([id + BALD, "Body"])
 		if _prewarm_skin != null:
 			for hat_on: bool in [false, true]:
 				for id: String in IDS:
@@ -350,6 +382,7 @@ static func _prewarm_parts_work(job: Array) -> void:
 static func _data_resource() -> LookData:
 	if _data == null:
 		_data = load(DATA_PATH) as LookData
+		HandShapes.arms = _data.clean.get("arms", {})
 	return _data
 
 
@@ -362,16 +395,18 @@ static func _surface_arrays(base: ArrayMesh) -> Array:
 
 
 ## 정점 계산만 한다(메인 스레드든 일꾼 스레드든 같은 결과). surfaces 를 그 자리에서 바꾼다. _data 는 미리 읽혀 있어야 한다.
-static func _shape(id: String, part_name: String, surfaces: Array) -> void:
+static func _shape(key: String, part_name: String, surfaces: Array) -> void:
+	var id: String = key.trim_suffix(BALD)
 	for surface in range(surfaces.size()):
 		if part_name == "Body":
-			_shape_body(id, surface, surfaces[surface])
+			_shape_body(id, surface, surfaces[surface], id != key)
 		else:
 			_shape_cloth(id, part_name, surface, surfaces[surface])
 
 
 ## 계산한 배열로 메시를 붙이고 재질을 단다(메인 스레드).
-static func _assemble(id: String, part_name: String, base: ArrayMesh, surfaces: Array) -> ArrayMesh:
+static func _assemble(key: String, part_name: String, base: ArrayMesh, surfaces: Array) -> ArrayMesh:
+	var id: String = key.trim_suffix(BALD)
 	var result := ArrayMesh.new()
 	for surface in range(surfaces.size()):
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[surface], [], {}, base.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
@@ -383,6 +418,8 @@ static func _assemble(id: String, part_name: String, base: ArrayMesh, surfaces: 
 				material = _doll_head_material()
 			else:
 				material = _skin_material(id, surface, base.surface_get_material(surface))
+		elif id == "base":
+			material = base.surface_get_material(surface)
 		else:
 			material = _cloth_material(id, part_name, surface)
 		result.surface_set_material(surface, material)
@@ -390,8 +427,18 @@ static func _assemble(id: String, part_name: String, base: ArrayMesh, surfaces: 
 
 
 ## 몸: 머리 면은 인형 머리(자료 heads)로 통째로 바꾸고, 나머지 면(목·몸·팔·손)은 체형·목 앞 얼굴형·손 두께를 민다.
-static func _shape_body(id: String, surface: int, arrays: Array) -> void:
+static func _shape_body(id: String, surface: int, arrays: Array, bald: bool = false) -> void:
 	var data: LookData = _data
+	if _clean(id):
+		if surface == data.head_surface:
+			_clean_head(id, arrays, bald)
+			return
+		if surface in [1, 3, 4]:
+			_blank(arrays)      # 목 잇기 조각 3장은 새 머리·목 한 장이 대신한다.
+			return
+		if surface == 0:
+			_clean_arms(id, arrays)
+			return
 	if surface == data.head_surface:
 		if (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == data.head_vertex_count and data.heads.has(id):
 			_doll_head(id, arrays)
@@ -455,6 +502,153 @@ static func _doll_head(id: String, arrays: Array) -> void:
 	arrays[Mesh.ARRAY_INDEX] = index
 
 
+# ─────────────────────────────── 새 메시(2026-11-30) ───────────────────────────────
+
+static func _clean(id: String) -> bool:
+	return not _data.clean.is_empty() and (_data.clean.heads as Dictionary).has(id)
+
+
+## 음영(0~1) → 살·천·머리카락마다 다른 그늘 색(검게 죽지 않게 살은 따뜻하게, 천은 조금 차갑게).
+const SHADE_SKIN := Color(0.60, 0.46, 0.40)
+const SHADE_CLOTH := Color(0.56, 0.55, 0.60)
+const SHADE_HAIR := Color(0.42, 0.42, 0.48)
+## 새 헤어는 윗면이 밝고 아랫면이 어둡게 구워져 있어 전체를 조금 올린다(어두운 머리색에서 큰 면이 읽히게).
+const HAIR_LIGHT := 1.35
+
+
+static func _shade(ao: float, dark: Color) -> Color:
+	var t: float = clampf((ao - 0.12) / 0.80, 0.0, 1.0)
+	return dark.lerp(Color.WHITE, t)
+
+
+## 입술 판 색: 윗입술 = 살색에 입색을 이만큼 섞음 · 아랫입술 = 살색에 따뜻한 붉은기.
+## [윗입술에 섞는 색, 정도, 아랫입술에 섞는 색, 정도]. 온은 살이 어두워 윗입술은 자줏빛으로, 아랫입술은 밝게 해야 모양이 읽힌다.
+const LIPS: Dictionary = {
+	"base": ["4a2219", 0.30, "b9543c", 0.20],
+	"jun": ["4e2420", 0.30, "b9543c", 0.26],
+	"som": ["5a2627", 0.44, "b9543c", 0.20],
+	"on": ["2e0d14", 0.42, "c86a4e", 0.34],
+}
+
+
+static func _clean_head(id: String, arrays: Array, bald: bool = false) -> void:
+	var head: Dictionary = _data.clean.heads[id]
+	var shape: Dictionary = _data.clean.balds[id] if bald else head
+	var look: Dictionary = LOOKS[id]
+	var palette: Array[Color] = [Color(str(look.skin)), EYE_WHITE, PUPIL, Color(str(look.mouth)), Color(str(look.brow)),
+		Color(str(look.skin)).lerp(Color(str(LIPS[id][0])), float(LIPS[id][1])), Color(str(look.skin)).lerp(Color(str(LIPS[id][2])), float(LIPS[id][3]))]
+	var keys: PackedByteArray = head.k
+	var ao: PackedFloat32Array = shape.ao
+	var colors := PackedColorArray()
+	colors.resize(keys.size())
+	for i in range(keys.size()):
+		var c: Color = palette[keys[i]] * _shade(ao[i], SHADE_SKIN if keys[i] != 1 else SHADE_CLOTH)
+		c.a = HEAD_ROUGHNESS[keys[i] if keys[i] < 5 else 0]
+		colors[i] = c
+	arrays.fill(null)
+	arrays[Mesh.ARRAY_VERTEX] = shape.v
+	arrays[Mesh.ARRAY_NORMAL] = shape.n
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_BONES] = head.b
+	arrays[Mesh.ARRAY_WEIGHTS] = head.w
+	arrays[Mesh.ARRAY_INDEX] = head.i
+
+
+## 면을 비운다(한 점에 모인 삼각형 하나 — 면 번호와 재질 자리는 그대로).
+static func _blank(arrays: Array) -> void:
+	var bones: PackedInt32Array = (arrays[Mesh.ARRAY_BONES] as PackedInt32Array).slice(0, 4)
+	var weights: PackedFloat32Array = (arrays[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array).slice(0, 4)
+	var p: Vector3 = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array)[0]
+	var b := PackedInt32Array()
+	var w := PackedFloat32Array()
+	for k in range(3):
+		b.append_array(bones)
+		w.append_array(weights)
+	arrays.fill(null)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([p, p, p])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
+	arrays[Mesh.ARRAY_BONES] = b
+	arrays[Mesh.ARRAY_WEIGHTS] = w
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
+
+
+## 팔·손: 승인 팔에 새 손(마디 고리가 있는 짜임)을 이어 붙인 한 장. 체형만 밀고 법선을 다시 구한다(손 모양은 character_hand_shapes.gd).
+static func _clean_arms(id: String, arrays: Array) -> void:
+	var arm: Dictionary = _data.clean.arms
+	var verts: PackedVector3Array = (arm.v as PackedVector3Array).duplicate()
+	if id == "som":
+		verts = _morph_som(verts, "Body")
+	elif id == "on":
+		verts = _morph_on(verts)
+	arrays.fill(null)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = arm.i
+	arrays[Mesh.ARRAY_BONES] = arm.b
+	arrays[Mesh.ARRAY_WEIGHTS] = arm.w
+	arrays[Mesh.ARRAY_NORMAL] = _welded_normals(verts, arm.i)
+	var ao: PackedFloat32Array = arm.ao[id]
+	var colors := PackedColorArray()
+	colors.resize(ao.size())
+	for i in range(ao.size()):
+		colors[i] = _shade(ao[i], SHADE_SKIN)
+	arrays[Mesh.ARRAY_COLOR] = colors
+
+
+static func _welded_normals(verts: PackedVector3Array, index: PackedInt32Array) -> PackedVector3Array:
+	var ids: Dictionary = {}
+	var weld := PackedInt32Array()
+	weld.resize(verts.size())
+	for i in range(verts.size()):
+		var key := Vector3i((verts[i] * 20000.0).round())
+		if not ids.has(key):
+			ids[key] = ids.size()
+		weld[i] = ids[key]
+	var sums := PackedVector3Array()
+	sums.resize(ids.size())
+	for t in range(0, index.size(), 3):
+		var a: Vector3 = verts[index[t]]
+		var b: Vector3 = verts[index[t + 1]]
+		var c: Vector3 = verts[index[t + 2]]
+		var n: Vector3 = (c - a).cross(b - a)
+		for k in range(3):
+			sums[weld[index[t + k]]] += n
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for i in range(verts.size()):
+		normals[i] = sums[weld[i]].normalized()
+	return normals
+
+
+static func _clean_cloth(id: String, part_name: String, surface: int, arrays: Array) -> void:
+	var tint: PackedFloat32Array
+	if part_name == "Shoes_01":
+		arrays[Mesh.ARRAY_VERTEX] = _morph(id, part_name, arrays[Mesh.ARRAY_VERTEX])
+		tint = _data.clean.shoes[id][surface]
+	else:
+		var part: Dictionary = _data.clean.tops[id] if part_name == "Top_01" else _data.clean.bottoms[id]
+		arrays.fill(null)
+		arrays[Mesh.ARRAY_VERTEX] = part.v
+		arrays[Mesh.ARRAY_NORMAL] = part.n
+		arrays[Mesh.ARRAY_BONES] = part.b
+		arrays[Mesh.ARRAY_WEIGHTS] = part.w
+		arrays[Mesh.ARRAY_INDEX] = part.i
+		tint = part.ao
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var colors := PackedColorArray()
+	uv.resize(verts.size())
+	uv2.resize(verts.size())
+	colors.resize(verts.size())
+	for i in range(verts.size()):
+		uv[i] = Vector2(verts[i].x, verts[i].y)
+		uv2[i] = Vector2(verts[i].z, float(surface))
+		colors[i] = _shade(tint[i], SHADE_CLOTH)
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_COLOR] = colors
+
+
 ## 인형 머리 색 키별 거칠기(정점 색 알파): 피부 · 흰자 · 눈동자 · 입 · 눈썹.
 const HEAD_ROUGHNESS: Array[float] = [0.86, 0.42, 0.3, 0.7, 0.95]
 
@@ -488,7 +682,7 @@ static func _skin_material(id: String, surface: int, original: Material) -> Mate
 	material.set_shader_parameter("brow_new", _linear(Color(look.brow)))
 	material.set_shader_parameter("hair_ref_lum", _linear(HAIR_REF).dot(Vector3(0.2126, 0.7152, 0.0722)))
 	# 면 0 = 얼굴·몸 그림(피부와 머리카락이 섞임), 머리 면 = 머리 그림 — 나머지 면(목·팔·손)은 그림 전체가 피부.
-	material.set_shader_parameter("all_skin", surface != 0 and surface != _data.head_surface)
+	material.set_shader_parameter("all_skin", (surface != 0 or _clean(id)) and surface != _data.head_surface)
 	_materials[key] = material
 	return material
 
@@ -497,6 +691,9 @@ static func _skin_material(id: String, surface: int, original: Material) -> Mate
 
 ## 옷: 체형을 같이 밀고, 쉬는 자세 좌표를 UV(x, y)·UV2(z, 면 번호)에 굽는다(character_cloth.gdshader 가 읽는다).
 static func _shape_cloth(id: String, part_name: String, surface: int, arrays: Array) -> void:
+	if _clean(id) and (id != "base" or part_name == "Bottom_01"):
+		_clean_cloth(id, part_name, surface, arrays)
+		return
 	var verts: PackedVector3Array = _morph(id, part_name, arrays[Mesh.ARRAY_VERTEX])
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	var uv := PackedVector2Array()
@@ -682,7 +879,7 @@ static func _morph_som(verts: PackedVector3Array, part_name: String) -> PackedVe
 		p.x *= 1.0 + 0.23 * hip
 		# 어깨·상완: 어깨 관절(뼈)은 그대로 두고, 상완 둘레(소매와 살 같이)를 팔 축 쪽으로 가늘게 → 어깨선이 좁고 처져 보인다.
 		# 몸통 상자(|x| ≤ 0.165)는 건드리지 않는다(팔 축 쪽으로 끌려 나가지 않게). 팔꿈치 쪽(|x| > 0.29)은 이미 0.
-		if ax > 0.165:
+		if ax > 0.145:
 			var side: float = signf(p.x)
 			var joint := Vector3(0.175 * side, 1.208, 0.006)
 			var axis: Vector3 = Vector3(0.367 * side, 0.964, 0.028) - joint
@@ -690,8 +887,8 @@ static func _morph_som(verts: PackedVector3Array, part_name: String) -> PackedVe
 			if along > -0.25 and along < 0.6:
 				var on_axis: Vector3 = joint + axis * clampf(along, 0.0, 1.0)
 				var radial: Vector3 = p - on_axis
-				if radial.length() < 0.09:
-					p = on_axis + radial * (1.0 - 0.13 * _bump(along, -0.25, 0.1, 0.55))
+				var fit: float = smoothstep(0.145, 0.200, ax) * (1.0 - smoothstep(0.070, 0.110, radial.length()))
+				p = on_axis + radial * (1.0 - 0.13 * _bump(along, -0.25, 0.1, 0.55) * fit)
 		# 엉덩이: 뒤(+Z)로 둥글게(양쪽 두 덩이).
 		if p.z > 0.0:
 			var seat: float = _bump(p.y, 0.60, 0.76, 0.90) * exp(-pow((ax - 0.075) / 0.085, 2.0))
@@ -716,7 +913,7 @@ static func _morph_on(verts: PackedVector3Array) -> PackedVector3Array:
 			p.x *= 1.0 + 0.055 * trunk
 			p.z = -0.004 + (p.z + 0.004) * (1.0 + 0.07 * trunk)
 		for side: float in [1.0, -1.0]:
-			if p.x * side <= 0.15:
+			if p.x * side <= 0.13:
 				continue
 			var shoulder := Vector3(0.175 * side, 1.208, 0.006)
 			var axis: Vector3 = Vector3(0.367 * side, 0.964, 0.028) - shoulder
@@ -724,8 +921,8 @@ static func _morph_on(verts: PackedVector3Array) -> PackedVector3Array:
 			if t > -0.15 and t < 1.0:
 				var on_axis: Vector3 = shoulder + axis * clampf(t, 0.0, 1.0)
 				var radial: Vector3 = p - on_axis
-				if radial.length() < 0.075:
-					p = on_axis + radial * (1.0 + 0.16 * _bump(t, -0.1, 0.4, 0.95))
+				var fit: float = smoothstep(0.13, 0.19, p.x * side) * (1.0 - smoothstep(0.058, 0.095, radial.length()))
+				p = on_axis + radial * (1.0 + 0.16 * _bump(t, -0.1, 0.4, 0.95) * fit)
 		verts[i] = p
 	return verts
 
@@ -773,8 +970,13 @@ static func _parts_arrays(id: String, hair: String, hat_on: bool, shirt_color: V
 	var bones := PackedInt32Array()
 	var weights := PackedFloat32Array()
 	var indices := PackedInt32Array()
+	var clean: bool = _clean(id)
+	if clean:
+		_clean_parts(id, hair, hat_on, shirt_color, binds, [verts, normals, colors, bones, weights, indices])
 	for part: Dictionary in _data.parts:
 		var is_hair: bool = str(part.kind) == "hair"
+		if clean and not is_hair:
+			continue
 		if str(part.id) != (hair if is_hair else id) or not binds.has(str(part.bone)):
 			continue
 		var color_key: String = str(part.color)
@@ -815,6 +1017,43 @@ static func _parts_arrays(id: String, hair: String, hat_on: bool, shirt_color: V
 	arrays[Mesh.ARRAY_WEIGHTS] = weights
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
+
+
+## 새 헤어·깃·소맷단: 매끈한 법선과 음영을 갖고, 천 조각은 밑의 옷과 같은 뼈 가중치로 같이 휜다.
+static func _clean_parts(id: String, hair: String, hat_on: bool, shirt_color: Variant, binds: Dictionary, out: Array) -> void:
+	var look: Dictionary = LOOKS[id]
+	var head_bind: int = int(binds.get("head", 0))
+	var list: Array = (_data.clean.extras.get(id, []) as Array).duplicate()
+	if CLEAN_HAIR.has(hair):
+		list.append(_data.clean.hairs[CLEAN_HAIR[hair]])
+	for part: Dictionary in list:
+		var is_hair: bool = not part.has("b")
+		var key: String = "hair" if is_hair else str(part.color)
+		var color := Color(str(look.get(key, HAIR_FIXED_COLORS.get(key, "ff00ff"))))
+		if key == "shirt" and shirt_color is Color:
+			color = shirt_color
+		var points: PackedVector3Array = part.v
+		if hat_on and is_hair:
+			points = _under_hat(points)
+		var ao: PackedFloat32Array = part.ao
+		var first: int = (out[0] as PackedVector3Array).size()
+		var shades := PackedColorArray()
+		shades.resize(points.size())
+		for i in range(points.size()):
+			shades[i] = color * _shade(ao[i], SHADE_HAIR if is_hair else SHADE_CLOTH) * (HAIR_LIGHT if is_hair else 1.0)
+			shades[i].a = 1.0
+		out[0].append_array(points)
+		out[1].append_array(part.n)
+		out[2].append_array(shades)
+		if is_hair:
+			for i in range(points.size()):
+				out[3].append_array([head_bind, 0, 0, 0])
+				out[4].append_array([1.0, 0.0, 0.0, 0.0])
+		else:
+			out[3].append_array(part.b)
+			out[4].append_array(part.w)
+		for k: int in part.i:
+			out[5].append(first + k)
 
 
 ## 면 배열 → 메시(메인 스레드).

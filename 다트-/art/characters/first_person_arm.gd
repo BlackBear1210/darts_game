@@ -76,6 +76,8 @@ const RELEASE_BEND: float = 0.12
 ## → 1인칭 뷰모델 관례대로 줄여 다트와 비율을 맞춘다(3인칭 몸은 그대로다).
 const HAND_SCALE: float = 0.52
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
+const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
+const Joints = preload("res://art/characters/character_joints.gd")
 ## 자루를 따라 돌려 아래팔을 화면 오른쪽 아래로 보낸다(승인 모델의 손목·팔꿈치 기준).
 const NORMAL_ROLL: float = 115.0
 const LARGE_ROLL: float = 105.0
@@ -171,6 +173,8 @@ func _ready() -> void:
 		_pose_hand(players[0] as AnimationPlayer)
 	# 캐릭터 메시(피부·소매)를 먼저 입힌다 → 오른팔 조각은 그 캐릭터 메시에서 골라낸다(손가락 모양도 그 메시로 만든다).
 	CharacterLooks.apply(model, character, false, PlayerOutfit.SHIRT_COLORS[shirt] if shirt > 0 and shirt < PlayerOutfit.SHIRT_COLORS.size() else null)
+	if approved_grip:
+		CharacterLooks.wear_hand(model)
 	_show_arm_only(model, rig, approved_grip)
 	PlayerOutfit.tint_shirt(model, shirt)
 	if approved_grip:
@@ -208,6 +212,11 @@ func set_shirt(index: int) -> void:
 
 func _apply_grip_shapes() -> void:
 	if _grip_body == null: return
+	if _grip_body.get_blend_shape_count() >= HandShapes.VIEW_SHAPES.size():
+		var weights: PackedFloat32Array = HandShapes.view_weights(_opening, _large)
+		for i in range(weights.size()):
+			_grip_body.set_blend_shape_value(i, weights[i])
+		return
 	_grip_body.set_blend_shape_value(0, 0.0 if _large else 1.0 - _opening)
 	_grip_body.set_blend_shape_value(1, 1.0 - _opening if _large else 0.0)
 	_grip_body.set_blend_shape_value(2, _opening)
@@ -316,15 +325,19 @@ func _show_arm_only(model: Node3D, rig: Skeleton3D, approved_grip: bool) -> void
 ## 원본의 정점·UV·스킨은 유지하고 오른팔에 속한 면만 그린다. 3인칭 공유 리소스는 수정하지 않는다.
 func _extract_right_arm(instance: MeshInstance3D, rig: Skeleton3D, shaped: bool) -> ArrayMesh:
 	var result := ArrayMesh.new()
+	# 새 손(character_hand_shapes.gd)이면 놓을 때 거치는 중간 모양까지 아홉 개, 예전 손이면 세 개.
+	var new_hand: bool = shaped and HandShapes.fits(instance.mesh.surface_get_arrays(0))
 	if shaped:
-		for shape: StringName in [&"RightGrip", &"RightLarge", &"RightOpen"]:
+		for shape: StringName in (HandShapes.VIEW_SHAPES if new_hand else HandShapes.VIEW_SHAPES.slice(0, 3)):
 			result.add_blend_shape(shape)
+		if new_hand:
+			result.add_blend_shape(&"ElbowR")
 		result.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
 	# 스킨 번호 → 오른팔 뼈인가(1/0). 정점마다 목록을 뒤지지 않게 표로 만든다(2026-11-27 — 만들기 125 ms 의 대부분).
 	var arm_bind := PackedByteArray()
 	arm_bind.resize(instance.skin.get_bind_count())
 	for bind in range(instance.skin.get_bind_count()):
-		var bone_name: String = str(instance.skin.get_bind_name(bind))
+		var bone_name: String = Joints.owner_of(str(instance.skin.get_bind_name(bind)))
 		# 새 몸에는 손가락도 함께 있으므로 손가락 뼈의 면까지 남긴다.
 		var right_finger: bool = bone_name.ends_with(".R") and bone_name.get_slice("_", 0) in ["thumb", "index", "middle", "ring", "pinky"]
 		if bone_name in ["upper_arm.R", "forearm.R", "hand.R"] or right_finger or bone_name.begins_with("extra_RightHand"):
@@ -357,7 +370,15 @@ func _extract_right_arm(instance: MeshInstance3D, rig: Skeleton3D, shaped: bool)
 		# 손 화면을 다시 그릴 때 GPU 가 몸 전체를 스키닝하지 않고, 아래 손가락 셰이프 계산도 그만큼 빨라진다.
 		var arrays: Array = _compact(source, kept)
 		var shapes: Array[Array] = []
-		if shaped:
+		if new_hand:
+			for key: String in HandShapes.VIEW_KEYS:
+				var posed: Array = _compact(HandShapes.shape(source, key) if HandShapes.fits(source) else _points_only(source), kept)
+				posed[Mesh.ARRAY_INDEX] = null
+				shapes.append(posed)
+			var bent: Array = _compact(HandShapes.elbow(source, "R") if HandShapes.fits(source) else _points_only(source), kept)
+			bent[Mesh.ARRAY_INDEX] = null
+			shapes.append(bent)
+		elif shaped:
 			var rest: Transform3D = rig.get_bone_global_rest(rig.find_bone(HAND_BONE))
 			Grip.bind_thumb(arrays, instance.skin, rest)
 			shapes = [Grip.surface_pose(arrays, instance.skin, rest, false),
@@ -367,6 +388,14 @@ func _extract_right_arm(instance: MeshInstance3D, rig: Skeleton3D, shaped: bool)
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes, {}, flags)
 		result.surface_set_material(result.get_surface_count() - 1, instance.mesh.surface_get_material(surface))
 	return result
+
+
+static func _points_only(source: Array) -> Array:
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	for slot: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT]:
+		out[slot] = source[slot]
+	return out
 
 
 ## kept(면 번호)가 쓰는 정점만 모은 새 면 배열. 정점마다 붙는 배열(위치·법선·UV·뼈·가중치…)은 같은 순서로 줄인다.

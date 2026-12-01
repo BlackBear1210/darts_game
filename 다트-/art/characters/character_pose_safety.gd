@@ -1,6 +1,7 @@
 extends RefCounted
 ## 승인 몸의 긴 목·큰 손에 맞춘 자세 제약. 원본 메시/기본 자세는 바꾸지 않는다.
 ## 팔은 현재 팔꿈치가 굽는 평면을 유지하며 옷 바깥으로만 옮긴다.
+const Joints = preload("res://art/characters/character_joints.gd")
 var _rig: Skeleton3D
 var _neck: int
 var _head: int
@@ -8,6 +9,7 @@ var _arms: Array = []
 var _capsules: Array = []
 var _world_capsules: Array = []
 var _legs:Array=[]
+var _model:Node3D
 var _physical_fall:bool=false
 static var _bounds_cache:Dictionary={}
 const NECK_LIMIT: float = 0.18
@@ -15,6 +17,7 @@ var wrist_limit: float = 1.13
 
 func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 	_rig=rig
+	_model=model
 	_physical_fall=physical_fall
 	_neck=rig.find_bone("neck")
 	_head=rig.find_bone("head")
@@ -78,6 +81,13 @@ func apply() -> void:
 		var a:Vector3=_rig.get_bone_global_pose(cap[0]).origin
 		var axis:Vector3=_rig.get_bone_global_pose(cap[1]).origin-a
 		_world_capsules.append([a,axis,maxf(axis.length_squared(),0.00001),cap[2]])
+	# 허리에서 튀어나온 꾸미기 소품(튜브)도 팔이 피한다(art/characters/outfit_extras.gd GUARDS).
+	for guard:Array in _model.get_meta(&"outfit_guards",[]):
+		var bone:int=_rig.find_bone(guard[0])
+		var place:Transform3D=_rig.get_bone_global_pose(bone)*_rig.get_bone_global_rest(bone).affine_inverse()
+		var a:Vector3=place*(guard[1] as Vector3)
+		var axis:Vector3=place*(guard[2] as Vector3)-a
+		_world_capsules.append([a,axis,maxf(axis.length_squared(),0.00001),guard[3]])
 	for arm:Dictionary in _arms:
 		_limit_wrist(arm.bones[1],arm.bones[2])
 		for i in range(10 if _physical_fall else 6):
@@ -128,7 +138,7 @@ func _bounds(model:Node3D,bone:int,part:String="Body") -> Array:
 	var upper:=Vector3(-INF,-INF,-INF)
 	var matches := PackedByteArray()
 	for i in range(mesh.skin.get_bind_count()):
-		matches.append(int(_rig.find_bone(mesh.skin.get_bind_name(i)) == bone))
+		matches.append(int(_rig.find_bone(Joints.owner_of(str(mesh.skin.get_bind_name(i)))) == bone))
 	for surface in range(mesh.mesh.get_surface_count()):
 		var a:Array=mesh.mesh.surface_get_arrays(surface)
 		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]

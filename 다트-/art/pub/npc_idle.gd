@@ -43,6 +43,7 @@ var reaching: bool = false
 var roaming: bool = false
 var talking: bool = false
 
+const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const MugMotion = preload("res://art/characters/mug_motion.gd")
 var _mug: Node3D
 var _mug_base: Vector3
@@ -170,7 +171,8 @@ func _process(delta: float) -> void:
 			_motion.pointing = reaching
 			_motion.drinking = 0.0
 		4:
-			_motion.drinking = _smoke_lift(ratio)
+			# 마시기 박자(drink_curve)의 들어 올리는 구간(0~0.25)만 쓴다 — 예전엔 1.0 을 넣어, 물고 있어야 할 동안 팔이 내려갔다.
+			_motion.drinking = _smoke_lift(ratio) * 0.25
 	if _mug != null:
 		var progress := _motion.drinking
 		var grip := smoothstep(0.0,0.08,progress)*(1.0-smoothstep(0.92,1.0,progress))
@@ -442,13 +444,18 @@ func _place_cigar() -> void:
 		return
 	if not is_instance_valid(_puff) or not _puff.is_inside_tree():
 		return
-	var lift: float = _motion.drinking
+	var lift: float = clampf(_motion.drinking * 4.0, 0.0, 1.0)
 	var hand: Transform3D = _skeleton.global_transform * _skeleton.get_bone_global_pose(_hand)
 	var forward: Vector3 = -global_basis.z
 	var right: Vector3 = global_basis.x
 	# 불 붙은 끝이 몸 바깥 앞쪽(앞 + 오른쪽)을 보고, 입에 물 때는 꽁무니가 입 쪽으로 오게 손 앞에 반 길이만큼 내민다.
 	var out: Vector3 = (forward * (0.55 + 0.45 * lift) + right * (0.75 - 0.45 * lift) + Vector3(0, 0.15, 0)).normalized()
-	_cigar.global_transform = Transform3D(Basis.looking_at(-out, Vector3.UP), hand.origin + out * (CIGAR_HALF * 0.6) + Vector3(0, 0.015, 0))
+	# 엄지와 검지가 만나는 점에 끼운다(예전엔 손목 자리라 시가가 손목을 뚫었다). 입에 물 때는 꽁무니가 입을 본다.
+	var pinch: Vector3 = hand * (PropGrip.Grip.PALM * PropGrip.PINCH)
+	var mouth: Vector3 = MugMotion.mouth(_motion)
+	var mouthed: float = smoothstep(0.6, 1.0, lift)
+	out = out.lerp((pinch - mouth).normalized(), mouthed).normalized()
+	_cigar.global_transform = Transform3D(Basis.looking_at(-out, Vector3.UP), pinch + out * lerpf(CIGAR_HALF * 0.45, CIGAR_HALF - minf(pinch.distance_to(mouth), 0.11) - 0.012, mouthed))
 	if _head >= 0:
 		var head: Transform3D = _skeleton.global_transform * _skeleton.get_bone_global_pose(_head)
 		_puff.global_position = head.origin + forward * 0.1 + Vector3(0, 0.02, 0)

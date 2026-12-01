@@ -55,6 +55,10 @@ var _legs: Array = []
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 var prop_grip: PropGrip
 var pose_safety: RefCounted
+## 승인 몸이 앉은 자세(character_seat_pose.gd). 있으면 seat_legs 때 예전 _seat_leg 대신 쓴다.
+var seat_pose: RefCounted
+## 놀고 있는 손을 허벅지에 얹는 비율(0~1). CharacterMotion 이 넣는다.
+var seat_hands := 0.0
 
 
 ## 팔 하나의 덧씌운 자세. 회전만 덮어쓴다(팔 뼈는 위치 이동이 없다).
@@ -133,7 +137,9 @@ func _process_modification() -> void:
 			var bone: int = _pin_bones[index]
 			rig.set_bone_pose_position(bone, rig.get_bone_pose_position(bone).lerp(_pin_positions[index], seat_pin))
 			rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(_pin_rotations[index], seat_pin))
-	if seat_legs > 0.001:
+	if seat_legs > 0.001 and seat_pose != null:
+		seat_pose.body(self, seat_legs)
+	elif seat_legs > 0.001:
 		for leg: Array in _legs:
 			_seat_leg(rig, leg[0], leg[1], leg[2], leg[3])
 	# 오른쪽(+X)으로 기우는 것은 앞에서 봤을 때 모델 Z 축 음의 방향 회전이다.
@@ -146,6 +152,8 @@ func _process_modification() -> void:
 		_reach_right_hand(rig)
 	if pose_safety != null:
 		pose_safety.apply()
+	if seat_pose != null and seat_hands > 0.001:
+		seat_pose.hands(self, Vector2(1.0 - maxf(left.weight, prop_grip.card), 1.0 - maxf(right.weight, prop_grip.mug)) * seat_hands)
 	if prop_grip != null:
 		prop_grip.apply(self)
 

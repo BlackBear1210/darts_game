@@ -17,8 +17,11 @@ const HAND := "hand.R"
 ## 손목이 옆으로 거의 90° 꺾였다 — 손목 살이 S 자로 접히고 가늘게 말려 들어갔다(선형 블렌드 스키닝의 부피 줄어듦).
 ## 해결(사람 손목 정상 범위 — 굽힘·젖힘 약 60~75°, 엄지 쪽 약 15~20°, 새끼 쪽 약 30°)보다 조금 좁게 자르고,
 ## 넘치는 각은 아래팔 방향(= 팔꿈치 자리)이 맡는다. 비틀림은 손목에 두지 않고 아래팔 뼈가 모두 가진다(twist_share = 1).
-const WRIST_FLEX: float = 40.0
-const WRIST_EXTEND: float = 40.0
+## [2026-11-30] 젖힘·굽힘 40° → 25°(소품). 다트 손은 더 좁다(first_person_hand_view.gd wrist_hold·wrist_snap).
+const WRIST_FLEX: float = 25.0
+const WRIST_EXTEND: float = 25.0
+## 손목을 더 좁히지 않을 때(limit_forearm 의 limit 기본값).
+const FREE := Vector3(0.0, 180.0, 180.0)
 const WRIST_RADIAL: float = 10.0
 const WRIST_ULNAR: float = 20.0
 
@@ -102,17 +105,18 @@ static func pose(rig: Skeleton3D, c: Chain, elbow: Vector3, wrist: Vector3, hing
 ##   hand    손 뼈 방향(회전, 부르는 쪽 좌표)
 ##   want    팔이 가고 싶은 방향(손목 → 팔꿈치, 같은 좌표) — 어깨를 고정해 푼 팔꿈치 쪽
 ##   neutral 손 뼈 기준 쉬는 자세 방향(Chain.wrist_neutral)
+##   limit   이 자세에서 더 좁힐 한계(도) [가운데, 굽힘·젖힘 여유, 옆 여유]. FREE 면 사람 손목 범위 그대로.
 ##   palm    손 뼈 기준 손바닥 축(x = 새끼 → 엄지, y = 손목 → 손끝, z = 손바닥 안쪽 — approved_dart_grip.PALM)
 ## 손바닥 축으로 본 굽힘(손바닥 쪽·손등 쪽)과 옆 꺾임(엄지 쪽·새끼 쪽)을 따로 잘라 다시 만든다.
-static func limit_forearm(hand: Basis, want: Vector3, neutral: Vector3, palm: Basis) -> Vector3:
+static func limit_forearm(hand: Basis, want: Vector3, neutral: Vector3, palm: Basis, limit: Vector3 = FREE) -> Vector3:
 	var to_palm: Basis = (hand * palm).orthonormalized()
 	var v: Vector3 = (to_palm.inverse() * want).normalized()
 	var n: Vector3 = (palm.orthonormalized().inverse() * neutral).normalized()
 	# 방향 = Rz(옆) · Rx(굽힘) · (0, −1, 0). 굽힘 a 가 작아지면 손바닥 쪽(굽힘), 옆 b 가 작아지면 엄지 쪽(요측).
 	var a0: float = asin(clampf(-n.z, -1.0, 1.0))
 	var b0: float = atan2(n.x, -n.y)
-	var a: float = clampf(asin(clampf(-v.z, -1.0, 1.0)), a0 - deg_to_rad(WRIST_FLEX), a0 + deg_to_rad(WRIST_EXTEND))
-	var b: float = clampf(wrapf(atan2(v.x, -v.y) - b0, -PI, PI), -deg_to_rad(WRIST_RADIAL), deg_to_rad(WRIST_ULNAR)) + b0
+	var a: float = clampf(asin(clampf(-v.z, -1.0, 1.0)), a0 + deg_to_rad(maxf(-WRIST_FLEX, limit.x - limit.y)), a0 + deg_to_rad(minf(WRIST_EXTEND, limit.x + limit.y)))
+	var b: float = clampf(wrapf(atan2(v.x, -v.y) - b0, -PI, PI), -deg_to_rad(minf(WRIST_RADIAL, limit.z)), deg_to_rad(minf(WRIST_ULNAR, limit.z))) + b0
 	return (to_palm * Vector3(cos(a) * sin(b), -cos(a) * cos(b), -sin(a))).normalized()
 
 

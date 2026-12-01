@@ -36,7 +36,7 @@ void fragment() {
 		vec3 hair_c = hair_new * clamp(lum / hair_ref_lum, 0.45, 1.9);
 		vec3 outc = mix(c, c * skin_mul, skin_w * (1.0 - hair_w));
 		outc = mix(outc, hair_c, hair_w);
-		if (all_skin) { outc = skin_new; }
+		if (all_skin) { outc = skin_new * COLOR.rgb; }
 		ALBEDO = outc;
 		ROUGHNESS = 0.88;
 		SPECULAR = 0.35;

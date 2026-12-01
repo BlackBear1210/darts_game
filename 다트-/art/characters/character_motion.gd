@@ -69,7 +69,10 @@ const DRINK_HEAD_BACK := 0.45
 ## 손 IK 목표: 두 눈 사이에서 오른손목까지(모델 기준 m — 오른쪽 +X, 위 +Y, 앞 -Z). 눈 메시(Eye_L·Eye_R)가 있는 모델만 쓴다.
 ## 조준은 다트가 오른눈 앞에 오게, 마시기는 컵이 입에 닿게 잡았다(2026-11-16 원본 디자인 몸 기준).
 const AIM_REACH := Vector3(0.10, -0.07, -0.12)
-const DRINK_REACH := Vector3(0.03, -0.215, -0.10)
+const DRINK_REACH := Vector3(0.13, -0.33, -0.20)
+## [2026-11-30 요청 "마시는 모션이 코에 들어간다"] 빈손으로 마시는 몸짓(잔이 없는 손님·시가)에서 엄지와 검지가 닿는 점(입에서, 모델 기준 m).
+## 예전엔 손목이 입 자리까지 와서 편 손이 코를 뚫었다 → 잔을 쥔 것처럼 손을 오므려 입 오른쪽 앞에서 멈춘다(잔 쥐기와 같은 IK).
+const DRINK_PINCH := Vector3(0.045, -0.020, -0.085)
 ## 던지기에서 손이 얼굴 앞을 떠나는 순간(놓는 39프레임). 그때까지 IK 를 풀어 휘두름이 모션 그대로 나간다.
 const THROW_RELEASE := 39.0 / 30.0
 const BLINK_EVERY := 3.4
@@ -104,6 +107,8 @@ var clip := ""
 var emote_clip: String = ""
 
 var _approved_walk_sit: bool = false
+## 빈손 마시기 손 무게(0~1).
+var _bare_drink: float = 0.0
 var _model: Node3D
 var _player: AnimationPlayer
 var _layer: CharacterPoseLayer
@@ -147,6 +152,7 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 	if _approved_walk_sit:
 		_layer.pose_safety = preload("res://art/characters/character_pose_safety.gd").new(rig,model)
 		_layer.prop_grip = preload("res://art/characters/character_prop_grip.gd").new(rig,model)
+		_layer.seat_pose = preload("res://art/characters/character_seat_pose.gd").new(rig, _layer.prop_grip)
 	_setup_seat_pin(rig, path)
 	_setup_reach(rig)
 	# 네 명이 같은 박자로 숨쉬고 깜빡이지 않게 자리마다 시작 시각을 다르게 준다.
@@ -211,8 +217,11 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	var pin_target: float = 1.0 if posture == Posture.SEAT and not emote_clip.is_empty() else 0.0
 	_layer.seat_pin = lerpf(_layer.seat_pin, pin_target, 1.0 - exp(-SEAT_PIN_RATE * delta))
 	_update_body(speed_ratio, posture, airborne)
-	var rest_arms := _approved_walk_sit and (posture == Posture.SEAT or standing_at_attention) and emote_clip.is_empty()
+	var rest_arms := _approved_walk_sit and standing_at_attention and posture != Posture.SEAT and emote_clip.is_empty()
 	_layer.seated_arms = lerpf(_layer.seated_arms, float(rest_arms), amount)
+	# 앉아서 놀고 있는 손은 허벅지 위에(character_seat_pose.gd). 만세·가리키기는 오른팔 무게가, 카드는 왼팔 무게가 이긴다.
+	var rest_hands: bool = posture == Posture.SEAT and emote_clip.is_empty()
+	_layer.seat_hands = lerpf(_layer.seat_hands, float(rest_hands), 1.0 - exp(-SEAT_LEGS_RATE * delta))
 	var drink: Vector2 = CharacterRig.drink_curve(drinking)
 	if not emote_clip.is_empty():
 		_layer.right.follow(_layer.right.pose, 0.0, amount)
@@ -222,23 +231,38 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	_update_left_arm(amount)
 	if _layer.pose_safety != null:
 		_layer.pose_safety.wrist_limit = lerpf(1.13, deg_to_rad(16.0),
-			maxf(_layer.seated_arms, maxf(_layer.left.weight, _layer.right.weight)))
+			maxf(maxf(_layer.seated_arms, _layer.seat_hands), maxf(_layer.left.weight, _layer.right.weight)))
 	var head_pitch: float = 0.0 if not emote_clip.is_empty() else clampf(look_pitch * 0.6, -0.45, 0.5) + drink.y * DRINK_HEAD_BACK
 	_layer.look_pitch = lerpf(_layer.look_pitch, head_pitch, amount)
 	_layer.lean = lean
 	_layer.head_tilt = head_tilt
 	# 앉아 있으면 허벅지는 방석 위 수평, 발은 의자 발걸이 위(2026-11-08 — 모션 그대로면 무릎이 방석을 뚫는다).
-	# 승인한 새 앉기에는 기존 낮은 의자용 다리 보정을 덮어쓰지 않는다.
-	var seat_leg_target: float = 1.0 if posture == Posture.SEAT and not _approved_walk_sit else 0.0
+	# 승인 몸은 character_seat_pose.gd 가 다리·윗몸·손을 놓는다(2026-11-30).
+	var seat_leg_target: float = 1.0 if posture == Posture.SEAT else 0.0
 	_layer.seat_legs = lerpf(_layer.seat_legs, seat_leg_target, 1.0 - exp(-SEAT_LEGS_RATE * delta))
 	_layer.head_scale = lerpf(_layer.head_scale, head_scale, minf(1.0, delta * HEAD_SCALE_RATE))
 	if _layer.prop_grip != null:
 		var grip := _layer.prop_grip
 		grip.card = _layer.left.weight if holding_cards else lerpf(grip.card,0.0,amount)
 		grip.dart = _layer.right.weight if aiming and _throw_time < 0 and mug_weight == 0.0 else 0.0
+		# 던진 뒤 손가락: 예전엔 다트를 놓는 첫 프레임에 손이 확 펴졌다 → 휘두르며 놓는 순간(THROW_RELEASE)까지 부드럽게 편다.
+		grip.opening = 1.0 - smoothstep(THROW_START, THROW_RELEASE, _throw_time) if _throw_time >= 0.0 else 0.0
 		grip.pitch = look_pitch
 		grip.mug = mug_weight
 		grip.mug_frame = mug_frame
+		_bare_drink = 0.0 if mug_weight > 0.0 else lerpf(_bare_drink, drink.x if emote_clip.is_empty() and not aiming else 0.0, amount)
+		if _bare_drink > 0.01:
+			# 손에 든 것이 없을 때만: 잔이 있다고 치고 입 앞에 손을 둔다.
+			var facing: Basis = _model.global_basis.orthonormalized()
+			var at: Vector3 = preload("res://art/characters/mug_motion.gd").mouth(self) + _model.global_basis * DRINK_PINCH
+			grip.mug = _bare_drink
+			grip.mug_frame = Transform3D(facing, at - facing * grip.handle)
+			grip.hold_up = Vector3(-0.15, 1.0, 0.12 + 0.35 * drink.y)
+			grip.wide = false
+			grip.bare = true
+		elif grip.bare:
+			grip.bare = false
+			grip.hold_up = Vector3.UP
 	elif is_instance_valid(_card_fan):
 		_card_fan.position = _model.to_local(_card_socket.global_position)
 	_blink()
@@ -305,7 +329,8 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 			_player.seek(fmod(_seed, _player.get_animation(next).length), true)
 			# 처음부터 앉아 있던 사람(봇·NPC)은 다리도 바로 앉은 자세다.
 			if next == SEATED:
-				_layer.seat_legs = 0.0 if _approved_walk_sit else 1.0
+				_layer.seat_legs = 1.0
+				_layer.seat_hands = 1.0
 	if moving:
 		_player.speed_scale = clampf(speed_ratio * WALK_RATE, WALK_RATE_MIN, WALK_RATE_MAX)
 	else:

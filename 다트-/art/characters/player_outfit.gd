@@ -18,13 +18,14 @@ const RoundKit = preload("res://art/pub/round_kit.gd")
 const PubParts = preload("res://art/pub/pub_parts.gd")
 const CigarSmoke = preload("res://art/pub/cigar_smoke.gd")
 const SHIRT_SHADER := preload("res://art/characters/shirt_tint.gdshader")
+const Extras = preload("res://art/characters/outfit_extras.gd")
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
 
 ## 꾸미기 칸: [키, 화면 이름, 고를 것 이름들]. 순서 = 꾸미기 방 오른쪽 패널의 줄 순서. 번호 0 은 늘 "없음"(또는 기본).
 ## 새 물건은 목록 맨 뒤에 붙인다(앞에 끼우면 저장된 번호가 다른 물건을 가리킨다).
 const SLOTS: Array = [
-	["hat", "모자", ["없음", "중절모", "야구 모자", "비니", "실크햇", "밀짚모자"]],
-	["eyes", "안경", ["없음", "동그란 안경", "선글라스", "주황 색안경"]],
+	["hat", "모자", ["없음", "중절모", "야구 모자", "비니", "실크햇", "밀짚모자", "왕관", "파티 고깔", "요리사 모자", "카우보이 모자", "고양이 귀", "토끼 귀", "천사 고리"]],
+	["eyes", "안경", ["없음", "동그란 안경", "선글라스", "주황 색안경", "하트 선글라스", "별 선글라스", "스노클", "안대"]],
 	["mustache", "콧수염", ["없음", "말린 콧수염", "두툼한 콧수염"]],
 	["cigar", "시가", ["없음", "시가 물기"]],
 	["watch", "시계", ["없음", "금시계", "은시계", "전자시계"]],
@@ -33,7 +34,12 @@ const SLOTS: Array = [
 	# 2026-11-27 캐릭터 3안. 순서 = character_looks.gd IDS(base·jun·som·on). 캐릭터 칸이 없는 옛 저장 파일은 0(기본)으로 열린다.
 	["character", "캐릭터", ["기본", "준", "솜", "온"]],
 	# 2026-11-28 헤어 부품. 순서 = character_looks.gd HAIRS. 0 = 캐릭터 기본 헤어(기본 캐릭터면 승인 모델 그대로).
-	["hair", "헤어", ["캐릭터 기본", "웨이브", "삐죽 숏컷", "단발", "짧은 곱슬", "스포츠 컷", "포니테일", "올림머리"]],
+	["hair", "헤어", ["캐릭터 기본", "웨이브", "삐죽 숏컷", "단발", "짧은 곱슬", "스포츠 컷", "포니테일", "올림머리", "앞머리 쓸어올림", "옆 올림머리", "납작머리", "대머리"]],
+	# 2026-11-30 꾸미기 소품(art/characters/outfit_extras.gd). 0 = 없음.
+	["ears", "머리 장식", ["없음", "헤드셋", "게이밍 헤드셋", "꽃핀", "흡착 다트", "링 귀걸이"]],
+	["neck", "목", ["없음", "목도리", "나비넥타이", "금 목걸이", "꽃목걸이", "반다나"]],
+	["waist", "허리", ["없음", "도넛 튜브", "오리 튜브", "수박 튜브", "챔피언 벨트", "힙색"]],
+	["back", "등", ["없음", "배낭", "천사 날개", "박쥐 날개", "태엽 열쇠", "다트 통"]],
 ]
 ## 옷 색(위 "shirt" 이름과 같은 순서). 0 = 원래 그림 색(다시 칠하지 않음).
 const SHIRT_COLORS: Array[Color] = [Color("3d2738"), Color("b8343a"), Color("dd7a2c"), Color("e3c043"), Color("3f9a55"),
@@ -42,6 +48,8 @@ const PANTS_COLORS: Array[Color] = [Color("41404d"), Color("34363d"), Color("777
 ## 모자 색(야구 모자·비니). 자리 색과 헷갈리지 않게 차분한 색.
 const CAP_COLOR := Color("2f5f8f")
 const BEANIE_COLOR := Color("c8643c")
+## 대머리일 때 모자를 내리는 길이(m).
+const BALD_HAT_DROP: float = 0.055
 ## 시가: 오른쪽 입꼬리(뼈대 공간, 머리뼈 받침 좌표). 콧수염 가운데(−0.012, 1.372, −0.205) 바로 아래 옆.
 const CIGAR_MOUTH := Vector3(0.03, 1.343, -0.2)
 ## 시가 길이(m) — RG Poly 시가(0.21m)를 0.6배.
@@ -54,6 +62,11 @@ const WATCH_RADIUS: float = 0.036
 static var _shirt_materials: Dictionary = {}
 static var _modular_shirt_materials: Dictionary = {}
 static var _pants_variants: Dictionary = {}
+
+
+## 봇이 새 소품을 두르는 비율(한 칸마다). 예전 칸보다 낮게 — 너무 요란하지 않게.
+const EXTRA_CHANCE: float = 0.22
+const EXTRA_SLOTS: Array[String] = ["ears", "neck", "waist", "back"]
 
 
 ## 빈 값·옛 값·남이 보낸 이상한 값을 목록 안으로 맞춘다(방장이 받은 값도 이것을 거친다).
@@ -71,7 +84,8 @@ static func random_look(rng: RandomNumberGenerator) -> Dictionary:
 	var look: Dictionary = {}
 	for slot: Array in SLOTS:
 		var count: int = (slot[2] as Array).size()
-		look[slot[0]] = rng.randi_range(1, count - 1) if rng.randf() < 0.5 else 0
+		var chance: float = EXTRA_CHANCE if EXTRA_SLOTS.has(slot[0]) else 0.5
+		look[slot[0]] = rng.randi_range(1, count - 1) if rng.randf() < chance else 0
 	look["shirt"] = rng.randi_range(0, SHIRT_COLORS.size() - 1)
 	# 봇도 캐릭터를 고른다(기본 포함 네 가지 고르게). 캐릭터 옷이 보이게 옷 색은 대개 "기본"으로 둔다.
 	look["character"] = rng.randi_range(0, CharacterLooks.IDS.size() - 1)
@@ -97,14 +111,19 @@ static func dress(model: Node3D, look: Dictionary) -> void:
 	# 캐릭터를 먼저 입힌다(몸·옷 메시가 바뀐다) → 그 위에 옷 색·바지·모자·안경·수염·시가·시계.
 	# 모자를 쓰면 새 머리 윗부분을 모자 속으로 눌러 넣는다. 옷 색을 고르면 상의 색과 같은 깃 조각도 같은 색.
 	var shirt: int = int(clean.shirt)
-	CharacterLooks.apply(model, int(clean.character), int(clean.hat) > 0, SHIRT_COLORS[shirt] if shirt > 0 else null, int(clean.hair))
+	CharacterLooks.apply(model, int(clean.character), int(clean.hat) > 0 and not Extras.HEADBAND_HATS.has(int(clean.hat)), SHIRT_COLORS[shirt] if shirt > 0 else null, int(clean.hair))
 	tint_shirt(model, shirt)
 	_fit_pants(model, int(clean.pants))
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skeleton == null:
 		return
 	var head: Node3D = NpcOutfit.on_bone(skeleton, "head")
-	hat(_fitted_head(model, head, "hat"), int(clean.hat))
+	var hat_seat: Node3D = _fitted_head(model, head, "hat")
+	if CharacterLooks.hair_id(int(clean.character), int(clean.hair)) == "bald" and hat_seat != head:
+		# 대머리는 머리카락이 없어 모자가 떠 보인다 → 두피까지 내려 씌운다.
+		# 파티 고깔(7)은 좁아서 덜 내린다(다 내리면 이마가 챙을 뚫는다).
+		hat_seat.position.y -= BALD_HAT_DROP if int(clean.hat) != 7 else BALD_HAT_DROP * 0.45
+	hat(hat_seat, int(clean.hat))
 	var approved: bool = model.has_meta("face_anchors")
 	if approved:
 		_approved_face_outfit(head, clean)
@@ -116,6 +135,8 @@ static func dress(model: Node3D, look: Dictionary) -> void:
 		2: _thick_mustache(mouth)
 	if int(clean.watch) > 0:
 		_watch(skeleton, int(clean.watch), 0.75 if model.find_child("Top_01", true, false) != null else 1.0)
+	if approved:
+		Extras.dress(model, skeleton, clean)
 
 
 static func _legacy_face_outfit(model: Node3D, head: Node3D, clean: Dictionary) -> void:
@@ -131,7 +152,7 @@ static func _legacy_face_outfit(model: Node3D, head: Node3D, clean: Dictionary) 
 ## 승인 모델의 앞면(-Z) 표면을 기준으로 맞춘 안경과 입 주변 소품.
 static func _approved_face_outfit(head: Node3D, look: Dictionary) -> void:
 	var glasses: int = int(look.eyes)
-	if glasses > 0:
+	if glasses > 0 and glasses < 4:
 		var rim_color: String = "a8712c" if glasses == 3 else "29242a"
 		var frame := RoundKit.clay("approved_eyewear_" + rim_color, rim_color, 0.45, 0.25)
 		var radius: float = 0.042 if glasses == 1 else 0.047
@@ -228,6 +249,7 @@ static func undress(model: Node3D) -> void:
 	_fit_pants(model, 0)
 	# 캐릭터 메시를 원래 승인 모델 메시로 돌리고 새 머리·덧댄 조각을 뗀다.
 	CharacterLooks.apply(model, 0)
+	model.remove_meta(Extras.GUARD_META)
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skeleton == null:
 		return
@@ -363,6 +385,7 @@ static func hat(head: Node3D, index: int) -> void:
 		3: NpcOutfit.beanie(head, BEANIE_COLOR)
 		4: _top_hat(head)
 		5: _straw_hat(head)
+		6, 7, 8, 9: Extras.hat(head, index)
 
 
 ## 실크햇: 넓은 챙 + 높은 원통 + 자주 띠.

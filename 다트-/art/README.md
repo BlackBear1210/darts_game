@@ -42,7 +42,7 @@ blender --background --factory-startup --python character_assets/approved_game_c
 - 승인 원본은 수정하지 않는다. 전체 균일 배치로 키1.8m·정면-Z·바닥0을 맞추며 얼굴 비율·기본 형태·UV·법선은 보존한다. 머리·눈이 포함된 Body, Top_01, Bottom_01, Shoes_01 총4개 독립 표시 메시다.
 - 22개 승인 변형 뼈 + 44개 게임 호환 보조 뼈, 동작27개. 승인 Walk/Sit_Down/Sit_Idle/Stand_Up과 기존 게임용 추가 모션을 제공한다. 게임 의자 별칭3개는 원래 앉기 회전을 유지하고 전체 배치만 맞춘다.
 - 가져오기 설정 `meshes/generate_lods=false`, `meshes/force_disable_compression=true`, `animation/fps=24`, `animation/remove_immutable_tracks=false`를 유지한다. 압축/LOD로 승인 외형을 다시 바꾸거나 상수 트랙을 제거하지 않는다.
-- `approved_walk_sit` 메타데이터가 기존 낮은 의자용 다리 보정을 끄고 승인 앉기를 사용하게 한다. 앉은 감정표현에는 승인 골반·다리를 고정한다. 얼굴 기준점은 꾸미기/손 IK에만 쓰며 얼굴 메시를 수정하지 않는다.
+- `approved_walk_sit` 메타데이터가 기존 낮은 의자용 다리 보정을 끄고 승인 앉기를 사용하게 한다. 앉은 감정표현에는 승인 골반·다리를 고정한다. 2026-12-01 부터 앉은 다리·윗몸·손은 `characters/character_seat_pose.gd` 가 놓는다(승인 앉기 위에 덮음). 얼굴 기준점은 꾸미기/손 IK에만 쓰며 얼굴 메시를 수정하지 않는다.
 - F5 경기에서 내 오른손은 화면 오른쪽 아래의 2D 그림으로 보인다. 다트를 놓으면 편 손 그림으로 바뀌고 3D 다트가 손끝에서 출발한다. 다른 플레이어는 승인된 캐릭터의 3D 투척 모션을 본다.
 - 실제 게임 화면/검증/한계는 `작업기록/2026-11-19_승인리깅_게임적용.md`와 저장소 루트 `output/character_nude_base_20261116/game_apply_20261119/`를 따른다.
 

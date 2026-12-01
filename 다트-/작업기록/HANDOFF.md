@@ -1,3 +1,16 @@
+# 2026-12-01 · 캐릭터 재제작(준·솜·온)
+
+- 준·솜·온의 몸 모양은 이제 `character_look_data.res` 의 `clean` 칸(머리·팔·상의·바지·깃·헤어·대머리 두피·손 모양)에서 온다. 승인 모델은 뼈·애니메이션·소켓만 쓰고 메시는 통째로 갈아 끼운다(`CharacterLooks._clean_*`). `.res` 는 생성물 — 손으로 고치지 않는다. 굽는 도구는 저장소 밖(디자인 담당 PC `C:\Users\Public\darty_char_lab`)이다.
+- **보조 관절 `jx_*`** (`character_joints.gd`)는 실행 중에 뼈대에 붙는다. 뼈 이름으로 팔·다리를 고르는 코드를 새로 쓰면 `Joints.owner_of(이름)` 으로 원래 뼈 이름을 얻을 것(안 그러면 팔꿈치·손목 살이 빠진다). `BONES`·`LEG_BONES` 순서는 자료와 묶여 있어 바꾸지 않는다.
+- 손 모양은 블렌드 셰이프다. 3인칭 = RightGrip·LeftPinch·RightLarge·ElbowR·ElbowL, 1인칭 = `HandShapes.VIEW_SHAPES` 9개 + ElbowR. 한 메시의 면은 셰이프 수가 같아야 한다(`HandShapes.same` 으로 채움).
+- **1인칭 손목을 더 꺾지 말 것.** 한계는 `first_person_hand_view.gd` 의 `wrist_hold`·`wrist_snap`·`wrist_prop`·`wrist_sip`·`wrist_pour`. 모양이 마음에 안 들면 손이 아니라 아래팔(팔꿈치 자리)을 옮긴다. `roll_offset` 을 크게 돌리면 다시 손목이 40도 넘게 젖혀진다.
+- 앉은 자세는 `character_seat_pose.gd` 한 곳. 발바닥 높이 `SOLE_DROP` 과 `RoomKit.SEATED_SOLE_DROP` 은 **같은 값**이어야 한다. 바꾸면 `pub_game.tscn` 의 FootRing 9개도 다시 만들 것.
+- 꾸미기 칸(`PlayerOutfit.SLOTS`)과 헤어(`CharacterLooks.HAIRS`)는 **뒤에만** 붙인다(저장·네트워크 번호). 새 소품 = `outfit_extras.gd` 함수 하나 + `SLOTS` 이름 + `PlayerWallet.PRICES` 값. 새 칸이면 `wardrobe.gd ICON_SHOTS` 도.
+- 몸통에서 튀어나온 소품은 `outfit_extras.gd GUARDS` 에 막대를 적어야 팔이 피한다.
+- 남은 것: 기본 캐릭터·펍 손님의 3인칭 팔·윗바지와 예전 헤어 7개는 예전 방식 · 온 피부색 결정 · 소품 가격은 어림값. [파일별 기록](2026-12-01_캐릭터재제작_손목_앉은자세_대머리_꾸미기31종.md)
+
+---
+
 # 2026-11-30 · 점프 높이 = Space 누른 시간
 
 - 조작 dict 의 `"jump_held"`(bool)가 높이를 정한다. **봇·자동 점프는 이 키를 넣지 말 것** — 없으면 최대 높이다. 사람 입력(GameView·F6 local_input)만 Space 누름 상태를 넣는다.

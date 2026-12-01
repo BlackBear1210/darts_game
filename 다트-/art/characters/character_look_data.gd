@@ -24,3 +24,6 @@ extends Resource
 ##   {"id": 키, "kind": "hair"|"extra", "color": 색표 키, "bone": 뼈 이름, "shade": 면마다 밝기 흔들기,
 ##    "v": PackedVector3Array, "t": PackedInt32Array(세 개씩 = 삼각형, Godot 앞면 순서)}
 @export var parts: Array[Dictionary] = []
+
+## [2026-11-30 새 메시] 손으로 짠 케이지를 세분한 머리·목(한 장), 다린 팔, 줄인 상의, 나눈 바지, 두께 있는 깃·소맷단, 새 헤어.
+@export var clean: Dictionary = {}

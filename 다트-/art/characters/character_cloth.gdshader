@@ -23,42 +23,38 @@ vec3 jun_top(vec3 p) {
 	vec3 col = c_main.rgb;
 	float front = smoothstep(-0.005, -0.04, p.z);
 	float strip = sd_box(p.xy, vec2(0.006, 1.02), vec2(0.026, 0.26));
+	// 깃 사이로 보이는 속셔츠: 목으로 갈수록 넓어지는 V.
+	float vee = max(abs(p.x) - min(0.020 + max(0.0, p.y - 1.190) * 0.48, 0.044), p.y - 1.262);
+	strip = min(strip, max(vee, 1.185 - p.y));
 	col = mix(col, c_a.rgb, aa(strip) * front);
-	float pocket = sd_box(p.xy, vec2(-0.094, 0.928), vec2(0.058, 0.080));
-	pocket = max(pocket, -((-0.036 - p.x) + (1.008 - p.y) - 0.028));
-	col = mix(col, c_b.rgb, aa(pocket) * front);
-	float stitch = abs(pocket + 0.006) - 0.0012;
-	col = mix(col, c_b.rgb * 0.72, aa(stitch) * front * aa(pocket));
 	return col;
 }
 
 // 솜: 아이보리 티셔츠(c_main) · 계단형 사선 청록 패널(c_a, 몸통) · 왼쪽 가슴 짙은 청록 주머니(c_b)
 vec3 som_top(vec3 p) {
 	vec3 col = c_main.rgb;
-	float torso = 1.0 - smoothstep(0.17, 0.205, abs(p.x));
+	// 소매와 몸판이 만나는 솔기(원화 자리)에서 또렷하게 나뉜다.
+	float torso = aa(abs(p.x) - (0.158 + 0.20 * max(p.y - 1.165, 0.0)));
 	float front = smoothstep(0.03, -0.03, p.z);
 	// 앞: 캐릭터 오른쪽(+X)은 낮고 왼쪽 어깨로 갈수록 올라가는 계단 사선
-	float yb_front = (p.x > 0.012) ? (1.080 + (0.15 - p.x) * 0.12) : (1.150 + (0.012 - p.x) * 0.55);
+	float yb_front = (p.x > 0.0237) ? (1.086 + (0.155 - p.x) * 0.32) : (1.128 + clamp((0.0237 - p.x) / 0.0132, 0.0, 1.0) * 0.042 + max(0.0105 - p.x, 0.0) * 0.36);
 	float yb_back = 1.105 + (0.15 - p.x) * 0.06;
 	float yb = mix(yb_back, yb_front, front);
 	col = mix(col, c_a.rgb, aa(p.y - yb) * torso);
-	float pocket = sd_box(p.xy, vec2(-0.082, 1.088), vec2(0.040, 0.046));
+	float pocket = sd_box(p.xy, vec2(-0.0755, 1.100), vec2(0.036, 0.038));
 	col = mix(col, c_b.rgb, aa(pocket) * smoothstep(0.0, -0.03, p.z));
-	float flap = sd_box(p.xy, vec2(-0.082, 1.124), vec2(0.040, 0.010));
-	col = mix(col, c_b.rgb * 0.75, aa(flap) * smoothstep(0.0, -0.03, p.z));
 	return col;
 }
 
 // 온: 벽돌색 몸판(c_main) · 양 어깨를 잇는 크림 요크(c_a) · 가운데 짧은 플래킷
 vec3 on_top(vec3 p) {
 	vec3 col = c_main.rgb;
-	float torso = 1.0 - smoothstep(0.215, 0.24, abs(p.x));
-	float yoke_y = 1.172 + 0.32 * max(abs(p.x) - 0.085, 0.0);
+	float torso = aa(abs(p.x) - (0.197 + 0.28 * (p.y - 1.182)));
+	float yoke_y = 1.218 - 0.214 * max(abs(p.x) - 0.036, 0.0);
+	yoke_y = mix(1.190, yoke_y, smoothstep(0.03, -0.03, p.z));
 	col = mix(col, c_a.rgb, aa(yoke_y - p.y) * torso);
-	float placket = sd_box(p.xy, vec2(0.0, 1.12), vec2(0.024, 0.06));
+	float placket = sd_box(p.xy, vec2(0.0, 1.228), vec2(0.0355, 0.080));
 	col = mix(col, c_a.rgb, aa(placket) * smoothstep(0.0, -0.03, p.z));
-	float line = abs(p.x) - 0.0012;
-	col = mix(col, c_a.rgb * 0.8, aa(line) * aa(sd_box(p.xy, vec2(0.0, 1.11), vec2(0.01, 0.05))) * smoothstep(0.0, -0.03, p.z));
 	return col;
 }
 
@@ -69,7 +65,7 @@ void fragment() {
 	else if (pattern == 2) col = som_top(p);
 	else if (pattern == 3) col = on_top(p);
 	else if (pattern == 4) col = mix(c_a.rgb, c_main.rgb, aa(sole_line - p.y));
-	ALBEDO = col;
+	ALBEDO = col * COLOR.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.3;
 }

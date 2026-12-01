@@ -32,6 +32,9 @@ static func place(actor: Node3D, motion: CharacterMotion, base: Vector3, progres
 	var model := motion._model
 	var end := mouth(motion)+model.global_basis*Vector3(0.005,-0.045,-0.063)
 	var frame := Transform3D(model.global_basis.orthonormalized()*Basis(Vector3.RIGHT,0.65*tip),base.lerp(end,curve)+Vector3.UP*0.035*sin(PI*curve))
+	# 잔을 기울이면 손목도 절반쯤 같이 돈다(예전엔 손은 그대로이고 잔만 돌아 손목이 꺾여 보였다).
+	if motion._layer.prop_grip != null:
+		motion._layer.prop_grip.hold_up = Vector3.UP.slerp((motion._layer.get_skeleton().global_basis.inverse() * frame.basis.y).normalized(), 0.6)
 	motion.mug_frame = frame
 	motion.mug_weight = weight
 	return frame
