@@ -484,7 +484,11 @@ static func _cigar(head: Node3D, bite: Vector3 = CIGAR_MOUTH, size: float = 1.0)
 	var glow := StandardMaterial3D.new()
 	glow.resource_name = "MouthCigarEmber"
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = Color(1.9, 0.6, 0.2)
+	# [2026-12-02 사용자 "캐릭터 얼굴이 계속 반짝반짝 빛난다"] 빨강이 1.9 라 방 환경의 번짐 문턱
+	# (glow_hdr_threshold 1.05 — art/pub/room/room_lights.gd)을 넘어, 지름 9mm 짜리 불씨가 얼굴만 한
+	# 하얀 덩어리로 번졌다. 게다가 멀면 한 픽셀보다 작아져 고개를 돌릴 때마다 켜졌다 꺼져 반짝거렸다.
+	# 문턱 아래로 내리면 번짐 없이 주황 불씨로만 보인다(스스로 빛나는 UNSHADED 는 그대로).
+	glow.albedo_color = Color(0.98, 0.42, 0.16)
 	ember.material_override = glow
 	ember.position = Vector3(0, 0, CIGAR_LENGTH)
 	holder.add_child(ember)
