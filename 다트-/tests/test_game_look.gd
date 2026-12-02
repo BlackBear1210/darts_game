@@ -1,6 +1,7 @@
 extends SceneTree
 
 const BoardChaos = preload("res://game/board/board_chaos.gd")
+const LegWeights = preload("res://art/characters/leg_weights.gd")
 ## F5 실제 경기에 디자인(펍 방·다트판·캐릭터·다트)이 제대로 붙었는지 화면 없이 검사한다.
 ##   & $godot --headless --path . --script res://tests/test_game_look.gd
 ## 실패하면 대개 "규칙 좌표(TableView)를 바꾸고 생성기를 다시 안 돌렸다"는 뜻이다:
@@ -115,7 +116,9 @@ func _check_characters_and_rig() -> void:
 				Outfit.dress(worn, {"pants": style})
 				assert(pants.skin == skin and pants.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] != base_vertices)
 			Outfit.undress(worn)
-			assert(pants.mesh == base_mesh and Outfit.sanitize({}).pants == 0)
+			# 벗기면 원래 바지로 돌아온다 — 바짓단 가중치만 정강이로 옮긴 같은 바지(art/characters/leg_weights.gd, 2026-12-02).
+			var leg_fixed: Mesh = LegWeights.fixed_mesh(base_mesh as ArrayMesh, skin, worn.find_child("Skeleton3D", true, false) as Skeleton3D)
+			assert(pants.mesh == leg_fixed and Outfit.sanitize({}).pants == 0)
 		worn.free()
 	var model := PlayerLook.character(0)
 	root.add_child(model)
@@ -142,7 +145,7 @@ func _check_characters_and_rig() -> void:
 	assert(rig.clip == CharacterMotion.CROUCH_IDLE and _bone_height(skeleton, "hips") < 0.55)
 	# 걷기: 발이 앞뒤로 엇갈린다.
 	await _animate(rig, 0.3, 1.0, CharacterMotion.Posture.STAND, false, false)
-	assert(rig.clip == CharacterMotion.WALK)
+	assert(rig.clip == rig.walk_clip)
 	await _animate(rig, 0.1, 1.0, CharacterMotion.Posture.STAND, false, false)
 	# 점프: 공중 모션이고 뼈대 자체는 위로 뜨지 않는다(높이는 PlayerView 물리).
 	await _animate(rig, 0.3, 0.0, CharacterMotion.Posture.STAND, true, false)

@@ -11,6 +11,10 @@ var look_pitch := 0.0
 ## 윗몸이 오른쪽(+X)으로 기운 각도(라디안)와 머리를 더 꺾는 각도.
 var lean := 0.0
 var head_tilt := 0.0
+## 옆걸음·뒷걸음 하체 돌림(라디안, 모델 Y 축). 골반을 이만큼 돌리고 윗몸은 35% 만 따라가며 목·머리는 시선 쪽을 지킨다.
+## CharacterMotion._update_walk_direction 이 넣는다(2026-12-02).
+var hip_yaw := 0.0
+const HIP_TWIST_UPPER := 0.35
 var head_scale := 1.0
 var left: Arm
 var right: Arm
@@ -47,6 +51,7 @@ var _hand_r := -1
 const SEAT_THIGH := Vector3(0.1, -0.02, -1.0)
 const SEAT_SHIN := Vector3(0.05, -0.906, 0.423)
 
+var _hips: int
 var _spine: int
 var _neck: int
 var _head: int
@@ -102,6 +107,7 @@ class Arm:
 func setup(rig: Skeleton3D, left_arm: Arm, right_arm: Arm) -> void:
 	left = left_arm
 	right = right_arm
+	_hips = rig.find_bone("hips")
 	_spine = rig.find_bone("spine")
 	_neck = rig.find_bone("neck")
 	_head = rig.find_bone("head")
@@ -142,6 +148,10 @@ func _process_modification() -> void:
 	elif seat_legs > 0.001:
 		for leg: Array in _legs:
 			_seat_leg(rig, leg[0], leg[1], leg[2], leg[3])
+	if absf(hip_yaw) > 0.001 and seat_legs < 0.01 and seat_pin < 0.01:
+		_turn(rig, _hips, Vector3.UP, hip_yaw)
+		_turn(rig, _spine, Vector3.UP, -hip_yaw * (1.0 - HIP_TWIST_UPPER))
+		_turn(rig, _neck, Vector3.UP, -hip_yaw * HIP_TWIST_UPPER)
 	# 오른쪽(+X)으로 기우는 것은 앞에서 봤을 때 모델 Z 축 음의 방향 회전이다.
 	_turn(rig, _spine, Vector3.BACK, -lean)
 	_turn(rig, _neck, Vector3.BACK, -head_tilt)

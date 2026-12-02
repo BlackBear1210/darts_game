@@ -1,3 +1,25 @@
+# 2026-12-02 · 걷기 — Tripo_walk 정리본 · 보폭 맞춤 배속 · 뒤로/옆 걸음 · 바짓단 가중치
+
+- 사용자: "캐릭터가 걷는 게 미끄러지는 것 같다 — 객관적으로" → 실측: 땅에 닿은 발이 몸 속도의 78~122% 로 미끄러짐(최고 속도 앞 88%·옆 103%·뒤 112%, 손님 걸음 83%).
+  원인: 승인 Walk 는 발이 ±12cm 만 움직이는 종종걸음(배속 1 에서 0.33m/s)인데 이동은 3.8m/s · 배속 상한 2.0 · 옆/뒤로도 앞 걷기를 그대로 틈.
+- 사용자 결정(시안 GIF `output/walk-draft-20261202/`): "Tripo_walk 로 하자" · 왼쪽 정강이 휨 → 무릎 다시 풀기 · 접히는 자리 → 바짓단 가중치.
+- `art/characters/walk_clip.gd`(새): Tripo_walk 를 프레임마다 다시 푼다 — 엉덩이·발목 자리와 발 기울기는 그대로, 무릎은 정강이 지역 Z 경첩으로만 굽혀
+  엉덩이–발목 직선 위(몸 정면)로(2관절 IK), 발끝 바깥 15°(승인 Walk 와 같게). 원래 클립은 무릎이 옆으로 3.7cm 휘고 정강이가 10° 비틀렸다(예전 Tripo 캐릭터용).
+  결과를 `art/characters/rigged/walk_tripo_clean.res` 로 구움(stride_speed meta 0.819m/s) — 다시 구우려면 `walk_clip_builder.gd`(SceneTree).
+- `art/characters/character_motion.gd`: 승인 캐릭터는 걷기 = Walk_Tripo(`walk_clip`), 배속 = 이동 빠르기 ÷ 0.819(0.5~3.0).
+  `move_direction`(모델 기준, PlayerView 가 속도로 넣음): 뒤쪽 성분 > 0.4 면 거꾸로 재생(0.2 아래로 돌아옴), 옆걸음은 `CharacterPoseLayer.hip_yaw` 로 골반을 이동 방향으로(최대 90°),
+  윗몸은 35% 만 따라가고 목·머리는 시선 유지. 숙여 걷기(Crouch_Walk)·손님 NPC(늘 정면)는 회전 없음.
+- `art/characters/leg_weights.gd`(새): 바지(Bottom_01)가 신발 윗선(0.136m)보다 10cm 넘게 위(0.25m)까지 발 뼈를 따라가 정강이 아래(0.22m)에서 두 번 꺾였다 →
+  0.13m 아래는 그대로, 0.13~0.18m 는 발 가중치를 정강이로 서서히, 그 위는 전부 정강이. 원본 메시마다 한 번 만들어 캐시. `CharacterLooks.apply`(바지)·`CharacterMotion` 생성(손님 NPC)에서 부른다.
+- 실측(실제 PlayerView, 모디파이어 반영 최종 자세 = skeleton_updated 순간): 최고 속도 앞 88→59% · 옆 103→59% · 뒤 112→56% · 손님 1.0m/s 83→35%.
+  최고 속도는 걷기 클립 한계(배속 상한 3)라 여전히 남는다 — 달리기 클립이 있어야 없어진다(디자인 담당에 요청할 것).
+- 시험: test_game_look(걷기 클립 이름 → `rig.walk_clip`, 벗기기 = 가중치만 옮긴 같은 바지) · render_approved_character 같은 수정 · test_script_load(238) · test_lounge_props · test_seating · test_lounge ·
+  test_throwing · test_input_lock · test_wardrobe_lock · test_jump_height · test_card_round · test_punishment · test_lounge_traffic · test_client_prediction 통과.
+- 못 본 것: 사람이 직접 조작하는 손맛, 앉기·웅크리기에서 바짓단이 신발과 만나는 모습, 멀티 손님 화면의 원격 캐릭터 옆걸음(속도로 방향을 정하므로 같아야 한다).
+- `art/` 는 디자인 담당 폴더 — 승인 걷기 스타일이 바뀌는 것이므로 도형님께 알릴 것.
+
+---
+
 # 2026-12-02 · 얼굴 반짝임의 정체 — 시가 불씨 번짐
 
 - 사용자: "소품 없어도 얼굴이 반짝반짝한다."(앞 조사에서 꾸미기 소품을 의심했으나 아니었다)

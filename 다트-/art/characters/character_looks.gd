@@ -25,6 +25,7 @@ const SKIN_SHADER_TWO_SIDED: Shader = preload("res://art/characters/character_sk
 const CLOTH_SHADER: Shader = preload("res://art/characters/character_cloth.gdshader")
 ## 경기 선수 몸은 소품 잡기(character_prop_grip.gd)가 손가락 블렌드 셰이프를 붙인 변환본이다 → 캐릭터 몸도 같은 변환을 거친다.
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
+const LegWeights = preload("res://art/characters/leg_weights.gd")
 const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
 const Joints = preload("res://art/characters/character_joints.gd")
 ## 손바닥 좌표틀(손 두께 변형). 다트 쥐기 자세 파일의 PALM 과 같다.
@@ -176,6 +177,8 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 			chosen = PropGrip.grip_mesh(chosen, instance.skin, skeleton)
 		instance.mesh = chosen
 		if part_name == "Bottom_01":
+			# 바짓단 위쪽은 발이 아니라 정강이를 따라간다(art/characters/leg_weights.gd, 2026-12-02).
+			instance.mesh = LegWeights.fixed_mesh(instance.mesh as ArrayMesh, instance.skin, skeleton)
 			# 바지 스타일(player_outfit._fit_pants)은 지금 캐릭터의 바지에서 폭·색을 바꾼다.
 			instance.set_meta("wardrobe_base_mesh", instance.mesh)
 	if skeleton == null:

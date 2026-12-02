@@ -92,7 +92,7 @@ func _run() -> void:
 		await physics_frame
 		_actor.simulate(1.0 / 60.0, {"move": Vector2(0, -0.25), "yaw": 0.0, "pitch": 0.0})
 	_look(Vector3(1.25, 1.20, -2.65), 0.95)
-	assert((_actor.get("_rig") as CharacterMotion).clip == CharacterMotion.WALK)
+	assert((_actor.get("_rig") as CharacterMotion).clip == (_actor.get("_rig") as CharacterMotion).walk_clip)
 	await _capture("02_game_character_walking")
 	_actor.velocity = Vector3.ZERO
 	_game.force_seat(session.local_peer_id)

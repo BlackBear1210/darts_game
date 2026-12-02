@@ -11,6 +11,8 @@ extends RefCounted
 
 enum Posture { STAND, CROUCH, SEAT }
 const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
+const WalkClip = preload("res://art/characters/walk_clip.gd")
+const LegWeights = preload("res://art/characters/leg_weights.gd")
 
 const IDLE := "Idle"
 const WALK := "Walk"
@@ -46,6 +48,17 @@ const SEAT_PIN_RATE := 10.0
 const WALK_RATE := 3.0
 const WALK_RATE_MIN := 0.7
 const WALK_RATE_MAX := 2.0
+## 승인 캐릭터의 걷기(art/characters/walk_clip.gd, 2026-12-02): 배속 = 이동 빠르기 ÷ 클립의 미끄러지지 않는 빠르기.
+## speed_ratio 는 "이동 빠르기 ÷ 최고 속도(TOP_SPEED)"다(PlayerView.SPEED · npc_mischief.PLAYER_TOP_SPEED 와 같은 값).
+const TOP_SPEED := 3.8
+const CLEAN_WALK_RATE_MIN := 0.5
+const CLEAN_WALK_RATE_MAX := 3.0
+## 뒤로 걷기: 이동 방향의 뒤쪽 성분이 이보다 크면 걷기를 거꾸로 튼다(되돌아올 때는 EXIT 아래로 — 경계에서 깜빡이지 않게).
+const BACK_ENTER := 0.4
+const BACK_EXIT := 0.2
+## 옆걸음: 하체(골반)를 이동 방향으로 최대 이만큼 돌린다. 윗몸·머리는 CharacterPoseLayer 가 시선 쪽으로 되돌린다.
+const HIP_TWIST_MAX := PI / 2.0
+const HIP_TWIST_RATE := 10.0
 ## Dart_Throw 시각(초, 30fps). 겨누기 = 27프레임, 뒤로 당긴 뒤 휘두름 시작 = 34프레임, 팔로스루 끝 = 60프레임.
 ## 게임은 던지는 순간 다트를 띄우므로 34프레임부터 빠르게 틀어 39프레임(놓는 순간)을 0.1초 안에 맞춘다.
 const AIM_TIME := 0.9
@@ -103,10 +116,17 @@ var head_scale := 1.0
 var land_in := INF
 ## 지금 틀고 있는 온몸 모션.
 var clip := ""
+## 서서 걸을 때 트는 클립(승인 캐릭터 = walk_clip.gd 의 Walk_Tripo, 그 밖 = Walk).
+var walk_clip := WALK
+## 이동 방향(모델 기준, x = 오른쪽 +, y = 뒤 +). 정면으로 걸으면 (0, −1). PlayerView 가 넣는다(손님 NPC 는 늘 정면).
+var move_direction := Vector2(0, -1)
 ## 선택한 Tripo 모션. 한 번 재생하고 기본 동작으로 돌아간다.
 var emote_clip: String = ""
 
 var _approved_walk_sit: bool = false
+var _walk_stride := 0.0
+var _walking_back := false
+var _hip_yaw := 0.0
 ## 빈손 마시기 손 무게(0~1).
 var _bare_drink: float = 0.0
 var _model: Node3D
@@ -142,6 +162,12 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 		_skin = head.mesh.surface_get_material(0)
 	for name: String in LOOPS:
 		_player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+	if _approved_walk_sit and WalkClip.install(_player):
+		walk_clip = WalkClip.CLIP
+		_walk_stride = WalkClip.stride_speed(_player, 0.82)
+		_player.get_animation(walk_clip).loop_mode = Animation.LOOP_LINEAR
+	if _approved_walk_sit:
+		LegWeights.apply(model)
 	for name: String in MotionEmotes.CLIPS:
 		if _player.has_animation(name):
 			_player.get_animation(name).loop_mode = Animation.LOOP_NONE
@@ -216,6 +242,7 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 		stop_emote()
 	var pin_target: float = 1.0 if posture == Posture.SEAT and not emote_clip.is_empty() else 0.0
 	_layer.seat_pin = lerpf(_layer.seat_pin, pin_target, 1.0 - exp(-SEAT_PIN_RATE * delta))
+	_update_walk_direction(delta, speed_ratio, posture, airborne)
 	_update_body(speed_ratio, posture, airborne)
 	var rest_arms := _approved_walk_sit and standing_at_attention and posture != Posture.SEAT and emote_clip.is_empty()
 	_layer.seated_arms = lerpf(_layer.seated_arms, float(rest_arms), amount)
@@ -331,7 +358,10 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 			if next == SEATED:
 				_layer.seat_legs = 1.0
 				_layer.seat_hands = 1.0
-	if moving:
+	if moving and next == walk_clip and _walk_stride > 0.0:
+		var rate := clampf(speed_ratio * TOP_SPEED / _walk_stride, CLEAN_WALK_RATE_MIN, CLEAN_WALK_RATE_MAX)
+		_player.speed_scale = -rate if _walking_back else rate
+	elif moving:
 		_player.speed_scale = clampf(speed_ratio * WALK_RATE, WALK_RATE_MIN, WALK_RATE_MAX)
 	else:
 		_player.speed_scale = _jump_rate() if next == JUMP else 1.0
@@ -357,7 +387,28 @@ func _next_clip(moving: bool, posture: Posture, airborne: bool) -> String:
 		return STAND_UP
 	if posture == Posture.CROUCH:
 		return CROUCH_WALK if moving else CROUCH_IDLE
-	return WALK if moving else IDLE
+	return walk_clip if moving else IDLE
+
+
+## 뒤로 걷기(거꾸로 재생)와 옆걸음(하체만 이동 방향으로) — 승인 걷기만. 2026-12-02 사용자 결정(시안 GIF).
+## 예전에는 어느 방향이든 앞 걷기를 그대로 틀어 옆으로 갈 때 몸이 옆으로 미끄러지고(발 미끄러짐 103%),
+## 뒤로 갈 때는 다리와 몸이 반대로 움직였다(122%).
+func _update_walk_direction(delta: float, speed_ratio: float, posture: Posture, airborne: bool) -> void:
+	var target := 0.0
+	var walking := _walk_stride > 0.0 and speed_ratio > MOVE_THRESHOLD and posture == Posture.STAND and not airborne and emote_clip.is_empty()
+	if walking and move_direction.length() > 0.01:
+		var direction := move_direction.normalized()
+		if _walking_back and direction.y < BACK_EXIT:
+			_walking_back = false
+		elif not _walking_back and direction.y > BACK_ENTER:
+			_walking_back = true
+		var legs: Vector2 = -direction if _walking_back else direction
+		# 다리 정면(모델 −Z)을 legs 쪽으로 돌리는 Y 축 각도.
+		target = clampf(atan2(-legs.x, -legs.y), -HIP_TWIST_MAX, HIP_TWIST_MAX)
+	else:
+		_walking_back = false
+	_hip_yaw = lerp_angle(_hip_yaw, target, 1.0 - exp(-HIP_TWIST_RATE * delta))
+	_layer.hip_yaw = _hip_yaw
 
 
 func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: float) -> void:

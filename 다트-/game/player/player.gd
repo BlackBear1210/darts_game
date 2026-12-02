@@ -253,6 +253,11 @@ func _process(delta: float) -> void:
 	_rig.head_tilt = peek * PEEK_HEAD_TILT
 	_turn_body_in_chair(delta)
 	_rig.land_in = _landing_in() if airborne else INF
+	# 이동 방향(모델 기준) — 뒤로 걸으면 걷기를 거꾸로, 옆으로 걸으면 하체만 그쪽으로(CharacterMotion, 2026-12-02).
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() > 0.05:
+		var local: Vector3 = _model.global_basis.orthonormalized().inverse() * flat
+		_rig.move_direction = Vector2(local.x, local.z)
 	_rig.animate(delta, ground_speed, posture, airborne, pitch, aiming)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
