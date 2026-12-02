@@ -61,7 +61,8 @@ const SEATS: Array[Vector3] = [Vector3(-1.4, 0, 4.4), Vector3(0, 0, 5.8), Vector
 ## 깔린 자리를 번호 순서로 360/인원 도씩 돌려 놓는다 → 2인 = 왼쪽·오른쪽 마주 보기, 3인 = 안쪽 하나 + 다트 홀 쪽 양옆(120도씩),
 ## 4인 = 왼쪽·안쪽·오른쪽·바깥쪽(SEATS 와 같다).
 const SEAT_START_YAW := {1: -90.0, 2: -90.0, 3: -120.0, 4: -90.0}
-const SEAT_DISTANCE: float = 1.0
+## 2026-11-30 사용자 요청: 1m 는 의자에 거의 붙어야 해서 잘 안 앉아졌다 → 2m.
+const SEAT_DISTANCE: float = 2.0
 const RAISED_HEIGHT: float = 1.6
 
 ## 도면의 럼주통. 큰 통 4개는 다트 홀 네 귀퉁이(둘은 투척 구역 안), 작은 통은 그 곁이다.
