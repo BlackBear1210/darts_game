@@ -11,6 +11,13 @@ extends RefCounted
 ##           shutter(롤 셔터 촤라락…쾅 — 2026-11-08 다트 머신 가림판 카드, art/dart_machine/roll_shutter.gd)
 
 const SAMPLE_RATE := 22050
+## 소리 종류별 길이(초). 처음 부를 때 GDScript 로 한 표본씩 합성해서 glass 0.07초 · riffle 0.025초처럼
+## 그 프레임이 멈췄다(2026-12-02 측정 — 다 합치면 약 0.28초). 그래서 app/asset_warmup.gd 가 타이틀에서
+## 이 목록을 한 프레임에 하나씩 미리 합성해 둔다. 새 소리를 더하면 여기에도 넣는다.
+const SECONDS: Dictionary = {"whoosh": 0.22, "thunk": 0.26, "glass": 0.95, "crack": 0.4, "bounce": 0.18,
+	"crank": 0.5, "pop": 0.3, "coin": 0.35, "buzzer": 0.8, "swish": 0.45, "squeak": 0.3,
+	"motor": 0.6, "fanfare": 0.9, "gulp": 0.8, "tick": 0.06, "pop_up": 0.14, "ding": 1.1,
+	"riffle": 0.7, "deal": 0.09, "shutter": 0.75}
 static var _cache: Dictionary = {}
 
 
@@ -52,10 +59,7 @@ static func play_at(parent: Node, kind: String, at: Vector3, volume_db: float = 
 
 
 static func _synth(kind: String) -> AudioStreamWAV:
-	var seconds: float = {"whoosh": 0.22, "thunk": 0.26, "glass": 0.95, "crack": 0.4, "bounce": 0.18,
-		"crank": 0.5, "pop": 0.3, "coin": 0.35, "buzzer": 0.8, "swish": 0.45, "squeak": 0.3,
-		"motor": 0.6, "fanfare": 0.9, "gulp": 0.8, "tick": 0.06, "pop_up": 0.14, "ding": 1.1,
-		"riffle": 0.7, "deal": 0.09, "shutter": 0.75}.get(kind, 0.25)
+	var seconds: float = SECONDS.get(kind, 0.25)
 	var count := int(SAMPLE_RATE * seconds)
 	var data := PackedByteArray()
 	data.resize(count * 2)

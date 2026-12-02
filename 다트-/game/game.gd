@@ -43,6 +43,7 @@ const BotDriver = preload("res://game/player/bot_driver.gd")
 ## 카드 그림과 1인칭 손 부채는 카드 라운드 시연 것을 그대로 쓴다 — 카드 모양은 한 곳만 유지한다.
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
+const CardView = preload("res://game/card_round/cards/card_view.gd")
 ## 몸으로 막기(2026-11-02): 몸 캡슐 판정과 머리 위 스턴 별은 카드 라운드 시연과 같은 것을 쓴다.
 const BodyHit = preload("res://game/dart/body_hit.gd")
 ## [2026-11-29 요청 ⑥] 몸에 맞은 다트를 가장 가까운 뼈에 박아 따라가게 하고, 몇 초 뒤 사라지게 하는 부품.
@@ -377,6 +378,46 @@ func _prepare_hand_fan() -> void:
 	held_cards.deck_show = deck_show
 	add_child(held_cards)
 	held_cards.sync(actors, controller.state.players, controller.local_peer_id)
+	_warm_card_pipelines()
+
+
+## 카드가 처음 화면에 나올 때의 멈춤을 방에 들어오는 순간(어차피 읽는 중)으로 당긴다(2026-12-02 "카드 섞을 때 렉").
+## 대기실에서는 손패가 비어 있어, 첫 카드 충전 라운드에 앞면·어두운 면·1인칭(조명 없음)·두께 띠·그림자 판·후광 재질이
+## 한꺼번에 처음 나왔다 → 그 순간 (1) 띠·그림자 판·후광 텍스처를 GDScript 로 한 픽셀씩 그리고 (2) 재질 종류마다
+## 그래픽 파이프라인을 새로 컴파일해서 섞기·나눠 주기 도중 0.1~1.3초 멈췄다(측정: 섞기 단계 파이프라인 컴파일 16번).
+## 종류마다 한 장씩 숨긴 카드를 잠깐 붙였다 지운다 — 숨긴 메시도 장면에 들어오면 엔진이 그 재질의 파이프라인을 준비한다.
+func _warm_card_pipelines() -> void:
+	var holder := Node3D.new()
+	holder.name = "CardWarmup"
+	holder.visible = false
+	add_child(holder)
+	for lit: bool in [true, false]:
+		for dim: bool in [false, true]:
+			var card := CardView.new()
+			holder.add_child(card)
+			card.set_type(0)
+			if not lit:
+				card.set_lit(false)
+				card.add_depth_cues()
+			card.set_dim(dim)
+			card.set_glow(1.0)
+	# 다 쓴 카드 표시: 페인트 X 판 · 그을림 셰이더(설정에서 고른다).
+	for material: Material in [CardView.paint_material(), _burn_material()]:
+		var sheet := MeshInstance3D.new()
+		sheet.mesh = CardView.plane_mesh()
+		sheet.material_override = material
+		holder.add_child(sheet)
+	# 몇 프레임 뒤 지운다. 이 노드에 묶인 트윈이라 그 사이 방을 나가도 같이 사라진다.
+	var tween := holder.create_tween()
+	tween.tween_interval(1.0)
+	tween.tween_callback(holder.queue_free)
+
+
+func _burn_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = CardView.burn_shader()
+	material.set_shader_parameter("face", CardFaces.face(0))
+	return material
 
 
 ## 내 손패를 부채에 맞추고 꺼내 든 카드를 위로 올린다. 스냅샷마다 부르지만 카드가 그대로면 다시 만들지 않는다.

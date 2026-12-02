@@ -1,36 +1,37 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene format=3 uid="uid://cgatkrqr2sc32"]
 
-[ext_resource type="Script" path="res://game/card_round/card_round.gd" id="1_round"]
-[ext_resource type="Script" path="res://game/throwing/dart_throw_controller.gd" id="2_input"]
+[ext_resource type="Script" uid="uid://upy6i2qkkcd2" path="res://game/card_round/card_round.gd" id="1_round"]
+[ext_resource type="Script" uid="uid://b8v4o11bc8d5u" path="res://game/throwing/dart_throw_controller.gd" id="2_input"]
 [ext_resource type="PackedScene" path="res://game/dart/dart.tscn" id="3_dart"]
-[ext_resource type="Script" path="res://game/card_round/cards/hand_fan.gd" id="4_fan"]
+[ext_resource type="Script" uid="uid://pfo3hc0pmdbg" path="res://game/card_round/cards/hand_fan.gd" id="4_fan"]
 [ext_resource type="PackedScene" path="res://game/table/table.tscn" id="5_table"]
 
-[node name="CardRound" type="Node3D"]
+[node name="CardRound" type="Node3D" unique_id=994765228]
 script = ExtResource("1_round")
 
-[node name="Table" parent="." instance=ExtResource("5_table")]
+[node name="Table" parent="." unique_id=1881782295 instance=ExtResource("5_table")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.026160955, -0.083810806, -0.030553818)
 
-[node name="Camera" type="Camera3D" parent="."]
+[node name="Camera" type="Camera3D" parent="." unique_id=1960514905]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 1.36, 5.05)
 current = true
 fov = 65.0
 near = 0.03
 
-[node name="Hand" type="Node3D" parent="Camera"]
+[node name="Hand" type="Node3D" parent="Camera" unique_id=923920977]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, -0.14, -0.55)
 visible = false
-position = Vector3(0.2, -0.14, -0.55)
 
-[node name="HeldDart" parent="Camera/Hand" instance=ExtResource("3_dart")]
-rotation_degrees = Vector3(8, 20, 0)
+[node name="HeldDart" parent="Camera/Hand" unique_id=1724784192 instance=ExtResource("3_dart")]
+transform = Transform3D(0.9396926, 0.0476, 0.3386916, 0, 0.99026805, -0.1391731, -0.34202012, 0.13077994, 0.9305476, 0, 0, 0)
 
-[node name="Fan" type="Node3D" parent="Camera"]
+[node name="Fan" type="Node3D" parent="Camera" unique_id=174379419]
 transform = Transform3D(0.995, -0.0998, 0, 0.0998, 0.995, 0, 0, 0, 1, -0.22, -0.4, -0.42)
 script = ExtResource("4_fan")
 
-[node name="ThrowController" type="Node" parent="."]
+[node name="ThrowController" type="Node" parent="." unique_id=1643077623]
 script = ExtResource("2_input")
 
-[node name="Players" type="Node3D" parent="."]
+[node name="Players" type="Node3D" parent="." unique_id=1849507539]
 
-[node name="Darts" type="Node3D" parent="."]
+[node name="Darts" type="Node3D" parent="." unique_id=1347358622]

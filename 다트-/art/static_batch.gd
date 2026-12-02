@@ -90,38 +90,68 @@ static func optimize_spread(root: Node3D, budget_usec: int = SPREAD_BUDGET_USEC)
 		batch_count += 1
 
 
+## 메시 모양 → 인덱스를 푼 [정점, 법선](모양 자기 좌표). 같은 모양을 여러 자리에 놓은 소품(의자 다리·병 등)은 한 번만 푼다.
+## [2026-12-02 "방 참가·카드 섞기 렉"] 예전에는 정점마다 GDScript 로 SurfaceTool 에 넣어 펍 한 번 묶기에 0.5~0.9초 걸렸다.
+## 이제 정점·법선 옮기기는 배열 통째 곱하기(엔진 안 C++)로 하고, 푼 배열은 여기 붙잡아 둔다
+## → 첫 묶기 약 0.16초, 타이틀 펍 다음의 경기 방·테마 바꾸기(rebuild_pub)는 약 0.07초(이 노트북 실측, 결과 메시는 예전과 같음).
+## 방 메시는 생성기가 구운 pub_game.tscn 의 고정 자원이라 실행 중에 모양이 바뀌지 않는다는 전제다.
+## 실행 중에 같은 Mesh 자원의 정점을 고치는 코드를 만들면 그 메시는 묶기에서 빼야 한다(NO_BATCH_NAMES).
+static var _expanded: Dictionary = {}
+
+
+static func _expanded_arrays(mesh: Mesh) -> Array:
+	if _expanded.has(mesh):
+		return _expanded[mesh]
+	var arrays := mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	# 인덱스가 있는 기본 도형과 인덱스 없는 각진 메시를 같은 방식(인덱스 없이 삼각형 나열)으로 맞춘다.
+	# append_from 만 쓰면 섞인 묶음에서 인덱스 없는 삼각형이 사라지는 문제가 있었다.
+	if not indices.is_empty():
+		var flat_vertices := PackedVector3Array()
+		var flat_normals := PackedVector3Array()
+		flat_vertices.resize(indices.size())
+		flat_normals.resize(indices.size())
+		for i in range(indices.size()):
+			flat_vertices[i] = vertices[indices[i]]
+			flat_normals[i] = normals[indices[i]]
+		vertices = flat_vertices
+		normals = flat_normals
+	_expanded[mesh] = [vertices, normals]
+	return _expanded[mesh]
+
+
 ## 한 묶음(같은 재질·같은 격자 칸)을 메시 하나로 합치고 원본은 숨긴다. 반환 = (원본 정점 수, 묶은 정점 수).
 static func _batch_group(root: Node3D, group: Dictionary, container: Node3D, batch_index: int) -> Vector2i:
-	var source_vertices := 0
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var positions := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var to_root := root.global_transform.affine_inverse()
 	for source in group.sources:
 		var mesh_instance: MeshInstance3D = source
-		var transform := root.global_transform.affine_inverse() * mesh_instance.global_transform
-		var arrays := mesh_instance.mesh.surface_get_arrays(0)
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var transform := to_root * mesh_instance.global_transform
+		var flat: Array = _expanded_arrays(mesh_instance.mesh)
+		positions.append_array(transform * (flat[0] as PackedVector3Array))
 		# 크기를 바꾼(scale) 메시도 명암이 틀어지지 않도록 법선은 역전치 행렬로 옮긴다.
-		var normal_basis := transform.basis.inverse().transposed()
-		# 인덱스가 있는 기본 도형과 인덱스 없는 각진 메시를 같은 방식으로 풀어 넣는다.
-		# append_from 만 쓰면 섞인 묶음에서 인덱스 없는 삼각형이 사라지는 문제가 있었다.
-		var count := indices.size() if not indices.is_empty() else vertices.size()
-		source_vertices += count
-		for i in range(count):
-			var index := indices[i] if not indices.is_empty() else i
-			surface.set_normal((normal_basis * normals[index]).normalized())
-			surface.add_vertex(transform * vertices[index])
+		# 길이는 맞추지 않아도 된다 — 메시에 넣을 때 엔진이 방향만 남겨 압축한다(8면체 부호화, 2026-12-02 확인).
+		var normal_turn := Transform3D(transform.basis.inverse().transposed(), Vector3.ZERO)
+		normals.append_array(normal_turn * (flat[1] as PackedVector3Array))
 		if mesh_instance.get_child_count() == 0:
 			mesh_instance.queue_free()
 		else:
 			mesh_instance.hide()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var batch := MeshInstance3D.new()
 	batch.name = "Batch_%03d" % batch_index
-	batch.mesh = surface.commit()
+	batch.mesh = mesh
 	batch.material_override = group.material
 	container.add_child(batch)
-	return Vector2i(source_vertices, batch.mesh.surface_get_array_len(0))
+	return Vector2i(positions.size(), mesh.surface_get_array_len(0))
 
 
 ## 묶을 후보를 "재질 + 격자 칸" 키로 모은다.

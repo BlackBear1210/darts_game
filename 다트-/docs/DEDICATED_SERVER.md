@@ -41,9 +41,12 @@ Godot 4.6.3과 같은 버전의 Windows export templates가 필요하다. `$godo
 ```powershell
 New-Item -ItemType Directory -Force output/builds/client, output/builds/server, output/builds/verification | Out-Null
 & $godot --headless --path . --export-release 'Windows Server'
-& $godot --headless --path . --export-release 'Windows Client'
+& $godot --path . --export-release 'Windows Client'
 & $godot --headless --path . --export-debug 'Windows Verification'
 ```
+
+`Windows Client`는 셰이더 미리 굽기(`shader_baker/enabled=true`, 2026-12-02)를 켜 두었다. 굽기에는 실제 그래픽 장치가 필요해서 `--headless`를 붙이면 **오류 없이 굽기만 건너뛴다**(실행 파일 크기가 약 25MB 작으면 안 구워진 것). 그래서 위 명령은 `--headless` 없이 내보낸다(에디터 창이 잠깐 뜬다, 이 노트북 약 1분). 에디터의 내보내기 창에서 내보내도 된다.
+안 구운 빌드는 처음 실행할 때 타이틀에서 19~30초 멈췄고(GeForce MX450, 셰이더 캐시 없는 상태), 구운 빌드는 가장 긴 멈춤이 약 6초였다. 굽는 동안 로그에 `get_global_transform` 오류 840줄과 `youtube_player.html` 로더 오류 1줄이 찍히지만 엔진이 장면을 훑을 때 나는 소리이고 결과물 실행에는 영향이 없다.
 
 플레이어 Release 빌드는 자동 봇 입장을 하지 않는다. 서버·플레이어 배포본에는 `tests/`를 포함하지 않는다. 검증 빌드는 `verification` feature의 시작 Scene에서 파일 명령 기반 실제 ENet 시험을 수행한다. 에디터 CLI와 같은 `tests/network_probe.gd`를 사용한다.
 

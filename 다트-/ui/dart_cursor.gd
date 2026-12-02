@@ -34,6 +34,13 @@ const DART_SCALE: float = 0.7
 const CURSOR_TAIL := Vector3(0.62, -0.5, 0.6)
 ## 꽂힌 다트 꼬리 방향. 거의 화면을 향해 X자 깃이 보이고 몸통이 살짝 보인다.
 const STUCK_TAIL := Vector3(0.5, -0.4, 1.0)
+## 이 시간(초) 동안 아무것도 안 그리면 화면 크기 버퍼를 놓아준다(2026-12-02 "방 참가 렉·노트북 멈춤").
+## 화면 전체 + MSAA 4배 SubViewport 하나가 그래픽 메모리 약 160MB(1920x1080, GeForce MX450 실측)를 쓰는데,
+## 경기 중에는 타이틀(FrontDoor)이 숨어 그릴 일이 없는데도 버퍼가 그대로 남아 2GB 그래픽 메모리를 채웠다.
+## 다시 그릴 때는 컨테이너가 화면 크기로 되돌린다(한 프레임 할당).
+const IDLE_RELEASE_SECONDS: float = 1.0
+## 놓아줄 때 남기는 버퍼 크기(px). 0 은 엔진이 허용하지 않는다.
+const RELEASED_SIZE := Vector2i(2, 2)
 
 ## 빈 곳 클릭을 넘겨받을 함수(화면 좌표 → 받았으면 true). 비워 두면 포인터가 직접 꽂는다.
 var empty_target: Callable
@@ -43,6 +50,9 @@ var dart_color: Color = Style.PINK
 static var _stack: Array = []
 
 var _viewport: SubViewport
+var _container: SubViewportContainer
+## 포인터·날아가는 다트를 안 그린 시간(초). IDLE_RELEASE_SECONDS 를 넘으면 화면 크기 버퍼를 놓아준다.
+var _idle: float = 0.0
 var _camera: Camera3D
 var _cursor: Node3D
 var _flights: Array[Dictionary] = []
@@ -65,6 +75,7 @@ func _ready() -> void:
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(container)
+	_container = container
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
@@ -108,6 +119,15 @@ func _exit_tree() -> void:
 	if _hid_mouse and Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_hid_mouse = false
+
+
+## keep = false 면 오버레이 버퍼를 RELEASED_SIZE 로 줄여 그래픽 메모리를 돌려준다. true 면 화면 크기로 되돌린다.
+func _hold_buffer(keep: bool) -> void:
+	if _container.stretch == keep:
+		return
+	_container.stretch = keep
+	if not keep:
+		_viewport.size = RELEASED_SIZE
 
 
 ## 맨 위 포인터이고, 시점 조작(마우스 잡기) 중이 아니며, 펼침 목록이 열려 있지 않을 때만 동작한다.
@@ -155,8 +175,10 @@ func _process(delta: float) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_hid_mouse = false
 	visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active or not _flights.is_empty() or not _stuck.is_empty() \
-		else SubViewport.UPDATE_DISABLED
+	var drawing: bool = active or not _flights.is_empty() or not _stuck.is_empty()
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if drawing else SubViewport.UPDATE_DISABLED
+	_idle = 0.0 if drawing else _idle + delta
+	_hold_buffer(_idle < IDLE_RELEASE_SECONDS)
 	_hidden_left = maxf(0.0, _hidden_left - delta)
 	var mouse := get_local_mouse_position()
 	# 마우스를 빨리 움직이면 꼬리가 뒤처지며 흔들린다(관성 느낌).
