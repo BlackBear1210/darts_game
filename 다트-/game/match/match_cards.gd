@@ -159,7 +159,10 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 	if result.has("wiped"):
 		card_text += " · 모든 카드 효과 초기화"
 		_wipe_board()
-	controller.add_feed(controller.feed_entry("card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
+	# 그냥 카드를 쓴 줄("played")은 화면이 카드 알림·효과 아이콘으로 보여 주므로 킬로그에 띄우지 않는다(ui/kill_feed.gd).
+	# 쓰는 순간 결과가 나오는 카드·무작위 값·판 초기화는 다른 곳에 안 보이므로 "card" 로 남긴다(2026-12-03 HUD 시안).
+	var plain: bool = card_text == str(data.big)
+	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
 	_apply_now(effect)
 	if str(data.effect) == "random_card":
 		_random_card(player, seat, value)
@@ -226,10 +229,10 @@ static func duplicate_reason(type: int, effects: Dictionary, _source_peer: int =
 	var kind: String = str(Catalog.card(type).effect)
 	var mod: String = str(Catalog.card(type).get("mod", ""))
 	if kind in effects.get("active_kinds", []) or (not mod.is_empty() and mod in effects.get("active_mods", [])):
-		return "이미 적용 중 · 다른 카드를 선택하세요"
+		return "이미 걸려 있어요 · 다른 카드를 선택하세요"
 	if kind == "reverse" and effects.get("reverse_axes", Vector2.ONE) != Vector2.ONE:
-		return "이미 적용 중 · 다른 카드를 선택하세요"
-	return "이미 적용 중 · 다른 카드를 선택하세요" if kind in NON_STACKING_KINDS and bool(effects.get(kind, false)) else ""
+		return "이미 걸려 있어요 · 다른 카드를 선택하세요"
+	return "이미 걸려 있어요 · 다른 카드를 선택하세요" if kind in NON_STACKING_KINDS and bool(effects.get(kind, false)) else ""
 
 ## 쓰는 순간 바로 건다: 숫자 섞기는 과녁을 지금 섞고, 날아가는 다트에 걸린 궤적 카드는 꽂히는 자리를 다시 계산한다.
 ## 점수 카드는 꽂히는 순간 계산(landing_points·score)이라 따로 할 일이 없다.
@@ -440,7 +443,7 @@ func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 		rules._remove_card(seat, card)
 		_sync()
 		controller._publish()
-		return "지금은 조건이 안 맞습니다(차례·대상·이미 적용 중)"
+		return "지금은 조건이 안 맞아요(차례·대상·이미 걸려 있음)"
 	_after_use(player, seat, result, target_peer)
 	_sync()
 	controller._publish()
@@ -583,6 +586,7 @@ func _sync() -> void:
 		player.card_effects = modifiers(player.peer_id)
 		player.card_effects["details"] = _effect_details(seat)
 		player.card_effects["used_cards"] = _used_cards(seat)
+		player.card_effects["effect_icons"] = _effect_icons(seat)
 		player.card_effects["choice"] = pending.choice if pending != null else -1
 		player.card_effects["retry_used"] = rules.seats[seat].retry_used
 		player.card_effects["extra_turn"] = rules.seats[seat].extra_turn
@@ -592,7 +596,7 @@ func _sync() -> void:
 		player.card_effects["mine_count"] = mines.size()
 
 
-## 이번 라운드에 seat 가 쓴 카드, 쓴 순서대로 Vector2i(카드 번호, UsedCard 상태). HUD 가 사람별로 그린다(ui/used_cards.gd).
+## 이번 라운드에 seat 가 쓴 카드, 쓴 순서대로 Vector2i(카드 번호, UsedCard 상태). HUD 카드 알림(ui/card_alert.gd)이 늘어난 장수로 새 카드를 안다.
 ## 2026-11-28 A 보완안: 예전 '적용 중' 카드 줄(지금 던지는 사람에게 걸린 카드)을 이 기록으로 합쳤다 — 걸려 있는 카드는 LIVE 로 밝게 보인다.
 ## 카드를 실제로 쓴 기록 = RoundRules.use() 가 uid 를 매긴 효과다. 몸 명중 어지러움·모두 어지러움 나눔은
 ## uid 가 0 이고, 투척자 벌칙(hit_penalty)은 카드가 아니라 뺀다. rules.effects 는 begin_round 에서 비우므로 기록도 라운드 단위다.
@@ -610,6 +614,31 @@ func _used_cards(seat: int) -> Array[Vector2i]:
 	return used
 
 
+## seat 에게 지금 걸려 있는 카드 효과 — 화면 오른쪽 위 효과 아이콘(ui/effect_icons.gd, 2026-12-03 HUD 시안).
+## 한 장 = {uid, card, from(건 사람의 의자 자리 = MatchPlayer.seat), timing, label}.
+## 고리에 남은 칸은 화면이 경기 상태(남은 다트·차례 번호)로 센다 — 다트마다 스냅샷을 다시 만들지 않아도 된다.
+func _effect_icons(seat: int) -> Array[Dictionary]:
+	var icons: Array[Dictionary] = []
+	for effect in rules.effects:
+		if effect.target != seat or effect.card_type < 0 or effect.uid <= 0:
+			continue
+		var queued: bool = effect.timing == Catalog.Timing.NEXT_DART and effect.state == Rules.EffectState.QUEUED
+		var running: bool = effect.timing in [Catalog.Timing.TURN, Catalog.Timing.ROUND] and effect.state == Rules.EffectState.ACTIVE
+		if not queued and not running:
+			continue
+		var data: Dictionary = Catalog.card(effect.card_type)
+		var caster: MatchPlayer = controller.state.find_player(peers[effect.source]) if effect.source >= 0 and effect.source < peers.size() else null
+		icons.append({"uid": effect.uid, "card": effect.card_type, "from": caster.seat if caster != null else -1,
+			"timing": effect.timing, "label": str(effect.label) if _shows_value(effect) else str(data.name)})
+	return icons
+
+
+## 이 효과는 카드 이름 대신 실제 값(+12 · ×2 · −5 · 바람 → · 괴물 목소리 …)으로 보여 준다 — 쓰는 순간 값이 정해지는 카드.
+## 2026-12-03 사용자 요청: 연산 카드를 쓰면 "×2 가 됐다, +10 이다"를 알 수 있게.
+func _shows_value(effect) -> bool:
+	return effect.kind in ["math", "random_math", "precision", "wind", "body_dizzy", "hit_penalty", "parity"] 		or (effect.card_type >= 0 and Catalog.card(effect.card_type).has("value_names"))
+
+
 ## 같은 효과는 횟수를 합쳐 실제 유효한 효과와 남은 범위만 공개한다.
 func _effect_details(seat: int) -> Array[String]:
 	var counts: Dictionary = {}
@@ -620,8 +649,7 @@ func _effect_details(seat: int) -> Array[String]:
 		var turn: bool = effect.timing in [Catalog.Timing.TURN, Catalog.Timing.ROUND] and effect.state == Rules.EffectState.ACTIVE
 		if not next_dart and not turn:
 			continue
-		var labelled: bool = effect.kind in ["math", "random_math", "precision", "wind", "body_dizzy", "hit_penalty", "parity"] or (effect.card_type >= 0 and Catalog.card(effect.card_type).has("value_names"))
-		var name: String = str(effect.label) if labelled else str(Catalog.card(effect.card_type).name)
+		var name: String = str(effect.label) if _shows_value(effect) else str(Catalog.card(effect.card_type).name)
 		var key: String = "%s · %s" % [name, "다음 한 발" if next_dart else ("이번 라운드 끝까지" if effect.timing == Catalog.Timing.ROUND else "이번 차례 끝까지")]
 		counts[key] = int(counts.get(key, 0)) + 1
 	var lines: Array[String] = []

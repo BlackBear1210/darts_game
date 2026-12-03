@@ -263,7 +263,7 @@ func _react(state: MatchState, parts: PackedStringArray, now: float) -> void:
 				_queue_say(actor.peer_id, _pick([Emotes.THUMBS, Emotes.LAUGH]), now + 0.4, _human_id(), true)
 			elif points == 0 and _random.randf() < SELF_CHANCE:
 				_queue_say(actor.peer_id, _pick([Emotes.CRY, Emotes.WOW]), now + 0.4, 0, false)
-		"card", "broken", "capsule":
+		"card", "played", "broken", "capsule":
 			if target == null: return
 			if not target.is_bot:
 				_gloat(target.peer_id, now, actor.peer_id if actor != null and actor.is_bot else 0)

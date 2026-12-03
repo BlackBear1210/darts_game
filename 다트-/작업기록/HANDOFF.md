@@ -1,3 +1,16 @@
+# 2026-12-03 · 경기 HUD 를 시안대로 바꿈
+
+- 오른쪽 위 효과 아이콘은 `card_effects["effect_icons"]`(방장 `MatchCards._effect_icons`)를 그린다. **새 카드가 효과(`rules.effects`)를 남기면 저절로 아이콘이 생긴다** — 카드 그림 가운데 원을 오리므로(`EffectIcons.ART_UV`) 카드 그림 구도가 바뀌면 이 값을 맞출 것.
+- 아이콘 고리 색(좋음/나쁨)은 `CardCatalog.helps_target`(대상 SELF·CASTER = 좋음). 설명판 한 줄은 `CardCatalog.SHORT_TEXTS` — **새 카드를 넣으면 여기에도 한 줄**(없으면 빈 줄).
+- 킬로그에 띄우고 싶지 않은 새 줄은 `KillFeed.HIDDEN_ICONS` 아이콘으로 보낼 것. 그냥 카드를 쓴 줄은 `played` 아이콘이다(봇 반응 `bot_social._react` 는 `card` 와 같게 본다).
+- 남이 쓴 카드 알림은 카드 그림만 화면 오른쪽 가로 줄(`CardAlert.ROW_RIGHT` = 가장 오래된 카드 칸, 왼쪽으로 `SPACING`)에 뜬다. 알림이 다 접혀 들어오면 `landed` → `EffectIcons.release` 로 아이콘을 바로 보인다. 나이(`age`)는 프레임 delta 로 센다 — 촬영 스크립트처럼 프레임을 붙잡으면 벽시계보다 늦게 간다.
+- UI 문장은 해요체로 통일한다(카드 효과 한 줄·못 쓰는 이유 · 2026-12-03 사용자 결정). 새 카드의 `SHORT_TEXTS`·긴 설명 `text`·새 막힘 이유도 "~해요/~없어요"로.
+- 계산 줄(`ui/dart_formula.gd`)은 `RoundRules.resolve_dart` 의 formula 모양("20.0 → ×2 = 40.0" + "점")에 기댄다. 그 식 글을 바꾸면 `DartFormula.steps` 도 같이.
+- 쓴 카드가 날아가는 곳 = `LoungeHUD.card_landing()`(효과 칸 오른쪽 끝 새 칸). 효과 칸 배치(`EffectIcons.SLOT`·`PAD`)를 바꾸면 `landing_rect` 계산도 같이.
+- 새 HUD 요소는 여전히 `LoungeHUD._update_focus` 목록에 넣는다(조준 집중 때 흐려짐). 화면 확인 도구 `.godot/render_hud_apply.gd`(Git 제외). [시안·적용 기록](2026-12-03_HUD시안.md)
+
+---
+
 # 2026-12-01 · 캐릭터 재제작(준·솜·온)
 
 - 준·솜·온의 몸 모양은 이제 `character_look_data.res` 의 `clean` 칸(머리·팔·상의·바지·깃·헤어·대머리 두피·손 모양)에서 온다. 승인 모델은 뼈·애니메이션·소켓만 쓰고 메시는 통째로 갈아 끼운다(`CharacterLooks._clean_*`). `.res` 는 생성물 — 손으로 고치지 않는다. 굽는 도구는 저장소 밖(디자인 담당 PC `C:\Users\Public\darty_char_lab`)이다.

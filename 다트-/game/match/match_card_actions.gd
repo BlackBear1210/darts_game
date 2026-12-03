@@ -40,38 +40,38 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 	var mine: bool = active.peer_id == caster
 	var aiming: bool = state.phase == MatchState.Phase.AIMING
 	# 차례 제한은 카드 목록의 "turn" 한 곳에서 온다(손패를 어둡게 하는 화면 안내와 같은 값, 2026-11-28).
-	if Catalog.turn_rule(type) == "others" and mine: return "내 차례에는 못 쓴다"
-	if Catalog.turn_rule(type) == "mine" and not mine: return "내 차례에만 쓸 수 있다"
+	if Catalog.turn_rule(type) == "others" and mine: return "내 차례에는 쓸 수 없어요"
+	if Catalog.turn_rule(type) == "mine" and not mine: return "내 차례에만 쓸 수 있어요"
 	match str(data.effect):
 		"timer_cut":
-			if not aiming: return "조준 중일 때만 쓸 수 있다"
+			if not aiming: return "조준 중일 때만 쓸 수 있어요"
 		"swap_turn":
-			if not aiming: return "조준 중일 때만 쓸 수 있다"
-			if mine and state.turn_index + 1 >= state.players.size(): return "바꿀 다음 사람이 없다"
-			if not mine and state.players.find(me) < state.turn_index: return "이번 라운드에 이미 던졌다"
+			if not aiming: return "조준 중일 때만 쓸 수 있어요"
+			if mine and state.turn_index + 1 >= state.players.size(): return "바꿀 다음 사람이 없어요"
+			if not mine and state.players.find(me) < state.turn_index: return "이번 라운드에 이미 던졌어요"
 		"skip_turn":
 			var next: MatchPlayer = next_player(state)
-			if next == null or next.peer_id == caster: return "다음 차례가 나라서 못 쓴다"
+			if next == null or next.peer_id == caster: return "다음 차례가 나라서 쓸 수 없어요"
 		"repeat_spot":
-			if not aiming: return "조준 중일 때만 쓸 수 있다"
-			if not bool(active.card_effects.get("repeat_ready", false)): return "이번 라운드에 꽂힌 다트가 없다"
+			if not aiming: return "조준 중일 때만 쓸 수 있어요"
+			if not bool(active.card_effects.get("repeat_ready", false)): return "이번 라운드에 꽂힌 다트가 없어요"
 		"mine":
-			if int(me.card_effects.get("mine_count", 0)) >= MINE_LIMIT: return "지뢰는 경기당 %d개까지" % MINE_LIMIT
+			if int(me.card_effects.get("mine_count", 0)) >= MINE_LIMIT: return "지뢰는 경기당 %d개까지 심을 수 있어요" % MINE_LIMIT
 		"nullify":
 			# 2026-11-30 판 초기화: 지울 카드 효과가 없으면 막는다(경기에 한 장뿐이라 헛되이 쓰지 않게). 방장이 _sync 로 알린다.
-			if not bool(me.card_effects.get("nullify_ready", false)): return "지울 카드 효과가 없다"
+			if not bool(me.card_effects.get("nullify_ready", false)): return "지울 카드 효과가 없어요"
 		"pickpocket":
 			# 2026-11-28 사용자 요청: 내 손패가 7장 가득이면(소매치기 카드 포함) 못 쓴다.
-			if me.hand.size() >= CardHandRules.HAND_LIMIT: return "내 손패가 %d장 가득이라 못 쓴다" % CardHandRules.HAND_LIMIT
+			if me.hand.size() >= CardHandRules.HAND_LIMIT: return "내 손패가 %d장 가득이라 쓸 수 없어요" % CardHandRules.HAND_LIMIT
 			var victim: MatchPlayer = state.find_player(target)
-			if victim != null and victim.hand.is_empty(): return "그 사람은 카드가 없다"
+			if victim != null and victim.hand.is_empty(): return "그 사람은 카드가 없어요"
 			# 같은 카드는 손패에 2장까지(2026-11-29) — 내가 이미 2장씩 가진 카드뿐이면 훔칠 게 없다.
 			if victim != null and not victim.hand.any(func(card: int) -> bool: return me.hand.count(card) < CardHandRules.SAME_CARD_LIMIT):
-				return "훔칠 수 있는 카드가 없다(같은 카드는 2장까지)"
+				return "훔칠 수 있는 카드가 없어요(같은 카드는 2장까지)"
 	# 구역을 고르는 카드는 지금 던지는 사람의 판을 바꾸므로 조준 중에만 쓴다.
 	# 지뢰 심기는 예외다 — 경기 끝까지 남는 카드라 아무 때나 심고, 칸만 고르면 된다.
 	if Catalog.card(type).has("choice") and str(Catalog.card(type).effect) != "mine" and not aiming:
-		return "조준 중일 때만 쓸 수 있다"
+		return "조준 중일 때만 쓸 수 있어요"
 	return ""
 
 
@@ -120,7 +120,7 @@ func apply(effect, caster: int, target: int) -> String:
 		"pickpocket":
 			var card = cards.rules.steal_card(cards.peers.find(target), cards.peers.find(caster))
 			effect.result = "1장 훔침" if card != null else "훔칠 카드 없음"
-			return "카드 한 장 슬쩍!" if card != null else "훔칠 카드가 없었다"
+			return "카드 한 장 슬쩍!" if card != null else "훔칠 카드 없음"
 		"bind", "pull":
 			var victim: int = 0
 			if controller.card_world.is_valid():

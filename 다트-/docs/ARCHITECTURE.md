@@ -52,11 +52,15 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/lounge/youtube_bridge.gd`, `youtube_player.html`: 외부 브라우저 공식 임베드. 루프백에 /player·/state 읽기 전용 경로만 제공하고 헤더 크기·시간·동시 요청 수를 제한한다. 영상·전원·볼륨을 전달하고 파일/명령 실행 엔드포인트는 제공하지 않는다.
 - `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다.
 - 점수는 경기 중 화면에 겹쳐 그리지 않는다(2026-11-27). `ui/score_list.gd`는 라운지에서만 보이고, 경기 중에는 과녁 벽 점수판(`game/table/score_wall.gd`)이 맡는다.
-- `ui/round_banner.gd`: 화면 위 가운데 라운드 칸(카드 충전·다트)·지금 → 다음 단계·남은 초. `MatchState` 를 읽기만 한다.
+- `ui/round_banner.gd`: 화면 위 가운데 라운드 점(◆)·남은 초(내 차례 = 크게, 아니면 점 옆 작게)·단계가 바뀔 때 가운데 판. `MatchState` 를 읽기만 한다. 차례·남은 다트는 다트 머신 LED·다트 창이 맡는다(2026-12-03 HUD 시안).
+- `ui/match_roster.gd`(2026-12-03): 경기 중 왼쪽 위 이름 목록(자리 기호 + 이름, 던지는 사람 금색, 내 이름 옆 "나"). 점수는 넣지 않는다.
 - 다트 머신 표시(2026-11-28 밤): 윗머리 `art/dart_machine/led_marquee.gd`(도트 LED, 같은 글은 다시 안 그림 — 판 전체 번쩍임 금지) · 아래 창 `dart_counter.gd`(남은 다트). `DartMachine.show_turn/show_banner/show_darts` 로만 바꾸고, 경기에서는 `GameView._sync_machine()` 이 상태별 글을 정한다.
 - `game/table/token_stacks.gd`(2026-11-28 밤): 테이블 위 토큰 코인 더미(보이기만). 2026-11-29 저녁: 더미마다 자리 색 받침(가운데 자리 기호)과 주인 이름표(`set_pile_owner`). 각 화면이 내 개수를 방장에게 → 방장이 `"tokens"` 이벤트로 모두에게(`GameView._send_tokens/_accept_tokens/_broadcast_tokens`).
 - 조준 집중(2026-11-28 밤): 좌클릭 충전 중 `LoungeHUD.aim_focus()`(0~1)만큼 주변 HUD 를 흐리고 1인칭 손패를 내린다(`HandFan.tuck`). 새 HUD 요소는 `_update_focus` 목록에 넣는다.
-- `ui/used_cards.gd`(2026-11-28): 이번 라운드에 쓴 카드 — 오른쪽 위 상대 사람별 묶음(킬로그는 그 아래), 손패 줄 위 내 카드, 상대가 새로 쓴 카드는 과녁 옆까지 날아왔다 돌아간다. 방장 `MatchCards._used_cards` 가 `card_effects["used_cards"]`(Vector2i(카드 번호, 상태))로 보내고 화면은 읽기만 한다. 예전 '적용 중' 카드 줄(`ui/active_cards.gd`)을 대신한다.
+- `ui/effect_icons.gd`(2026-12-03): 오른쪽 위 효과 아이콘 칸 — 내 차례 = 나에게 걸린 것, 남의 차례 = [던지는 사람] [나] 두 묶음. 아이콘 = 카드 그림 가운데 원 + 고리(다음 한 발 = 꽉 찬 고리·다트 배지, 이번 차례 = 남은 다트 칸, 이번 라운드 = 남은 차례 칸·◆ 배지) + 건 사람 자리 기호. 방장 `MatchCards._effect_icons` 가 `card_effects["effect_icons"]`(대상 기준 {uid, card, from, timing, label})로 보내고, 남은 칸은 화면이 `MatchState`(darts_left·turn_index)로 센다.
+- `ui/card_alert.gd`(2026-12-03): 남이 카드를 쓴 순간 화면 오른쪽 가로 줄(최대 3장, 첫 카드가 오른쪽 끝 `CardAlert.ROW_RIGHT`, 새 카드는 왼쪽에, 넘치면 가장 오래된 카드부터 접힘)에 카드 그림만 팝업으로 떴다가(2초) 효과 칸 아이콘 자리로 작아지며 들어간다. 누가 썼는지는 아이콘의 자리 기호가 알린다. 새 카드는 `card_effects["used_cards"]` 장수가 늘어난 것으로 안다. 내가 쓴 카드는 1인칭 손패의 그 카드가 효과 칸으로 날아간다(`HandFan.discard` ← `LoungeHUD.card_landing`) — 쓴 카드는 화면에 한 장만 보인다. 예전 `ui/used_cards.gd`(상대 묶음·내 줄)를 대신한다.
+- `ui/dart_formula.gd`(2026-12-03): 카드가 점수를 바꾼 한 발의 계산 줄 "20 ×2 +10 = 50"을 과녁 아래에 잠깐 띄운다. 방장 식(`MatchState.last_hit.reason`)을 나눠 그릴 뿐이다. 값이 정해지는 카드(랜덤 연산·정밀 조정·홀짝·바람·value_names)는 효과 아이콘 이름 칸과 남의 카드 알림 띠에 카드 이름 대신 값을 쓴다(`MatchCards._shows_value`).
+- 킬로그(`ui/kill_feed.gd`)는 다른 곳에 안 보이는 사건만 띄운다: 다트 결과(`dart`)·그냥 카드를 쓴 줄(`played`)은 `MatchState.feed` 기록에는 남지만 화면에는 뜨지 않는다.
 - `ui/choice_picker.gd`(2026-11-28): 정밀 조정·홀짝 카드를 들면 조준점 아래 큰 두 칸(Z·X). 고른 값은 방장 상태(`card_effects.choice`)를 읽기만 한다. 구역 카드는 `LoungeHud` 가 조준점이 가리키는 과녁 칸을 골라 파랗게 보여 준다.
 - `game/match/wind_streaks.gd`(2026-11-29): 바람 카드가 걸린 동안 레인에 흐르는 바람 줄기(모든 화면, 판정과 무관). GameView 가 던지는 사람의 card_effects.push 를 넘긴다.
 - `game/table/seat_cards.gd`, `held_cards.gd`: 매트 위 앞면 카드와 다른 캐릭터 왼손 카드 부채. 스냅샷의 hand/pending_slot 을 보여 주기만 한다.

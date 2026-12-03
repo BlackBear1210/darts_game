@@ -286,21 +286,21 @@ func has_wipeable() -> bool:
 func use_problem(seat: int, target: int, now: float) -> String:
 	var card: Card = seats[seat].pending
 	if finished:
-		return "경기가 끝났다"
+		return "경기가 끝났어요"
 	if card == null:
-		return "먼저 Q·E(또는 1~7)로 카드를 꺼내 든다"
+		return "먼저 Q·E(또는 1~7)로 카드를 꺼내 드세요"
 	if bool(CardCatalog.card(card.type).get("legacy", false)):
-		return "삭제된 카드입니다"
+		return "삭제된 카드예요"
 	if str(CardCatalog.card(card.type).effect) == "retry" and seats[seat].retry_used:
-		return "재도전은 경기당 한 번만 쓸 수 있습니다"
+		return "재도전은 경기당 한 번만 쓸 수 있어요"
 	if CardCatalog.card(card.type).has("choice") and card.choice < 0:
 		return "사용할 값을 먼저 선택하세요"
 	if not is_ready(seat, now):
-		return "꺼내 든 뒤 %.1f초 기다려야 한다" % READY_SECONDS
+		return "꺼내 든 뒤 %.1f초 기다려야 해요" % READY_SECONDS
 	if not valid_targets(seat, card.type).has(target):
-		return "대상이 맞지 않는다"
+		return "대상이 맞지 않아요"
 	if str(CardCatalog.card(card.type).effect) == "nullify" and not has_wipeable():
-		return "지울 카드 효과가 없다"
+		return "지울 카드 효과가 없어요"
 	return ""
 
 

@@ -22,8 +22,8 @@ func _run() -> void:
 	var me: MatchPlayer = await _lift("speed_down", true)
 	assert(hud._pick_targets(controller.state, me).size() == 1, "2인 방은 고를 사람이 한 명이다")
 	assert(not hud.tab_picks_target(), "2인 방에서 Tab 은 대상 바꾸기가 아니다")
-	assert(not "Tab" in hud._target_name(controller.state, me),
-		"바꿀 수 없으면 Tab 안내를 붙이지 않는다: %s" % hud._target_name(controller.state, me))
+	await process_frame
+	assert(not hud._card_tab.visible, "바꿀 수 없으면 설명판에 [Tab] 을 띄우지 않는다")
 	await _stop()
 
 	# 4인: 내 차례든 아니든, Tab 으로 고른 사람에게만 걸린다.
@@ -33,7 +33,8 @@ func _run() -> void:
 			await _check(id, mine)
 	me = await _lift("speed_down", true)
 	assert(hud.tab_picks_target(), "고를 사람이 둘 이상이면 Tab 이 대상 바꾸기다")
-	assert("Tab" in hud._target_name(controller.state, me), "바꿀 수 있으면 Tab 안내를 붙인다")
+	await process_frame
+	assert(hud._card_tab.visible, "바꿀 수 있으면 설명판 대상 칩 옆에 [Tab] 을 띄운다")
 	await _stop()
 	print("PASS: Tab picks the PICK-card target, effect lands only on that player, hint only when it can change")
 	quit()
@@ -79,7 +80,7 @@ func _check(id: String, mine: bool) -> void:
 		picks = hud._pick_targets(state, me)
 		assert(picks.back() == 1, "왕머리 후보에 내가 있어야 한다: %s" % [picks])
 		hud._pick = 1
-		assert(hud._target_name(state, me).begins_with("나"), "나를 고르면 대상이 '나'로 보여야 한다")
+		assert(hud._target_label(state, me) == "나", "나를 고르면 대상이 '나'로 보여야 한다")
 		var head_before: Dictionary = {}
 		for player in state.players: head_before[player.peer_id] = float(player.card_effects.get("head_scale", 1.0))
 		hud.use_lifted_card()

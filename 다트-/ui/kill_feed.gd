@@ -10,6 +10,9 @@ extends VBoxContainer
 const Style = preload("res://ui/lounge_style.gd")
 const UiIcon = preload("res://ui/ui_icon.gd")
 
+## 띄우지 않는 줄의 아이콘(2026-12-03 HUD 시안 "다른 곳에서 안 보이는 사건만"): 다트 결과 = 과녁 옆 점수·벽 점수판,
+## 그냥 카드를 쓴 줄 = 카드 알림·효과 아이콘(ui/card_alert.gd · ui/effect_icons.gd). 경기 기록(MatchState.feed)에는 그대로 남는다.
+const HIDDEN_ICONS: Array[String] = ["dart", "played"]
 ## 한 줄이 떠 있는 시간(초) · 보일 줄 수 · 사라지는 시간(초).
 const FEED_LIFE: float = 5.0
 const FEED_ROWS := 2
@@ -30,8 +33,11 @@ func _ready() -> void:
 
 
 ## entries = 경기 상태의 킬로그(MatchState.feed, 오래된 것 → 새것).
-func show_feed(entries: Array[String], delta: float) -> void:
+func show_feed(all_entries: Array[String], delta: float) -> void:
 	_time += delta
+	var entries: Array[String] = []
+	for entry in all_entries:
+		if entry.get_slice(MatchController.FEED_SEPARATOR, 0) not in HIDDEN_ICONS: entries.append(entry)
 	for entry in entries:
 		if not _seen.has(entry): _seen[entry] = _time
 	for entry: String in _seen.keys():

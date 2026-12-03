@@ -135,7 +135,7 @@ func _draw() -> void:
 			draw_line(c + Vector2(-s * 0.42, s * 0.42), c + Vector2(s * 0.18, -s * 0.18), ink, w * 1.3)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.12, -s * 0.12), c + Vector2(s * 0.44, -s * 0.2), c + Vector2(s * 0.2, -s * 0.44)]), Style.PINK)
 			draw_circle(c + Vector2(-s * 0.42, s * 0.42), s * 0.05, ink)
-		"card":
+		"card", "played":
 			draw_set_transform(c, -0.18)
 			draw_rect(Rect2(-s * 0.26, -s * 0.36, s * 0.52, s * 0.72), ink, false, w)
 			draw_circle(Vector2.ZERO, s * 0.1, Style.GOLD)

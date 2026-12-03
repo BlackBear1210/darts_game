@@ -185,7 +185,7 @@ func _nullify_rules() -> void:
 	rules.begin_turn(0)
 	rules.seats[1].slots[6] = rules.new_card(Catalog.type_of("times_0"))
 	rules.lift(1, 6, 0.0)
-	_check(rules.use_problem(1, 0, 0.0) == "지울 카드 효과가 없다", "지울 카드 효과가 없으면 무효를 못 쓴다")
+	_check(rules.use_problem(1, 0, 0.0) == "지울 카드 효과가 없어요", "지울 카드 효과가 없으면 무효를 못 쓴다")
 	rules.lower(1)
 	_use_card(rules, 1, "half", 0)
 	_use_card(rules, 2, "wind", 0)

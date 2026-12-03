@@ -76,7 +76,8 @@ func _run() -> void:
 	assert(controller.state.find_player(-1).hand.is_empty(), "봇 1이 무효와 힘 증가를 모두 씀: %s" % [controller.state.feed])
 	# 봇 이름은 별명(럭키세븐 등)이라 이름 대신 킬로그 한 줄을 MatchController.feed_entry 로 똑같이 만들어 비교한다.
 	var bot: MatchPlayer = controller.state.find_player(-1)
-	var line_power: String = MatchController.feed_entry("card", bot, str(catalog.card(catalog.type_of("power_up")).big), bot)
+	# 그냥 카드를 쓴 줄은 "played" 아이콘(화면 킬로그에는 안 뜨고 기록에만 남는다, 2026-12-03 HUD 시안).
+	var line_power: String = MatchController.feed_entry("played", bot, str(catalog.card(catalog.type_of("power_up")).big), bot)
 	assert(controller.state.feed.has(line_power), "봇 1 힘 증가 킬로그: %s" % [controller.state.feed])
 	main.queue_free()
 	await process_frame

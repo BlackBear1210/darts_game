@@ -43,6 +43,7 @@ const BotDriver = preload("res://game/player/bot_driver.gd")
 ## 카드 그림과 1인칭 손 부채는 카드 라운드 시연 것을 그대로 쓴다 — 카드 모양은 한 곳만 유지한다.
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
+const EffectIcons = preload("res://ui/effect_icons.gd")
 const CardView = preload("res://game/card_round/cards/card_view.gd")
 ## 몸으로 막기(2026-11-02): 몸 캡슐 판정과 머리 위 스턴 별은 카드 라운드 시연과 같은 것을 쓴다.
 const BodyHit = preload("res://game/dart/body_hit.gd")
@@ -431,6 +432,22 @@ func _sync_hand_fan() -> void:
 	if me != null and deck_show != null:
 		hand = deck_show.visible_hand(me.seat, hand)
 	if hand != _shown_hand:
+		# 한 장만 빠졌으면(쓰기·뺏김) 그 카드만 치우고 뒤 카드는 옆으로 당긴다. 꺼내 들고 있던 카드면 오른쪽 위 효과 칸으로 날린다.
+		var gone: int = _single_removal(_shown_hand, hand)
+		# 같은 카드가 붙어 있으면 어느 쪽이 빠졌는지 모른다 → 꺼내 들고 있던 카드가 그 묶음 안이면 그 카드로 본다.
+		if gone >= 0:
+			var first: int = gone
+			while first > 0 and _shown_hand[first - 1] == _shown_hand[gone]:
+				first -= 1
+			if _fan.lifted_slot >= first and _fan.lifted_slot <= gone:
+				gone = _fan.lifted_slot
+		if gone >= 0 and _fan.has_card(gone):
+			var used_count: int = (me.card_effects.get("used_cards", []) as Array).size() if me != null else 0
+			if gone == _fan.lifted_slot and used_count > 0 and lounge_hud != null and lounge_hud.has_method("card_landing"):
+				_fan.discard(gone, lounge_hud.card_landing(), EffectIcons.LAND_SECONDS)
+			else:
+				_fan.remove_card(gone)
+			_fan.close_gap(gone)
 		_shown_hand = hand.duplicate()
 		for slot in range(CardHandRules.HAND_LIMIT):
 			if slot < hand.size() and hand[slot] >= 0:
@@ -450,6 +467,21 @@ func _sync_hand_fan() -> void:
 	if pending_slot != _fan.lifted_slot:
 		if pending_slot >= 0: _fan.lift(pending_slot)
 		else: _fan.lower()
+
+
+## after 가 before 에서 한 장만 빠진 것이면 빠진 자리, 아니면 -1.
+static func _single_removal(before: Array[int], after: Array[int]) -> int:
+	if after.size() != before.size() - 1:
+		return -1
+	var gone: int = after.size()
+	for i in range(after.size()):
+		if before[i] != after[i]:
+			gone = i
+			break
+	for i in range(gone, after.size()):
+		if before[i + 1] != after[i]:
+			return -1
+	return gone
 
 
 ## 덱에서 카드 한 장이 닿았다 → 내 손 부채와 남이 든 부채를 다시 맞춘다(바뀐 칸만 새로 들어온다).

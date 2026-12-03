@@ -43,7 +43,7 @@ var tuck: float = 0.0
 ## 지금 차례에는 쓸 수 없는 카드 칸(어둡게 보인다, 2026-11-28 사용자 요청 "내 차례에 못 쓰는 안내"). GameView 가 정한다.
 var dimmed_slots: Array[int] = []
 
-## 1인칭 한 줄 손패에서 카드 한 장의 화면 크기(px). 줄 배치(_process)와 HUD 의 손패 위 '내가 쓴 카드' 줄(ui/used_cards.gd)이 같이 쓴다.
+## 1인칭 한 줄 손패에서 카드 한 장의 화면 크기(px). 줄 배치(_process)가 쓴다.
 static func row_card_size(viewport_size: Vector2) -> Vector2:
 	var area := HAND_RECT.size * viewport_size
 	var width := minf(area.y * CardView.SIZE.x / CardView.SIZE.y, area.x * 0.36)
@@ -112,6 +112,46 @@ func remove_card(slot: int) -> void:
 	if lifted_slot == slot:
 		lifted_slot = -1
 	card.vanish(0.35)
+
+
+## slot 칸이 비었다 → 그 뒤 칸 카드들을 한 칸씩 앞으로 당긴다(같은 카드 노드가 옆으로 미끄러진다).
+## 손패는 앞에서부터 채운 배열이라 한 장을 쓰면 뒤 카드 번호가 하나씩 준다. 예전에는 당겨진 칸마다 카드가 사라졌다
+## 새로 튀어나와, 한 장만 써도 여러 장이 쓰인 것처럼 보였다(2026-12-03).
+func close_gap(slot: int) -> void:
+	var keys: Array = cards.keys()
+	keys.sort()
+	for key: int in keys:
+		if key > slot:
+			var card: Node3D = cards[key]
+			cards.erase(key)
+			cards[key - 1] = card
+	if lifted_slot > slot:
+		lifted_slot -= 1
+	elif lifted_slot == slot:
+		lifted_slot = -1
+
+
+## 쓴 카드를 화면의 landing(픽셀 사각형 — HUD 오른쪽 위 효과 칸에 생길 아이콘 자리)으로 날려 작게 줄인 뒤 지운다.
+## 카드 줄 화면(row_camera)이 없으면 제자리에서 사라진다.
+func discard(slot: int, landing: Rect2, seconds: float) -> void:
+	var card: Node3D = cards.get(slot)
+	if card == null:
+		return
+	cards.erase(slot)
+	if lifted_slot == slot:
+		lifted_slot = -1
+	if row_camera == null:
+		card.vanish(seconds)
+		return
+	var center: Vector2 = landing.get_center()
+	var spot: Vector3 = row_camera.to_local(row_camera.project_position(center, ROW_DEPTH - ROW_LIFT_DEPTH))
+	var right: Vector3 = row_camera.to_local(row_camera.project_position(center + Vector2.RIGHT * landing.size.x, ROW_DEPTH - ROW_LIFT_DEPTH))
+	var size: float = right.distance_to(spot) / CardView.SIZE.x
+	var tween := card.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(card, "position", spot, seconds)
+	tween.tween_property(card, "scale", Vector3.ONE * size, seconds)
+	tween.tween_property(card, "quaternion", Basis(Vector3.RIGHT, PI / 2).get_rotation_quaternion(), seconds)
+	tween.chain().tween_callback(card.queue_free)
 
 
 ## slot 칸에 카드가 있는가.

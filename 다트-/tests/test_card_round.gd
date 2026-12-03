@@ -102,7 +102,7 @@ func _check_lift_and_use() -> void:
 	# 지울 효과가 없으면 무효를 못 쓴다(카드도 안 쓴다).
 	_give(rules, 0, 1, "times_0")
 	rules.lift(0, 1, 5.0)
-	_check(rules.use_problem(0, 0, 5.0) == "지울 카드 효과가 없다", "지울 효과가 없으면 무효를 못 쓴다")
+	_check(rules.use_problem(0, 0, 5.0) == "지울 카드 효과가 없어요", "지울 효과가 없으면 무효를 못 쓴다")
 
 
 func _check_scoring() -> void:
