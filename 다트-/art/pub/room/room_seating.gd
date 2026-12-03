@@ -11,9 +11,11 @@ const FELT_SURFACE: float = 0.004
 ## 카드 칸 흰 선(2026-11-22 포커 테이블 방식): 바깥 크기 = 카드(CardView.SIZE 0.096 × 0.144) + 가로 8mm·세로 9mm,
 ## 선 굵기 3mm → 선과 카드 사이에 펠트가 5~6mm 보여 "카드 테두리"가 아니라 "카드 놓는 칸"으로 읽힌다.
 ## 이웃 칸(0.12m 간격)과는 8mm 떨어진다. 펠트에서 1.5mm 띄워 멀리서 봐도 깜빡이지 않게 한다.
+## (2026-12-04 부터 카드·칸·간격 모두 1.2배 — 카드 0.115 × 0.173, 간격 0.144m, 이웃 칸과 약 1cm.)
 ## 선은 메시가 아니라 셰이더(art/pub/card_spot_line.gdshader)로 그린다 — 멀리서 점선처럼 끊기지 않는다.
 const CARD_SPOT_SHADER := "res://art/pub/card_spot_line.gdshader"
-const CARD_SPOT_SIZE := Vector2(0.112, 0.162)
+## 2026-12-04 요청 ⑨: 테이블 카드 1.2배(TableCards.CARD_SCALE)에 맞춰 0.112×0.162 → 0.132×0.192.
+const CARD_SPOT_SIZE := Vector2(0.132, 0.192)
 ## 셰이더를 그릴 판은 선보다 사방 4mm 크다(멀리서 넓어진 선 가장자리가 판 끝에서 잘리지 않게).
 const CARD_SPOT_QUAD := CARD_SPOT_SIZE + Vector2(0.008, 0.008)
 const CARD_SPOT_RADIUS: float = 0.012
@@ -22,6 +24,17 @@ const CARD_SPOT_LIFT: float = 0.0015
 ## 흰색(크림색 카드 테두리와 구별) + 약한 자체 발광(따뜻한 펍 조명 아래서도 흰색으로 남는다).
 const CARD_SPOT_COLOR := Color("ffffff")
 const CARD_SPOT_GLOW: float = 0.25
+## [2026-12-04 요청 ⑨ "자기 테이블 자리에 다트가 들어가 있는 컵"] 자리마다 오른손 앞에 다트 컵을 둔다.
+## 자리 기준 로컬 좌표(SeatMat_N 안): +Z = 앉은 사람 쪽, +X = 앉은 사람의 오른쪽(사람은 -Z 를 본다).
+## 같은 오른쪽 앞 대각선(0.71, 0.71)에는 내 토큰 받침(game/table/token_stacks.gd COASTER_SPOT)이, 왼쪽 앞 대각선에는
+## 옆자리 받침이 온다 — 처음 둔 (-0.70, 0.70)은 4인일 때 옆자리 받침과 정확히 겹쳤다(촬영으로 확인) →
+## 카드 줄 오른쪽 끝(x 0.5, z 0.96)과 내 받침 사이, 사람 쪽으로 당긴 자리로 옮겼다.
+## 거리: 카드 줄 모서리와 6cm · 받침 가장자리와 10cm · 펠트 끝(반지름 1.26m)까지 5cm.
+const DART_CUP_SPOT := Vector2(0.60, 1.00)
+## 컵 크기: 바닥 반지름 0.042 · 입구 반지름 0.048 · 높이 0.09m(손에 쥐는 맥주 텀블러보다 조금 작은 백랍 컵).
+const DART_CUP_HEIGHT: float = 0.09
+## 컵에 꽂힌 다트 한 개 길이 = 0.16m × 이 배율(하우스 다트 꽂이 room_board_sides.gd 와 같은 모양).
+const CUP_DART_SCALE: float = 1.05
 
 # ─────────────────────────────── 카드 테이블·의자 ───────────────────────────────
 
@@ -107,18 +120,20 @@ static func build_table_and_seats(p: Node3D) -> void:
 	table.position = table_center
 	p.add_child(table, true)
 	# 큰 원형 러그(청록 + 놋쇠빛 줄 두 겹). 의자가 다 올라가는 크기.
-	var rug := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0.002), Vector2(2.5, 0.002), Vector2(2.55, 0.008), Vector2(2.5, 0.012), Vector2(0, 0.012)]), 0.01, 2)
+	# 2026-12-04 요청 ⑨: 테이블·자리가 1.3배로 물러나 러그 반지름도 2.55 → 2.95m(줄 두 겹도 같은 만큼 바깥으로).
+	var rug := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0.002), Vector2(2.9, 0.002), Vector2(2.95, 0.008), Vector2(2.9, 0.012), Vector2(0, 0.012)]), 0.01, 2)
 	RoundKit.lathe(table, "TableRug", rug, Vector3.ZERO, RoundKit.clay("RugTeal", "1f3d36", 0.98), 64)
 	# 2026-11-15: 줄무늬가 러그 윗면(0.012m)보다 0.5mm 만 높아 멀리서 보면 깜빡였다 → FLOOR_LAYER_GAP(4mm) 위에 깐다.
 	var stripe_y: float = 0.012 + FLOOR_LAYER_GAP
-	for ring: Vector2 in [Vector2(2.36, 2.3), Vector2(2.2, 2.17)]:
+	for ring: Vector2 in [Vector2(2.76, 2.7), Vector2(2.6, 2.57)]:
 		RoundKit.lathe(table, "RugStripe", PackedVector2Array([Vector2(ring.x, stripe_y), Vector2(ring.y, stripe_y)]), Vector3.ZERO, RoundKit.clay("RugStripe", "a98552", 0.9), 64)
 	# 받침: 바닥 원판 → 오목하게 좁아지는 목 → 상판 아래 받침판.
-	var pedestal := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.62, 0), Vector2(0.62, 0.04), Vector2(0.42, 0.1), Vector2(0.2, 0.24),
-		Vector2(0.14, 0.42), Vector2(0.13, height - 0.3), Vector2(0.2, height - 0.2), Vector2(0.45, height - 0.165), Vector2(0, height - 0.16)]), 0.05, 5)
+	# 2026-12-04 요청 ⑨: 상판이 1.3배(반지름 1.075 → 1.4m)라 받침도 굵혔다 — 발 0.62 → 0.72, 목 0.14 → 0.165, 받침판 0.45 → 0.6m.
+	var pedestal := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.72, 0), Vector2(0.72, 0.045), Vector2(0.49, 0.11), Vector2(0.235, 0.26),
+		Vector2(0.165, 0.44), Vector2(0.152, height - 0.3), Vector2(0.235, height - 0.2), Vector2(0.6, height - 0.165), Vector2(0, height - 0.16)]), 0.05, 5)
 	RoundKit.lathe(table, "Pedestal", pedestal, Vector3.ZERO, _walnut(), 40)
-	MeshKit.mesh_node(table, "PedestalFootRing", RoundKit.ring_mesh("table_foot", 0.6, RoundKit.circle_profile(0.022, 8), 56), Vector3(0, 0.035, 0), _brass())
-	MeshKit.mesh_node(table, "PedestalCollar", RoundKit.ring_mesh("table_collar", 0.14, RoundKit.circle_profile(0.016, 8), 32), Vector3(0, 0.42, 0), _brass())
+	MeshKit.mesh_node(table, "PedestalFootRing", RoundKit.ring_mesh("table_foot", 0.7, RoundKit.circle_profile(0.024, 8), 56), Vector3(0, 0.038, 0), _brass())
+	MeshKit.mesh_node(table, "PedestalCollar", RoundKit.ring_mesh("table_collar", 0.165, RoundKit.circle_profile(0.017, 8), 32), Vector3(0, 0.44, 0), _brass())
 	# 상판 몸통(아래가 둥글게 말려 들어간 월넛) + 펠트 + 손 얹는 둥근 난간 테두리. 윗면 모서리(4번 점)는 난간이 덮으니 각지게 둔다.
 	var top_edge: Array[int] = [4]
 	var body := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, height - 0.16), Vector2(radius - 0.3, height - 0.16), Vector2(radius - 0.12, height - 0.085),
@@ -164,6 +179,55 @@ static func build_table_and_seats(p: Node3D) -> void:
 		club_chair(p, seat, angle, "SeatStool_%d" % (i + 1), color)
 		var label := MeshKit.label(p, "SeatLabel_%d" % (i + 1), "%s %d번 자리" % [PlayerLook.SYMBOLS[i], i + 1], seat + direction * 0.85 + Vector3(0, 0.03, 0), 40, Color("f0e6cf"), 0.003)
 		label.rotation = Vector3(-PI / 2, angle, 0)
+		# 2026-12-04 요청 ⑨: 자리 다트 컵(SeatMat_N 안 — 인원수에 따라 매트와 같이 숨고 돈다).
+		dart_cup(mat_root, Vector3(DART_CUP_SPOT.x, height + FELT_SURFACE, DART_CUP_SPOT.y), i, color)
+
+
+## [2026-12-04 요청 ⑨] 자리 다트 컵: 백랍(은회색 금속) 텀블러 + 놋쇠 띠 + 자리 색 띠 + 다트 3개(촉이 컵 안, 깃이 위).
+## 다트 깃은 자리 색 — 누구 컵인지 멀리서도 보인다. 다트 3개는 재질별로 한 메시로 합친다(촉·몸통·대·깃 = 메시 4개).
+## at = 컵 바닥 가운데(부모 기준), seat_index = 자리 번호(다트 기울기를 자리마다 조금씩 다르게).
+static func dart_cup(parent: Node3D, at: Vector3, seat_index: int, seat_color: Material) -> Node3D:
+	var cup := Node3D.new()
+	cup.name = "DartCup"
+	cup.position = at
+	cup.rotation.y = 0.4 * seat_index
+	parent.add_child(cup, true)
+	var h: float = DART_CUP_HEIGHT
+	# 옆모습(반지름, 높이): 바닥 → 굽 → 바깥 벽(위로 벌어짐) → 입술 → 안쪽 벽 → 안쪽 바닥(두께 4mm).
+	var body := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.042, 0), Vector2(0.042, 0.008), Vector2(0.039, 0.013),
+		Vector2(0.047, h - 0.003), Vector2(0.048, h), Vector2(0.0435, h), Vector2(0.0405, 0.016), Vector2(0, 0.016)]), 0.003, 3)
+	RoundKit.lathe(cup, "CupBody", body, Vector3.ZERO, RoundKit.clay("dart_cup_pewter", "c3c8cd", 0.42, 0.4), 28)
+	# 띠: 아래 놋쇠 띠 하나 + 입구 아래 자리 색 띠 하나(바깥 벽 반지름에 맞춰 살짝 바깥).
+	MeshKit.mesh_node(cup, "CupBrassBand", RoundKit.ring_mesh("dart_cup_band", 0.0408, RoundKit.circle_profile(0.0028, 6), 28), Vector3(0, 0.03, 0), _brass())
+	MeshKit.mesh_node(cup, "CupSeatBand", RoundKit.ring_mesh("dart_cup_seat_band", 0.0462, RoundKit.circle_profile(0.0034, 6), 28), Vector3(0, h - 0.016, 0), seat_color)
+	# 바닥 그림자 대신 얇은 펠트 받침(컵이 떠 보이지 않게 · 펠트 위 1mm).
+	var pad := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0.0002), Vector2(0.05, 0.0002), Vector2(0.05, 0.001), Vector2(0, 0.001)]), 24)
+	MeshKit.mesh_node(cup, "CupPad", pad, Vector3.ZERO, RoundKit.clay("dart_cup_pad", "2b2420", 0.95))
+	# 다트 한 개(원점 = 촉 끝, 위 = +Y): 하우스 다트 꽂이(room_board_sides.gd _dart_rack)와 같은 촉·몸통·대·깃.
+	var tip := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0), Vector2(0.0035, 0.03), Vector2(0, 0.03)]), 8)
+	var barrel := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0.03), Vector2(0.007, 0.03), Vector2(0.0095, 0.04),
+		Vector2(0.0095, 0.07), Vector2(0.007, 0.08), Vector2(0, 0.08)]), 12)
+	var shaft := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0.08), Vector2(0.0045, 0.08), Vector2(0.0045, 0.125), Vector2(0, 0.125)]), 8)
+	var fin := RoundKit.panel_mesh("rack_dart_fin", PackedVector2Array([Vector2(0, 0.1), Vector2(0.028, 0.13), Vector2(0.026, 0.16), Vector2(0, 0.155)]), 0.0015)
+	var parts := {"tip": [], "barrel": [], "shaft": [], "fin": []}
+	for k in range(3):
+		# 촉은 컵 안쪽 바닥(0.016m)에 닿고, 컵 벽 쪽으로 기대 바깥으로 벌어진다(세 개가 120° 씩).
+		var around: float = TAU * k / 3.0 + 0.5
+		var lean: float = 0.2 + 0.05 * ((seat_index + k) % 3)
+		var foot := Vector3(cos(around), 0, sin(around)) * 0.012 + Vector3.UP * 0.017
+		var tilt_axis := Vector3(-sin(around), 0, cos(around))
+		var basis := Basis(tilt_axis, -lean) * Basis(Vector3.UP, 0.6 * k + seat_index) * Basis.from_scale(Vector3.ONE * CUP_DART_SCALE)
+		var dart_at := Transform3D(basis, foot)
+		parts.tip.append([tip, dart_at])
+		parts.barrel.append([barrel, dart_at])
+		parts.shaft.append([shaft, dart_at])
+		for turn in range(4):
+			parts.fin.append([fin, dart_at * Transform3D(Basis(Vector3.UP, turn * PI / 2.0), Vector3(0, 0, -0.00075))])
+	MeshKit.mesh_node(cup, "CupDartTips", RoundKit.merge("cup_dart_tips_%d" % seat_index, parts.tip), Vector3.ZERO, MeshKit.material("DartSteel", "c9ccd2", 0.9))
+	MeshKit.mesh_node(cup, "CupDartBarrels", RoundKit.merge("cup_dart_barrels_%d" % seat_index, parts.barrel), Vector3.ZERO, _brass())
+	MeshKit.mesh_node(cup, "CupDartShafts", RoundKit.merge("cup_dart_shafts_%d" % seat_index, parts.shaft), Vector3.ZERO, _walnut_dark())
+	MeshKit.mesh_node(cup, "CupDartFlights", RoundKit.merge("cup_dart_flights_%d" % seat_index, parts.fin), Vector3.ZERO, seat_color)
+	return cup
 
 
 ## 카드 칸 흰 테두리 재질(art/pub/card_spot_line.gdshader). 28칸이 재질 하나를 같이 쓴다.

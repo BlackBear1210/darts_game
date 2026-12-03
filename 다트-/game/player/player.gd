@@ -50,6 +50,11 @@ const DRINK_LOOK_UP: float = 0.3
 ## 머리 위 이름표 높이(m). 캐릭터 키(약 1.6~1.75m) 바로 위. 앉거나 숙이면 LOW_LABEL_RATIO 만큼 내린다.
 const LABEL_HEIGHT: float = 2.0
 const LOW_LABEL_RATIO: float = 0.72
+## [2026-12-04] 화면 이름표: 머리 꼭대기에서 띄우는 높이(m) · 모자별 더 띄울 높이(m, 꾸미기 모자 번호 → 높이).
+##   번호 = art/characters/player_outfit.gd 모자 목록(1 중절모 · 4 실크햇 · 6 왕관 · 7 파티 고깔 · 8 요리사 모자 · 9 카우보이 ·
+##   11 토끼 귀 · 12 천사 고리). 목록에 없는 모자(야구 모자 · 비니 · 밀짚 · 고양이 귀)는 0.04.
+const NAME_GAP: float = 0.17
+const HAT_EXTRA := {0: 0.0, 1: 0.12, 4: 0.24, 6: 0.12, 7: 0.24, 8: 0.26, 9: 0.12, 11: 0.22, 12: 0.16}
 ## 머리 위 이름표 글자 크기(2026-11-15 "머리 위에 작게 닉네임과 마이크 표시"): 예전 32 → 작게. 점수는 왼쪽 위 점수판에 있어 뺐다.
 const LABEL_FONT: int = 22
 const LABEL_PIXEL: float = 0.0026
@@ -74,6 +79,11 @@ var pitch: float = 0.0
 var color: Color
 ## 지금 이 사람이 조준 중인지. GameView 가 매 프레임 넣고, 몸짓이 오른팔을 든다(모든 화면에서 보인다).
 var aiming: bool = false
+## [2026-12-04 요청 ⑥ 페이크 모션] 던지기 충전 0~1. 방장 시뮬레이션이 그 사람의 조작("pull")에서 받아
+## 스냅샷(to_motion)으로 모두에게 보낸다 → 다른 사람 화면에서도 팔을 당기고, 우클릭 취소면 풀리는 모습이 보인다.
+var hand_pull: float = 0.0
+## [2026-12-04 요청 ⑥] 손에 다트를 들고 다니는가. GameView 가 매 프레임 넣는다(다트 단계 · 남은 다트 · 소품 안 듦).
+var carrying_dart: bool = false
 var ready_pose: bool = false
 var waiting_at_attention := false
 ## 봇이 사람을 약 올리는 중(두 팔 번쩍). 싱글 플레이 봇 행동(game/player/bot_social.gd)이 넣는다 — 보이기만.
@@ -123,6 +133,12 @@ const Ragdoll = preload("res://art/characters/ragdoll.gd")
 ## 쓰러져 있는 시간(초). 이 시간이 지나면 일어난다(애니메이션으로 섞여 돌아온다). 방장은 그동안 조작을 막는다.
 const FALL_SECONDS: float = 3.2
 var fallen: bool = false
+## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 동안 모델을 앞으로 숙인다(보이기만 — 몸이 미끄러져 가는 것은 방장 넉백).
+## TACKLE_LEAN = 가장 깊이 숙인 각도(라디안, 앞으로 −) · TACKLE_DROP = 그때 몸을 낮추는 양(m).
+const TACKLE_LEAN: float = -0.8
+const TACKLE_DROP: float = 0.15
+var _tackle_left: float = 0.0
+var _tackle_time: float = 0.0
 var _fall_left: float = 0.0
 var _ragdoll: Node
 ## [꾸미기 — 2026-11-15] 모자·안경·콧수염·시가·시계·옷 색(art/characters/player_outfit.gd). 보이기만 한다.
@@ -210,9 +226,16 @@ func is_throwing_turn() -> bool:
 	return _throwing_turn
 
 
-## [요청 ②] 이름표를 띄울 머리 위 점(월드). 숙이기·앉기·쓰러짐·키 카드까지 예전 3D 이름표 자리 그대로다.
+## [요청 ②] 이름표를 띄울 머리 위 점(월드).
+## [2026-12-04 사용자 요청 ⑤] "대두 · 키 커짐 · 키 작아짐 카드를 쓰면 판정(몸 크기)에 따라 닉네임 위치도 바뀌어야 한다."
+##   → 머리 뼈 최종 자세의 꼭대기(CharacterMotion.head_top)에서 NAME_GAP 만큼 위. 왕머리는 머리 뼈 배율로, 키 카드는 몸 배율로,
+##   앉기·숙이기·쓰러짐은 뼈 자리로 저절로 따라간다. 높은 모자(HAT_EXTRA)는 그만큼 더 띄운다(모자도 머리 배율만큼 커진다).
+##   뼈를 아직 못 읽었으면(첫 프레임 · 화면 없는 서버) 예전 3D 글자 자리.
 func name_anchor() -> Vector3:
-	return _label.global_position
+	if _rig == null or not _rig.head_top_ready:
+		return _label.global_position
+	var hat: float = float(HAT_EXTRA.get(int(look.get("hat", 0)), 0.04))
+	return _rig.head_top + Vector3.UP * (NAME_GAP + hat * _rig.head_scale) * body_scale
 
 
 ## [요청 ②] 화면 이름표로 바꾼다(GameView 가 화면이 있을 때 켠다). 3D 글자·마이크 그림을 숨긴다.
@@ -230,6 +253,7 @@ func _process(delta: float) -> void:
 	if fallen:
 		_process_fallen(delta)
 		return
+	_lean_tackle(delta)
 	var posture := CharacterMotion.Posture.SEAT if seated else (CharacterMotion.Posture.CROUCH if crouched else CharacterMotion.Posture.STAND)
 	var ground_speed := Vector2(velocity.x, velocity.z).length() / SPEED
 	var airborne := not seated and position.y > 0.05
@@ -258,7 +282,10 @@ func _process(delta: float) -> void:
 	if flat.length() > 0.05:
 		var local: Vector3 = _model.global_basis.orthonormalized().inverse() * flat
 		_rig.move_direction = Vector2(local.x, local.z)
-	_rig.animate(delta, ground_speed, posture, airborne, pitch, aiming)
+	# [요청 ⑥] 충전 중이면 내 차례가 아니어도(아무 데나 던지기) 팔을 든다. 다트를 쥐고 다니는 자세도 여기서 넘긴다.
+	_rig.charge = hand_pull
+	_rig.carrying_dart = carrying_dart
+	_rig.animate(delta, ground_speed, posture, airborne, pitch, aiming or hand_pull > 0.0)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
 	if tagged != _peek_tagged and identity != null:
@@ -368,6 +395,29 @@ func set_mic(state: int, level: float = 0.0) -> void:
 	if not fallen:
 		_speaker.position.y = _label.position.y
 	_speaker.scale = Vector3.ONE * (1.0 + (clampf(level, 0.0, 1.0) * SPEAKER_PULSE if state == 1 else 0.0))
+
+
+## [2026-12-04 요청 ⑦] 태클 몸짓을 시작한다(CardWorld._play_tackle 이 모든 화면에서 부른다). seconds = 미끄러지는 시간.
+func play_tackle(seconds: float, _hit_at: float = -1.0) -> void:
+	_tackle_time = maxf(seconds, 0.1)
+	_tackle_left = _tackle_time
+	if _rig != null:
+		_rig.stop_emote()
+
+
+## 태클 숙이기: 처음 20% 동안 앞으로 확 숙이며 낮아지고, 미끄러지는 동안 버티다가, 마지막 25% 에 몸을 세운다.
+## 모델 발끝을 축으로 돌리므로 머리가 앞으로 나가 몸을 던진 모양이 된다. 끝나면 0 으로 되돌린다.
+func _lean_tackle(delta: float) -> void:
+	if _tackle_left <= 0.0:
+		if _model.rotation.x != 0.0:
+			_model.rotation.x = 0.0
+			_model.position.y = 0.0
+		return
+	_tackle_left = maxf(0.0, _tackle_left - delta)
+	var u: float = 1.0 - _tackle_left / _tackle_time
+	var lean: float = smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.75, 1.0, u))
+	_model.rotation.x = TACKLE_LEAN * lean
+	_model.position.y = -TACKLE_DROP * lean * body_scale
 
 
 ## 던지기 몸짓을 한 번 재생한다(GameView._show_throw 가 부른다).
@@ -485,6 +535,8 @@ func simulate(delta: float, controls: Dictionary) -> void:
 	rotation.y = float(controls.get("yaw", rotation.y))
 	pitch = float(controls.get("pitch", pitch))
 	crouched = bool(controls.get("crouch", false)) and not seated
+	# [요청 ⑥] 충전 정도(보이기만 — 투척 판정은 throw 요청의 timing 그대로). 쓰러져 있으면 0.
+	hand_pull = 0.0 if fallen else clampf(float(controls.get("pull", 0.0)), 0.0, 1.0)
 	seat_lean = move_toward(seat_lean, float((controls.get("move", Vector2.ZERO) as Vector2).x) if seated else 0.0, delta * PEEK_SPEED)
 	if fallen:
 		# 쓰러진 동안은 몸(캡슐)이 움직이지 않는다. 일어날 때 get_up 이 쓰러진 자리로 옮긴다.
@@ -532,7 +584,7 @@ func update_posture() -> void:
 
 func to_motion() -> Dictionary:
 	return {"id": identity.peer_id, "position": position, "yaw": rotation.y, "pitch": pitch,
-		"seat_lean": seat_lean, "seated": seated, "crouched": crouched, "velocity": velocity}
+		"seat_lean": seat_lean, "seated": seated, "crouched": crouched, "velocity": velocity, "pull": hand_pull}
 
 
 func apply_motion(data: Dictionary) -> void:
@@ -550,6 +602,7 @@ func apply_motion(data: Dictionary) -> void:
 	seat_lean = float(data.get("seat_lean", 0))
 	crouched = data.crouched
 	velocity = data.velocity
+	hand_pull = clampf(float(data.get("pull", 0.0)), 0.0, 1.0)
 	update_posture()
 
 
@@ -558,9 +611,12 @@ func apply_motion(data: Dictionary) -> void:
 func keep_predicted_motion(data: Dictionary) -> void:
 	var predicted: Vector3 = position
 	var yaw: float = rotation.y
+	var pull: float = hand_pull
 	apply_motion(data)
 	position = predicted
 	rotation.y = yaw
+	# 내 충전도 내가 먼저 안다(방장 값은 왕복 지연만큼 늦다).
+	hand_pull = pull
 	_motion_to = predicted
 	_motion_yaw = yaw
 	_motion_lead = 0.0

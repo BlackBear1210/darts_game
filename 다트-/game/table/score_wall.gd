@@ -5,6 +5,10 @@ extends Node3D
 ##   건메탈 케이스 · 볼트 박힌 베젤 · 위 명판(DARTY SCOREBOARD + 전원/LIVE 램프) · 아래 조작부(스피커 그릴 · 버튼 3 · 다이얼 2 ·
 ##   경고 띠) · 옆 환기구 · 벽 받침 팔 · 천장으로 올라가는 배선관으로 바꿨다. 화면(SIZE)·자리·점수 그리기(score_display)는 그대로.
 ##   광원·그림자 패스는 여전히 쓰지 않는다(램프는 발광 재질만).
+## [2026-12-04 사용자 요청 ④] "점수판의 크기를 키워서 더 시인성 있게 · 누구 차례인지 전광판처럼 반짝이는 테두리로 이름을 감싸라"
+##   → 모니터 전체를 SCALE 배로 키웠다(설계 치수는 그대로 두고 노드 배율만). 오른쪽 끝은 다트 머신 옆판(RIGHT_EDGE)에 붙인 채
+##   왼쪽(예전 네온 과녁 자리 — art/pub/room/room_board_sides.gd 에서 지움)으로 자란다. 화면 그림도 SCALE 만큼 촘촘하게(RESOLUTION).
+##   차례 테두리(LED 전구가 도는 직사각형)는 화면 그림(art/dart_machine/score_display.gd _marquee)이 그린다.
 const Kit = preload("res://art/mesh_kit.gd")
 const Display = preload("res://art/dart_machine/score_display.gd")
 const Style = preload("res://ui/lounge_style.gd")
@@ -14,6 +18,12 @@ const SIDE := 0.065
 const HEADER := 0.13
 const CHIN := 0.24
 const DEPTH := 0.12
+## 키우는 배율 · 케이스 오른쪽 바깥 끝 x(m, 다트 머신 옆판 바로 왼쪽 — 예전 자리 −2.14 + 0.795 와 같다) · 화면 가운데 높이(m).
+const SCALE := 1.3
+const RIGHT_EDGE := -1.345
+const CENTER_Y := 2.6
+## 화면 그림 해상도 배율(예전 432×624 px 기준). 커진 만큼 글자가 흐려지지 않게.
+const RESOLUTION := 1.5
 ## 경고 띠(노랑·검정 사선) — 화면 UI 의 경고 띠(darty_shapes)와 같은 무늬를 3D 로.
 const HAZARD_SHADER := "shader_type spatial;
 uniform vec4 base_color : source_color = vec4(0.93, 0.71, 0.22, 1.0);
@@ -30,7 +40,9 @@ var face := Display.new()
 
 
 func _ready() -> void:
-	position = Vector3(-2.14, 2.55, wall_z + 0.19)
+	# 노드 배율로 통째로 키운다. 벽 받침 팔(뒤로 0.18m)도 커지므로 앞으로 빼는 거리도 같이 곱한다.
+	scale = Vector3.ONE * SCALE
+	position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * SCALE, CENTER_Y, wall_z + 0.19 * SCALE)
 	var half := SIZE * 0.5
 	var case_metal := Kit.material("MonitorCase", "454a52", 0.45)
 	var bezel_metal := Kit.material("MonitorBezel", "22252a", 0.35)
@@ -68,7 +80,7 @@ func _ready() -> void:
 	Kit.rounded_box(self, "JunctionBox", Vector3(0.18, 0.07, 0.09), Vector3(cable_x, top + 0.035, -0.03), bezel_metal, 0.012, 1)
 	Kit.cylinder(self, "Conduit", 0.022, 1.0, Vector3(cable_x, top + 0.57, -0.05), case_metal, 8)
 	Kit.cylinder(self, "ConduitClamp", 0.03, 0.03, Vector3(cable_x, top + 0.4, -0.05), brass, 8)
-	face.mount(self, Vector3(0, 0, 0.033), SIZE)
+	face.mount(self, Vector3(0, 0, 0.033), SIZE, RESOLUTION)
 	# 유리: 화면 위 아주 옅은 반사막(램프·조명이 유리에 비친다).
 	var glass := MeshInstance3D.new()
 	glass.name = "MonitorGlass"

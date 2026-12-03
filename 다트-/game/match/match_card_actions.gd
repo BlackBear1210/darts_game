@@ -3,8 +3,8 @@ extends RefCounted
 ##
 ## - context_problem(): 화면(LoungeHud)과 방장(MatchCards._use)이 같은 함수를 쓴다 → 화면은 "쓸 수 있음"인데
 ##   방장이 거절하는 일이 없다. 손님 화면에서도 돌도록 MatchState 스냅샷(차례·단계·손패·card_effects)만 본다.
-## - apply(): 방장만. 지뢰·차례 바꾸기·점프·타이머·소매치기·속박·끌어당기기를 실제로 처리하고 킬로그에 붙일 글을 돌려준다.
-##   사람 몸이 필요한 것(속박·끌어당기기)은 MatchController.card_world(GameView 쪽 CardWorld)에 맡긴다.
+## - apply(): 방장만. 지뢰·차례 바꾸기·점프·타이머·소매치기·속박·끌어당기기·태클(2026-12-04)을 실제로 처리하고 킬로그에 붙일 글을 돌려준다.
+##   사람 몸이 필요한 것(속박·끌어당기기·태클)은 MatchController.card_world(GameView 쪽 CardWorld)에 맡긴다.
 ##
 ## 새 INSTANT 카드를 더하는 법: card_catalog.gd 맨 뒤에 한 줄 → 여기 context_problem·apply 에 한 갈래씩.
 ## 점수만 바꾸는 카드는 여기가 아니라 RoundRules.resolve_dart, 몸·화면 효과는 카드 목록의 "mod" 이름으로 충분하다.
@@ -121,15 +121,19 @@ func apply(effect, caster: int, target: int) -> String:
 			var card = cards.rules.steal_card(cards.peers.find(target), cards.peers.find(caster))
 			effect.result = "1장 훔침" if card != null else "훔칠 카드 없음"
 			return "카드 한 장 슬쩍!" if card != null else "훔칠 카드 없음"
-		"bind", "pull":
+		"bind", "pull", "tackle":
 			var victim: int = 0
 			if controller.card_world.is_valid():
 				victim = int(controller.card_world.call(str(effect.kind), {"peer_id": caster}))
 			var hit: MatchPlayer = state.find_player(victim)
 			effect.result = "빗나감" if hit == null else "%s 명중" % hit.display_name
 			if hit == null:
-				return "빗나감"
-			return "%s 속박!" % hit.display_name if effect.kind == "bind" else "%s 끌어당김!" % hit.display_name
+				# [2026-12-04 요청 ⑦] 빗나간 태클은 내가 휘청인다(CardWorld._tackle).
+				return "헛태클!" if effect.kind == "tackle" else "빗나감"
+			match str(effect.kind):
+				"bind": return "%s 속박!" % hit.display_name
+				"tackle": return "%s 태클! 쓰러짐" % hit.display_name
+			return "%s 끌어당김!" % hit.display_name
 	return ""
 
 

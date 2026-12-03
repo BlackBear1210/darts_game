@@ -1,5 +1,5 @@
 extends "res://art/pub/room/room_kit.gd"
-## 바: 카운터 · 맥주 꼭지 · 뒤 선반(병) · 냉장고 · 바 스툴 · 바텐더가 꺼내는 것(커피 머신·전자레인지·토스터)과 손님 자리.
+## 바: 카운터 · 맥주 꼭지 · 뒤 선반(병) · 냉장고 · 바 스툴 · 바텐더와 바텐더가 꺼내는 곳(꼭지·병 선반·전자레인지).
 ## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = Bar.
 ## 바텐더가 걷는 길·꺼내는 자리는 room_kit.gd 의 BAR_LANE_* 상수와 art/pub/pub_service.gd 가 같이 쓴다.
 
@@ -59,7 +59,7 @@ static func build_bar(p: Node3D) -> void:
 	# 바 위 안주(빵·치즈). 2026-11-08: 스툴 손님 앞(z 2.5)은 바텐더가 잔·접시를 놓는 자리라 바 안쪽(바텐더 쪽) 끝으로 옮겼다.
 	PubParts.asset(p, "bread", Vector3(box.position.x + 0.27, top_y, 1.62), 0.5, Vector3.ONE * 0.7)
 	PubParts.asset(p, "cheese", Vector3(box.position.x + 0.25, top_y, 2.02), 1.2, Vector3.ONE * 0.55)
-	# 바 끝 재떨이: 여기 서서 시가를 피우는 손님(room_guests.gd build_guests 의 Guest_3)의 자리 표시.
+	# 바 끝 재떨이(장식). 예전에는 여기 서서 시가를 피우는 손님이 있었다(2026-12-04 손님 NPC 를 지움).
 	RoomGuests.ashtray(p, BAR_ASHTRAY, "BarAshtray")
 	# 바 끝 작은 화분(라운드하우스 작은 화분, 2026-11-08): 뒤쪽 맥주잔(z 6.7)과 바 끝(z 7.4) 사이, 벽 쪽 절반.
 	# 바 묶음(Bar)이라 오락실에서는 바와 함께 빠진다.
@@ -67,27 +67,19 @@ static func build_bar(p: Node3D) -> void:
 	for i in range(3):
 		RoomSeating.bar_stool(p, Vector3(front + 0.45, 0, _bar_stool_z(i)), "BarStool_%d" % (i + 1))
 	_bar_fridge(p)
-	# 바텐더: 선수와 같은 리깅 캐릭터 + 바텐더 옷(중절모·콧수염·나비넥타이·조끼·소매 밴드·어깨 수건·앞치마, art/pub/npc_outfit.gd).
-	# 2026-11-08 사용자 "바텐더도 가만히 있으면 어색하니까 움직이면서 바에 앉은 AI 캐릭터들한테 따라 주던가 ·
-	#   음식은 뒤돌아서 주방의 전자레인지 같은 가구에서 꺼내서 서빙": 바 뒤 통로(BAR_LANE_X)를 걸어 다니며
-	#   가운데 꼭지에서 맥주를 따르고, 뒤돌아 조리대 커피 머신에서 커피를 · 전자레인지에서 음식을 꺼내
-	#   바 스툴 손님 앞(바 윗면)에 놓고, 다 먹은 잔·접시는 치운다(art/pub/pub_service.gd — 실행 중에만 움직인다).
+	# 바텐더(2026-12-04 다시 만듦): 선수와 같은 새 캐릭터(준) + 바텐더 옷(흰 셔츠·조끼·나비넥타이·콧수염·포마드 머리·
+	#   소매 밴드·긴 앞치마·바 수건 — art/pub/bartender_look.gd). 몸짓 = art/pub/npc_idle.gd(style 3).
+	# 사용자 "바텐더가 특정 행동을 하는 건 바 테이블 위에 음료나 음식이 사라질 때만 채우는 행동": 평소에는 바 가운데에 서서
+	#   방을 보고, 바 위 맥주잔·병·음식이 없어지면(LoungeWorld 가 채우기 번호를 붙임) 꼭지·병 선반·전자레인지에서 새것을 꺼내
+	#   제자리에 놓는다(art/pub/pub_service.gd — 실행 중에만 움직인다). 예전 바 스툴 손님 서빙·치우기는 손님과 함께 지웠다.
 	var stand := Vector3(BAR_LANE_X, 0, mid)
 	var bartender := NpcIdle.spawn(p, "Bartender", stand, stand + Vector3(3.0, 0, 0), Color("e9e2d0"), false, 3, 0.4, NpcIdle.SEAT_TOP, false, NpcOutfit.Outfit.BARTENDER, NpcIdle.PUB_CHARACTER_SCENE)
 	var counter_top: Vector3 = TableView.BACK_COUNTER_AT + Vector3(0.22, 1.0, 0)
-	var foods := PackedStringArray(["plate+steak@1.15", "plate+pancakes@0.62", "plate+hotdog@0.72", "plate+burger_ready@0.7",
-		"plate+roast_chicken@0.75", "plate+eggs_ready@0.62", "dish_2@0.62", "dish_6@0.62"])
-	var customers: Array = []
-	# 손님이 앉은 스툴 = 0 · 2번(2026-11-21: 모니터 앞 1번 손님을 0번으로 옮김 — room_guests.gd build_guests).
-	for i: int in [0, 2]:
-		var z: float = _bar_stool_z(i)
-		# [바텐더가 설 z, 음료 자리(손님 오른손 쪽 = −Z), 음식 자리] — 바 윗면 방 쪽 절반.
-		customers.append([z, Vector3(front - 0.22, top_y, z - 0.17), Vector3(front - 0.22, top_y, z + 0.15)])
-	PubService.make(p, bartender, BAR_LANE_X, BAR_SERVE_X, BAR_LANE_Z, -PI / 2, [
-		["drink", mid, -PI / 2, 2.6, PackedStringArray(["mug"]), 0.6, Vector3.ZERO, BAR_SERVE_X],
-		["drink", COFFEE_Z, PI / 2, 2.2, PackedStringArray(["coffee_cup_a", "coffee_cup_b"]), 0.62, Vector3.ZERO, BACK_COUNTER_REACH_X],
-		["food", MICROWAVE_Z, PI / 2, 3.2, foods, 1.0, Vector3(counter_top.x + 0.3, counter_top.y + 0.18, MICROWAVE_Z), BACK_COUNTER_REACH_X]],
-		customers)
+	# 꺼내 오는 곳: [묶음, 설 z, 볼 yaw, 손 뻗는 초, 빛 자리, 설 x] — 맥주잔 = 가운데 꼭지(카운터 쪽) · 병 = 뒤 병 선반 · 음식 = 전자레인지.
+	PubService.make(p, bartender, BAR_LANE_X, BAR_SERVE_X, BAR_LANE_Z, -PI / 2, mid, [
+		["tap", mid, -PI / 2, 2.4, Vector3.ZERO, BAR_SERVE_X],
+		["shelf", mid + 1.1, PI / 2, 1.6, Vector3.ZERO, BACK_COUNTER_REACH_X],
+		["kitchen", MICROWAVE_Z, PI / 2, 3.0, Vector3(counter_top.x + 0.3, counter_top.y + 0.18, MICROWAVE_Z), BACK_COUNTER_REACH_X]])
 
 
 ## 바 뒤 병 선반(아치 머리 월넛 틀 + 선반 4단 + 선반 아래 빛 + 병). 로컬 +Z = 방 쪽(+X 를 보게 돌린다).

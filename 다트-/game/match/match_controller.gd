@@ -36,7 +36,7 @@ var throw_stray: Callable
 ## 다트에 두 번 맞은 사람을 쓰러뜨리는 GameView 함수. knock_down(peer_id, push). 없으면 횟수만 센다.
 var knock_down: Callable
 ## [2026-11-21 새 카드] 사람 몸이 필요한 카드 처리(GameView 의 CardWorld.host_action): card_world(action, data) -> Variant.
-## "bind"/"pull" → 맞은 사람 peer ID(0 = 빗나감), "card_throw" → 던졌으면 true. 없으면(씬 없는 시험) 빗나감으로 본다.
+## "bind"/"pull"/"tackle"(2026-12-04) → 맞은 사람 peer ID(0 = 빗나감), "card_throw" → 던졌으면 true. 없으면(씬 없는 시험) 빗나감으로 본다.
 var card_world: Callable
 var developer_enabled: bool = false
 var card_test_active: bool = false

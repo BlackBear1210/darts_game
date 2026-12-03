@@ -3,7 +3,8 @@ extends CanvasLayer
 ## 2026-11-22: 판넬(검정 배경)을 모두 걷어 냈다 — 사용자 요청 "배경을 가리는 걸 최소화". 글자는 잉크 외곽선으로 읽힌다(Style.outline).
 ##
 ## 2026-12-03 HUD 시안 적용(작업기록/2026-12-03_HUD시안.md): 글은 기호와 한두 단어로, 정보마다 한 곳만.
-##   왼쪽 위    이름 목록(ui/match_roster.gd, 점수는 벽 점수판) — 경기 전 라운지도 같은 목록 + 그 아래 "준비 시간" 안내
+##   왼쪽 위    경기 전 라운지에서만 이름 목록(ui/match_roster.gd) + 그 아래 "준비 시간" 안내.
+##              경기 중에는 비운다(2026-12-04 — 차례는 벽 점수판 전광판 테두리 · 다트머신 표시창이 알려 준다)
 ##   오른쪽 위  방 정보(라운지만) + 초대 코드 복사 · 경기 중엔 효과 아이콘 칸(ui/effect_icons.gd), 그 아래 킬로그(ui/kill_feed.gd)
 ##   오른쪽     남이 카드를 쓴 순간 카드 알림(ui/card_alert.gd) — 팝업으로 떴다가 2초 뒤 효과 칸으로 작아지며 들어간다
 ##   과녁 아래  카드가 점수를 바꾼 한 발의 계산 줄 "20 ×2 +10 = 50"(ui/dart_formula.gd)
@@ -558,8 +559,10 @@ func _process(delta: float) -> void:
 	_focus = move_toward(_focus, 1.0 if aiming else 0.0, delta / (FOCUS_IN_SECONDS if aiming else FOCUS_OUT_SECONDS))
 	_update_phase(state, room, waiting, finished, delta)
 	_banner.size = Vector2(width, height)
-	# 이름 목록은 경기 전 라운지에도 같은 모양으로(2026-12-03 사용자: "엔터 치기 전 왼쪽 위가 옛날 버전"). 라운지에는 던지는 사람이 없다.
-	_roster.visible = not finished
+	# 이름 목록은 경기 전 라운지에서만(2026-12-03 사용자: "엔터 치기 전 왼쪽 위가 옛날 버전"). 라운지에는 던지는 사람이 없다.
+	# [2026-12-04 사용자 요청 ④] "경기 중 왼쪽 위 목록은 필요 없다 — 다트머신 위 이름 · 벽 점수판 · 목록까지 세 번 알려 준다."
+	#   → 경기 중에는 숨긴다. 누구 차례인지는 벽 점수판의 전광판 테두리(game/table/score_wall.gd)와 다트머신 표시창이 맡는다.
+	_roster.visible = waiting and not finished
 	if _roster.visible:
 		_roster.show_players(state.players, null if waiting else state.active_player(), game.controller.local_peer_id)
 	_left_column.position.y = _roster.position.y + _roster.size.y + LEFT_GAP if waiting else TOP

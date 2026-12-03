@@ -2,9 +2,21 @@ extends "res://art/pub/room/room_kit.gd"
 ## 다트 홀 과녁 쪽: 과녁 벽(청록 판넬·큰 아치·칠판 두 장) · 레인 매트·투척선 · 럼주통.
 ## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = BoardWall · Lane · Barrels.
 ## 다트판 자체는 여기 없다 — 다트 머신(art/dart_machine/dart_machine.gd)이 TableView 실행 때 세운다.
-## 과녁 벽 양옆 칸 꾸밈(네온·시계·트로피·깃발 줄)은 room_board_sides.gd.
+## 과녁 벽 양옆 칸 꾸밈(다트 꽂이·시계·트로피·깃발 줄)은 room_board_sides.gd.
 
 # ─────────────────────────────── 과녁 벽·레인·통 ───────────────────────────────
+
+## [2026-12-04] 투척 안내 칠판: 칠판면 크기(m · 예전 1.0×1.7) · 가운데 x(벽 점수 모니터와 좌우 대칭 — 머신 어깨 1.35 와
+## 벽시계 3.29 사이) · 가운데 높이. 분필 받침대 깊이 · 분필 굵기·길이 · 분필 [이름, 색, 빛].
+## 지우개·분필은 실제보다 1.5배쯤 크다 — 투척선(8.7m)에서도 지우개·분필 세 색으로 읽히게.
+const GUIDE_SIZE := Vector2(1.5, 2.2)
+const GUIDE_X := 2.38
+const GUIDE_Y := 2.55
+const TRAY_DEPTH := 0.13
+const CHALK_RADIUS := 0.015
+const CHALK_LENGTH := 0.17
+const CHALK_STICKS := [["White", "f2f0e6", 0.0], ["Blue", "3ee3ff", 0.55], ["Yellow", "eaff36", 0.55]]
+const CHALK_GUIDE_SCRIPT := "res://art/pub/chalk_guide.gd"
 
 ## 과녁 벽: 청록 특징 판넬 + 머신을 감싸는 큰 아치 틀 + 양옆 칠판 두 장(점수·하우스 룰).
 ## 다트판 자체는 여기 없다 — 다트 머신(art/dart_machine/dart_machine.gd)이 TableView 실행 때 세워진다.
@@ -24,27 +36,62 @@ static func build_board_wall(p: Node3D) -> void:
 	var outer := RoundKit.arch_path(FEATURE_HALF * 2.0, 0.0, top, 1.3, 12)
 	MeshKit.mesh_node(p, "FeatureArch", RoundKit.sweep_mesh("feature_arch", RoundKit.bead_profile(0.13, 0.11),
 		RoundKit.wall_path_rails(outer, Vector3.ZERO, Vector3.RIGHT, Vector3.BACK), false, false), Vector3(center.x, 0, face), _walnut())
-	# 칠판 두 장: 둥근 나무 틀 + 칠판면. 왼쪽 = 실시간 점수판, 오른쪽 = 하우스 룰.
+	# 칠판 두 장: 둥근 나무 틀 + 칠판면. 왼쪽 = 실시간 점수판(벽 점수 모니터 game/table/score_wall.gd 가 앞을 덮는다),
+	# 오른쪽 = 투척 안내(2026-12-04 사용자 요청 ④ — 아래 GUIDE_* 로 크게 · 분필 글씨 · 지우개와 분필 3색 받침대).
 	var board_size := Vector2(1.0, 1.7)
 	var chalk := Color("e6e3d6")
 	for side: float in [-1.0, 1.0]:
-		var x: float = center.x + side * 2.05
-		MeshKit.rounded_box(p, "ChalkFrame", Vector3(board_size.x + 0.12, board_size.y + 0.12, 0.06), Vector3(x, center.y - 0.1, face + 0.08), _walnut(), 0.03)
-		MeshKit.rounded_box(p, "ChalkBoard", Vector3(board_size.x - 0.04, board_size.y - 0.04, 0.012), Vector3(x, center.y - 0.1, face + 0.11), PubParts.chalk_board(), 0.005)
-		for y: float in [-1.0, 1.0]:
-			MeshKit.mesh_node(p, "ChalkPin", RoundKit.sphere_mesh(0.025, 12), Vector3(x, center.y - 0.1 + y * (board_size.y / 2.0 + 0.03), face + 0.115), _brass())
+		var size: Vector2 = board_size if side < 0.0 else GUIDE_SIZE
+		var x: float = center.x + (-2.05 if side < 0.0 else GUIDE_X)
+		var y: float = center.y - 0.1 if side < 0.0 else GUIDE_Y
+		MeshKit.rounded_box(p, "ChalkFrame", Vector3(size.x + 0.12, size.y + 0.12, 0.06), Vector3(x, y, face + 0.08), _walnut(), 0.03)
+		MeshKit.rounded_box(p, "ChalkBoard", Vector3(size.x - 0.04, size.y - 0.04, 0.012), Vector3(x, y, face + 0.11), PubParts.chalk_board(), 0.005)
+		# 놋쇠 핀: 왼쪽은 위·아래, 오른쪽(안내판)은 아래에 받침대가 붙으므로 위에만.
+		for end: float in ([-1.0, 1.0] if side < 0.0 else [1.0]):
+			MeshKit.mesh_node(p, "ChalkPin", RoundKit.sphere_mesh(0.025, 12), Vector3(x, y + end * (size.y / 2.0 + 0.03), face + 0.115), _brass())
 	var scores := MeshKit.label(p, "ChalkScores", "점 수\n\n―", Vector3(center.x - 2.05, center.y - 0.05, face + 0.12), 28, chalk, 0.0036)
 	scores.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var guide := Node3D.new()
+	_throw_guide(p, Vector3(center.x + GUIDE_X, GUIDE_Y, face))
+
+
+## [2026-12-04 사용자 요청 ④] 투척 안내 칠판: 분필 글씨(art/pub/chalk_guide.gd — 게임을 켤 때 그린다) + 아래 분필 받침대
+## (월넛 선반 + 앞 턱 + 분필 가루 줄) 위에 지우개 하나와 분필 3개(흰색 · 형광 파랑 · 형광 노랑).
+## 예전: 같은 자리 1.0×1.7m 칠판에 Label3D 글씨(크림색 "투 척 안 내" · 흰 "좌클릭/우클릭" · 연초록 설명).
+static func _throw_guide(p: Node3D, at: Vector3) -> void:
+	var face: float = at.z
+	var guide := (load(CHALK_GUIDE_SCRIPT) as GDScript).new() as Node3D
 	guide.name = "ThrowGuide"
+	guide.set("board_size", GUIDE_SIZE - Vector2(0.04, 0.04))
 	p.add_child(guide)
-	guide.position = Vector3(center.x + 2.05, center.y - 0.10, face + 0.128)
-	MeshKit.label(guide, "ChalkRules", "투 척 안 내", Vector3(0, 0.54, 0), 44, Color("ead39a"), 0.0035)
-	MeshKit.box(guide, "RuleLine", Vector3(0.76, 0.012, 0.006), Vector3(0, 0.37, 0), _brass())
-	for i in 2:
-		var y := 0.12 - i * 0.55
-		MeshKit.label(guide, "Action", ["좌클릭", "우클릭"][i], Vector3(0, y + 0.055, 0), 41, chalk, 0.0034)
-		MeshKit.label(guide, "Gesture", ["꾹 눌러 던지기", "충전 취소"][i], Vector3(0, y - 0.14, 0), 30, Color("c2d1bf"), 0.0033)
+	# 칠판면(face + 0.116) 바로 앞 4mm — 겹쳐 깜빡이지 않게.
+	guide.position = Vector3(at.x, at.y, face + 0.12)
+	var bottom: float = at.y - GUIDE_SIZE.y * 0.5 - 0.06
+	var tray_z: float = face + 0.11 + TRAY_DEPTH * 0.5
+	var tray_top: float = bottom + 0.012
+	MeshKit.rounded_box(p, "ChalkTray", Vector3(GUIDE_SIZE.x + 0.08, 0.035, TRAY_DEPTH), Vector3(at.x, bottom - 0.0055, tray_z), _walnut(), 0.01, 2)
+	# 앞 턱은 낮게(윗면 = 받침대 + 1.3cm) — 투척선 눈높이에서 분필이 턱에 가리지 않게.
+	MeshKit.rounded_box(p, "ChalkTrayLip", Vector3(GUIDE_SIZE.x + 0.08, 0.018, 0.014), Vector3(at.x, tray_top + 0.004, tray_z + TRAY_DEPTH * 0.5 - 0.007), _walnut(), 0.005, 1)
+	MeshKit.box(p, "ChalkDust", Vector3(GUIDE_SIZE.x - 0.1, 0.002, TRAY_DEPTH - 0.03), Vector3(at.x, tray_top + 0.001, tray_z - 0.004), MeshKit.material("ChalkDust", "c9cbc4"))
+	# 지우개: 나무 등 + 회색 펠트 바닥(분필 가루가 묻어 밝다). 받침대 왼쪽에 살짝 비스듬히.
+	var eraser := Node3D.new()
+	eraser.name = "ChalkEraser"
+	p.add_child(eraser)
+	eraser.position = Vector3(at.x - GUIDE_SIZE.x * 0.26, tray_top, tray_z - 0.005)
+	eraser.rotation.y = 0.12
+	MeshKit.rounded_box(eraser, "EraserFelt", Vector3(0.31, 0.03, 0.1), Vector3(0, 0.015, 0), MeshKit.material("EraserFelt", "8d8f8c"), 0.008, 1)
+	MeshKit.rounded_box(eraser, "EraserBack", Vector3(0.32, 0.06, 0.105), Vector3(0, 0.058, 0), MeshKit.material("EraserWood", "b98a55"), 0.016, 2)
+	MeshKit.box(eraser, "EraserBand", Vector3(0.322, 0.012, 0.107), Vector3(0, 0.038, 0), MeshKit.material("EraserBand", "2d3a35"))
+	# 분필 3개: 받침대 오른쪽에 나란히 누워 있다. 형광 두 색은 조금 빛난다(어두운 펍에서도 색이 산다).
+	for i in CHALK_STICKS.size():
+		var stick := Node3D.new()
+		stick.name = "Chalk_%s" % CHALK_STICKS[i][0]
+		p.add_child(stick)
+		stick.position = Vector3(at.x + GUIDE_SIZE.x * (0.05 + i * 0.14), tray_top + CHALK_RADIUS, tray_z - 0.015 + i * 0.008)
+		stick.rotation = Vector3(0, -0.08 + i * 0.09, PI * 0.5)
+		var paint := MeshKit.material("Chalk" + CHALK_STICKS[i][0], CHALK_STICKS[i][1], 0.0, CHALK_STICKS[i][2])
+		MeshKit.cylinder(stick, "ChalkStick", CHALK_RADIUS, CHALK_LENGTH, Vector3.ZERO, paint, 10)
+		# 쓴 쪽 끝은 둥글게 닳았다.
+		MeshKit.sphere(stick, "ChalkTip", CHALK_RADIUS * 0.98, Vector3(0, CHALK_LENGTH * 0.5, 0), paint, Vector3(1, 0.6, 1))
 
 
 ## 레인: 벨벳 매트와 놋쇠 투척선. 중앙 펜스·출입 금지판은 사용자 요청으로 제거(2026-11-12).

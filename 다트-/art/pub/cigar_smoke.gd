@@ -3,7 +3,7 @@ extends RefCounted
 ##   wisp(): 시가 끝에서 가늘게 피어오르는 연기 — 늘 조금씩 나온다.
 ##   puff(): 입에서 "후" 내뿜는 연기 덩어리 — emitting 을 켠 동안만 앞으로 퍼져 나가며 커지고 옅어진다.
 ## 둘 다 CPUParticles3D(화면 없는 시험에서도 오류 없이 돈다). 연기 알갱이는 작은 반투명 회색 구슬(빛 안 받음)이라
-## 점토 느낌의 방과 어울리고, 커지며 옅어지는 곡선으로 부드럽게 보인다. 쓰는 곳: art/pub/npc_idle.gd(style 4).
+## 점토 느낌의 방과 어울리고, 커지며 옅어지는 곡선으로 부드럽게 보인다. 쓰는 곳: art/characters/player_outfit.gd(꾸미기 "시가 물기"). 시가 피우는 손님 NPC 는 2026-12-04 지웠다.
 
 
 static func _material(alpha: float) -> StandardMaterial3D:

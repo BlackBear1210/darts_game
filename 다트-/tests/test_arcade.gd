@@ -88,9 +88,15 @@ func _run() -> void:
 	lounge._launch(bottle, Vector3(0, 1.4, 3.0), Vector3(-11, 0.5, 0), 1, false)
 	await wait_seconds(0.8)
 	assert(float(lounge.objects[bottle].broken) > lounge.now(), "세게 던져 벽(바)에 부딪히면 깨진다")
+	# [2026-12-04] 바(오락실은 주스 가게 카운터) 위 소품은 저절로 돌아오지 않고, 직원(lounge.bar_service())이 새것을 가져다 놓는다.
+	# 깨지고 REFILL_BROKEN_DELAY 뒤 채우기 번호가 붙고 → 직원이 냉장 선반에서 꺼내 카운터에 놓는 순간 제자리.
 	lounge.objects[bottle].broken = lounge.now() + 0.05
-	await wait_seconds(0.2)
-	assert(float(lounge.objects[bottle].broken) == 0.0, "깨진 병은 새것으로 돌아온다")
+	var refill_wait: float = 0.0
+	while float(lounge.objects[bottle].broken) != 0.0 and refill_wait < 20.0:
+		await wait_seconds(0.25)
+		refill_wait += 0.25
+	assert(float(lounge.objects[bottle].broken) == 0.0, "깨진 병은 직원이 새것으로 채운다")
+	assert(lounge.bar_service() == null or refill_wait < lounge.REFILL_FALLBACK, "직원이 직접 놓는다(못 놓을 때 쓰는 대기 시간 전에)")
 	var feed_text := "\n".join(game.controller.state.feed)
 	assert(feed_text.contains("와장창") and feed_text.contains(MatchController.FEED_SEPARATOR), "깨짐은 아이콘 킬로그로 남는다")
 

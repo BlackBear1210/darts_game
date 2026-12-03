@@ -29,17 +29,18 @@ const STACK_LIMIT: int = 12
 ## 자리 좌표(테이블 가운데 원점, 앉은 사람 쪽 = +Z, 앉은 사람 오른쪽 = +X).
 ## 내 카드 7칸(가운데 x −0.36~0.36, z 0.66 → 가장자리 x 0.41 · z 0.59)과 오른쪽 이웃 카드 줄(내 좌표로 x 0.59~ · z ~0.41)
 ## 사이의 빈 모서리(대각선)에 둔다. 펠트(반지름 0.93) 안쪽이고 코인끼리 겹치지 않는다(간격 ≥ 지름).
-const SMALL_SPOT := Vector2(0.47, 0.47)
-const BIG_SPOTS: Array[Vector2] = [Vector2(0.575, 0.50), Vector2(0.50, 0.575), Vector2(0.60, 0.60)]
+## [2026-12-04 요청 ⑨] 테이블 1.3배에 맞춰 토큰·받침 자리도 1.3배 바깥으로(카드 줄 끝과 겹치지 않게), 받침은 0.139 → 0.16m.
+const SMALL_SPOT := Vector2(0.61, 0.61)
+const BIG_SPOTS: Array[Vector2] = [Vector2(0.75, 0.65), Vector2(0.65, 0.75), Vector2(0.78, 0.78)]
 ## 개수 글자 자리(더미들 가운데 위).
-const LABEL_SPOT := Vector2(0.54, 0.54)
+const LABEL_SPOT := Vector2(0.70, 0.70)
 const LABEL_HEIGHT: float = 0.2
 ## 이름표는 개수 글자 바로 위(글자 한 줄 높이만큼).
 const NAME_HEIGHT: float = 0.27
 ## 코인 받침(자리 색 테 + 어두운 펠트 안쪽). 가운데 = 더미들 가운데. 반지름은 카드 칸 모서리(가운데에서 0.142m)에
 ## 닿지 않고 바깥 더미 코인 끝(0.136m)을 덮는 크기. 코인은 받침 두께만큼 올라앉는다.
-const COASTER_SPOT := Vector2(0.545, 0.545)
-const COASTER_RADIUS: float = 0.139
+const COASTER_SPOT := Vector2(0.71, 0.71)
+const COASTER_RADIUS: float = 0.16
 const COASTER_RIM: float = 0.014
 const COASTER_HEIGHT: float = 0.004
 ## 한 개씩 바뀌는 간격(초). 터질 때는 조금 더 빠르게 연달아 터진다.

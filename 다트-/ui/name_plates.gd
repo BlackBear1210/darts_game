@@ -34,6 +34,15 @@ const FAR_DISTANCE: float = 14.0
 const MIN_SCALE: float = 0.66
 ## 이보다 멀면 이름과 자리 모양만 보인다(꼬리표·마이크·차례 다트 빼기).
 const COMPACT_DISTANCE: float = 10.5
+## [2026-12-04 사용자 요청 ⑤] "캐릭터가 멀어지면 닉네임도 흐릿하게 — 거리 기준은 알아서."
+##   FADE_NEAR(6m) 안 = 또렷하게: 카드 테이블 건너편(지름 약 3m) · 바 · 옆 사람 거리. 말을 거는 거리라 늘 읽혀야 한다.
+##   FADE_FAR(14m) 밖 = FAR_ALPHA: 다트 홀 투척선 ↔ 라운지 끝(방을 가로지르는 거리). 사라지진 않고 "저기 누가 있다" 정도만.
+##   그 사이는 부드럽게(smoothstep). 지금 던지는 사람은 멀어도 TURN_FAR_ALPHA 아래로는 흐려지지 않는다(차례를 찾게).
+##   벽 뒤에 가려진 흐림(OCCLUDED_ALPHA)과는 곱해서 쓴다.
+const FADE_NEAR: float = 6.0
+const FADE_FAR: float = 14.0
+const FAR_ALPHA: float = 0.35
+const TURN_FAR_ALPHA: float = 0.75
 ## 벽·가구 뒤에 가렸을 때 투명도. 가렸는지는 이 간격(초)마다 한 번 광선으로 본다(사람마다 박자를 흩뜨린다).
 const OCCLUDED_ALPHA: float = 0.36
 const OCCLUSION_INTERVAL: float = 0.12
@@ -193,7 +202,8 @@ func _place_plate(plate: Dictionary, actor: PlayerView, camera: Camera3D, screen
 		plate.next_check = OCCLUSION_INTERVAL
 		plate.occluded = _blocked(camera, anchor)
 	var rate: float = 1.0 - exp(-FOLLOW_RATE * delta)
-	var target_alpha: float = OCCLUDED_ALPHA if bool(plate.occluded) else 1.0
+	var fade: float = smoothstep(FADE_NEAR, FADE_FAR, distance)
+	var target_alpha: float = (OCCLUDED_ALPHA if bool(plate.occluded) else 1.0) * lerpf(1.0, TURN_FAR_ALPHA if bool(plate.turn) else FAR_ALPHA, fade)
 	plate.alpha = lerpf(float(plate.alpha), target_alpha, rate)
 	node.visible = true
 	node.modulate = Color(1, 1, 1, float(plate.alpha))

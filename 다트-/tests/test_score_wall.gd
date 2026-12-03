@@ -33,7 +33,7 @@ func _run() -> void:
 	var state: MatchState = game.controller.state
 	assert(state.phase == MatchState.Phase.AIMING, "조준 단계까지 가지 못했다")
 	await create_timer(0.4).timeout
-	assert(game.lounge_hud._roster.visible and game.lounge_hud.find_child("ScoreList", true, false) == null, "경기 중에도 이름 목록만 — 점수는 맵 점수판")
+	assert(not game.lounge_hud._roster.visible and game.lounge_hud.find_child("ScoreList", true, false) == null, "경기 중에는 왼쪽 위 목록 없음(2026-12-04) — 차례·점수는 맵 점수판")
 
 	var wall: ScoreWall = game.table.scores
 	assert(wall != null, "과녁 벽 점수판이 세워져야 한다")

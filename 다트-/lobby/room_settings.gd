@@ -4,8 +4,16 @@ extends Resource
 
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const PRESETS: Array[String] = ["캐주얼 · 함께 배우기", "파티 · 변수가 가득", "클래식 · 다트에 집중"]
+## [2026-12-04 요청 ⑧ 베타 잠금] 베타 테스트(지인 배포) 동안 고를 수 없게 막는 놀이 방식·맵 번호.
+## - 클래식(카드 없는 정통 다트, PRESETS 2): 회의에서 "넣어 둘 필요가 없다"로 정리.
+## - 네온 오락실(theme_id 1): 펍 맵을 먼저 완성해야 다음 작업이 가능해 잠근다.
+## 화면(방 만들기 카드 · 방장 모니터 설정)은 잠긴 칸 위에 어두운 막 + 사슬 + 자물쇠(ui/lock_cover.gd)를 덮고 누를 수 없게 하며,
+## 방장 설정 변경(NetworkSession)·방 만들기 버튼도 apply_beta_lock 으로 한 번 더 막는다.
+## 풀 때는 아래 두 배열을 비우면 된다(코드로 직접 연 시험 방 — test_arcade 등 — 은 막지 않는다).
+const LOCKED_PRESETS: Array[int] = [2]
+const LOCKED_THEMES: Array[int] = [1]
 const DESCRIPTIONS: Array[String] = [
-	"네온 오락실에서 일반 카드로 놀아요. 음주와 취기 연출은 꺼져 있어요.",
+	"일반 카드로 가볍게 놀아요. 음주와 취기 연출은 꺼져 있어요.",
 	"펍에서 모든 카드와 소품으로 서로 방해해요. 취기는 약하게 시작하며 조절할 수 있어요.",
 	"카드 없이 다트 실력을 겨뤄요. 정해진 라운드의 누적 점수로 승부해요."]
 
@@ -29,9 +37,7 @@ const DESCRIPTIONS: Array[String] = [
 @export var intoxication: float = 0.0
 @export var drink_on_deal: bool = false
 @export var props_enabled: bool = true
-## [2026-11-29 사용자 요청 ④] 손님 NPC 장난: 가끔 손님이 일어나 말을 걸거나 · 음식/병을 던지거나 · 과녁 앞을 가로지르거나 ·
-## 음식을 들고 다닌다(game/lounge/npc_mischief.gd). 끄면 손님은 제자리에 있는다. 던지기·들고 다니기는 소품 잡기도 켜져 있어야 한다.
-@export var npc_mischief: bool = true
+## (2026-11-29 "손님 NPC 장난" 설정 npc_mischief 는 2026-12-04 손님 NPC 를 모두 지우며 같이 지웠다. 옛 저장값은 FIELDS 에 없어 무시된다.)
 ## 경기가 끝나면 꼴찌를 과녁판에 묶고 나머지가 던지는 벌칙(2026-11-23). 끄면 바로 결과 화면으로 간다.
 @export var punishment: bool = true
 @export var hit_stun: float = 1.0
@@ -40,14 +46,18 @@ const DESCRIPTIONS: Array[String] = [
 @export var card_weights: Dictionary = {}
 @export var disabled_cards: Array[String] = []
 
-const FIELDS: Array[String] = ["social_lobby", "solo", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "npc_mischief", "punishment", "hit_stun", "miss_cooldown", "object_volume", "card_weights", "disabled_cards"]
+const FIELDS: Array[String] = ["social_lobby", "solo", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "punishment", "hit_stun", "miss_cooldown", "object_volume", "card_weights", "disabled_cards"]
 
 func _init() -> void:
 	for entry: Dictionary in Catalog.CARDS: card_weights[str(entry.id)] = 1.0
 
 func apply_preset(index: int) -> void:
 	preset = clampi(index, 0, 2)
+	# 잠긴 프리셋은 고를 수 없다 → 첫 번째 열린 프리셋으로.
+	if preset_locked(preset): preset = _first_open(PRESETS.size(), LOCKED_PRESETS)
 	theme_id = 0 if preset == 1 else 1
+	# (캐주얼은 원래 네온 오락실이었다 — 오락실이 잠겨 있으면 펍으로.)
+	if theme_locked(theme_id): theme_id = _first_open(2, LOCKED_THEMES)
 	cards_enabled = preset != 2
 	special_cards = preset == 1
 	alcohol = preset == 1
@@ -57,6 +67,29 @@ func apply_preset(index: int) -> void:
 	rounds = 5
 	card_weights.clear()
 	disabled_cards.clear()
+
+## [요청 ⑧] 이 놀이 방식(프리셋 번호)이 베타 잠금인가.
+static func preset_locked(index: int) -> bool:
+	return index in LOCKED_PRESETS
+
+
+## [요청 ⑧] 이 맵(theme_id)이 베타 잠금인가.
+static func theme_locked(index: int) -> bool:
+	return index in LOCKED_THEMES
+
+
+static func _first_open(count: int, locked: Array[int]) -> int:
+	for index in range(count):
+		if index not in locked: return index
+	return 0
+
+
+## [요청 ⑧] 사람이 고른 설정에서 잠긴 프리셋·맵을 걷어낸다(방 만들기 버튼 · 방장 설정 변경이 부른다).
+## 잠긴 프리셋이면 열린 프리셋의 규칙으로 바꾸고, 잠긴 맵이면 첫 번째 열린 맵(펍)으로 옮긴다.
+func apply_beta_lock() -> void:
+	if preset_locked(preset): apply_preset(preset)
+	if theme_locked(theme_id): theme_id = _first_open(2, LOCKED_THEMES)
+
 
 func sanitize() -> void:
 	capacity = clampi(capacity, 1 if solo else 2, 4)

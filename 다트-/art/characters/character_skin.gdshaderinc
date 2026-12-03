@@ -20,9 +20,14 @@ uniform bool vertex_paint = false;
 
 void fragment() {
 	if (vertex_paint) {
-		vec3 sc = COLOR.rgb;
+		// [2026-12-04 "그래픽 높음에서 얼굴이 반짝반짝"] 높음 화질만 MSAA 4배를 켠다. MSAA 는 삼각형 가장자리 픽셀을
+		// 픽셀 가운데에서 한 번 칠하는데, 그 점이 삼각형 밖이면 정점 색이 바깥으로 늘여 계산돼(외삽) 0~1 을 벗어난다.
+		// 거칠기가 0 아래로 가면 반사 하이라이트가 무한대로 튀고, 빛 번짐(glow)이 그 한 점을 얼굴만 한 하얀 원으로 키웠다.
+		// TAA 가 픽셀 자리를 매 프레임 흔들어 켜졌다 꺼졌다 = 반짝임. 실측: 높음 591 → 0 픽셀(기본·MSAA 끔은 원래 0).
+		// 그래서 정점 값을 실제로 쓰는 범위로 묶는다. 0.3 = HEAD_ROUGHNESS 가장 작은 값(character_looks.gd) — 눈 광택은 그대로다.
+		vec3 sc = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
 		ALBEDO = mix(sc / 12.92, pow((sc + 0.055) / 1.055, vec3(2.4)), step(0.04045, sc));
-		ROUGHNESS = COLOR.a;
+		ROUGHNESS = clamp(COLOR.a, 0.3, 1.0);
 		SPECULAR = 0.35;
 	} else {
 		vec3 c = texture(albedo_tex, UV).rgb;

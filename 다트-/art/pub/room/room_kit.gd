@@ -101,7 +101,6 @@ const BAR_ASHTRAY := Vector3(-5.12, 1.1, 7.08)
 const LOUNGE_PENDANT_Y := 3.2
 const HALL_PENDANT_Y := 3.3
 const HALL_PENDANT_Z := -2.2
-const TABLE_FOOD_SCRIPT := "res://art/pub/npc_table_food.gd"
 const PubService = preload("res://art/pub/pub_service.gd")
 
 ## 에디터 장면 목록에서 찾기 쉽도록 부위별 묶음 노드를 만든다.

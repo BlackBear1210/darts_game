@@ -1,5 +1,5 @@
 extends Node3D
-## [카드가 사람·물건에 닿는 일] 속박·끌어당기기·카드 던지기의 방장 판정과 모든 화면의 겉모습(2026-11-21 새 카드).
+## [카드가 사람·물건에 닿는 일] 속박·끌어당기기·카드 던지기·태클(2026-12-04)의 방장 판정과 모든 화면의 겉모습(2026-11-21 새 카드).
 ##
 ## GameView 가 자식으로 하나 붙인다(configure). 다른 작업자가 찾기 쉽게 이 카드들은 이 파일 하나에만 있다.
 ## - host_action(): 방장만. MatchController.card_world 로 불린다 — 조준선에 걸린 사람 찾기·기절·끌어당기기·카드 비행.
@@ -26,6 +26,17 @@ const CARD_SPEED := Vector2(14.0, 24.0)
 const CARD_GRAVITY: float = 1.2
 const CARD_MAX_TIME: float = 1.4
 const CARD_STUN: float = 1.5
+## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 거리(m)·옆 판정 반지름(m) — 조준 카드보다 짧고 넓다(몸으로 부딪히니까).
+const TACKLE_RANGE: float = 4.5
+const TACKLE_RADIUS: float = 0.65
+## 몸을 날리는 처음 빠르기 상한(m/s). 넉백처럼 초당 KNOCKBACK_DECAY 씩 줄어 TACKLE_RANGE 쯤에서 멈춘다.
+const TACKLE_MAX_SPEED: float = 9.5
+## 맞은 사람을 미는 세기(m/s, 앞 + 위) — 래그돌이 태클 방향으로 넘어진다.
+const TACKLE_PUSH := Vector2(4.2, 1.4)
+## 태클한 사람이 다시 움직이기까지 더 쉬는 시간(초): 맞혔을 때 · 빗나갔을 때(휘청).
+const TACKLE_RECOVER: float = 0.35
+const TACKLE_MISS_RECOVER: float = 0.9
+const TACKLE_COLOR := Color("ff7a4d")
 const BIND_COLOR := Color("b26bff")
 const PULL_COLOR := Color("ffb347")
 const CARD_COLOR := Color("f4ead2")
@@ -59,6 +70,8 @@ func host_action(action: String, data: Dictionary) -> Variant:
 	match action:
 		"bind", "pull":
 			return _aim_card(action, caster)
+		"tackle":
+			return _tackle(caster)
 		"card_throw":
 			return _throw_card(caster, clampf(float(data.get("charge", 0.5)), 0.0, 1.0))
 	return null
@@ -96,10 +109,11 @@ static func look_direction(actor: PlayerView) -> Vector3:
 
 
 ## 조준선(eye → direction)에 가장 먼저 걸리는 서 있는 사람(벽 뒤는 안 된다). 없으면 null.
-func aimed_player(caster: PlayerView, eye: Vector3, direction: Vector3) -> PlayerView:
+## reach·radius = 닿는 거리와 몸통 판정 반지름(기본은 조준 카드 값, 태클은 짧고 넓게 — 2026-12-04).
+func aimed_player(caster: PlayerView, eye: Vector3, direction: Vector3, reach: float = AIM_RANGE, radius: float = AIM_RADIUS) -> PlayerView:
 	var space := get_world_3d().direct_space_state
 	var best: PlayerView = null
-	var best_along: float = AIM_RANGE
+	var best_along: float = reach
 	for actor: PlayerView in game.actors.values():
 		if actor == caster or actor.seated or actor.fallen or not actor.visible:
 			continue
@@ -109,7 +123,7 @@ func aimed_player(caster: PlayerView, eye: Vector3, direction: Vector3) -> Playe
 			continue
 		var point: Vector3 = eye + direction * along
 		var flat: float = Vector2(point.x - actor.global_position.x, point.z - actor.global_position.z).length()
-		if flat > AIM_RADIUS or point.y < actor.global_position.y - 0.1 or point.y > actor.global_position.y + 1.9 * actor.body_scale:
+		if flat > radius or point.y < actor.global_position.y - 0.1 or point.y > actor.global_position.y + 1.9 * actor.body_scale:
 			continue
 		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, point, 1)).is_empty():
 			continue
@@ -164,6 +178,62 @@ func _land(kind: String, victim_id: int, caster_id: int) -> void:
 	victim.knockback = toward.normalized() * speed
 	_landed[victim_id] = game.controller._now() + speed / KNOCKBACK_DECAY + PULL_STUN
 	game.freeze_player(victim_id, speed / KNOCKBACK_DECAY + PULL_STUN)
+
+
+## [2026-12-04 요청 ⑦ 태클] 보는 방향(수평)으로 몸을 날린다. TACKLE_RANGE 안에서 처음 걸린 서 있는 사람에게 닿는 순간
+## 그 사람을 쓰러뜨린다(GameView.knock_down — 래그돌 + 일어날 때까지 기절 PlayerView.FALL_SECONDS, 모든 화면).
+## 몸이 나가는 것은 넉백(초당 KNOCKBACK_DECAY 감속)이라 방장 시뮬레이션 그대로 모든 화면에 자리로 간다.
+## 그동안 태클한 사람은 조작이 막히고(freeze_player), 빗나가면 TACKLE_MISS_RECOVER 만큼 더 휘청인다.
+## 앉아 있으면 먼저 일어나 선 자리에서 몸을 날린다. 맞은 사람 peer ID(0 = 헛태클).
+func _tackle(caster: PlayerView) -> int:
+	if caster.seated:
+		caster.seated = false
+		caster.position = TableView.standing_spot(caster.identity.seat)
+		caster.update_posture()
+	var forward: Vector3 = Basis(Vector3.UP, caster.rotation.y) * Vector3.FORWARD
+	var chest: Vector3 = caster.global_position + Vector3.UP * 0.9 * caster.body_scale
+	var victim: PlayerView = aimed_player(caster, chest, forward, TACKLE_RANGE, TACKLE_RADIUS)
+	# 가는 길의 벽(바닥 층 1)까지만 몸을 날린다.
+	var reach: float = TACKLE_RANGE
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(chest, chest + forward * TACKLE_RANGE, 1))
+	if not wall.is_empty():
+		reach = maxf(chest.distance_to(wall.position) - 0.35, 0.3)
+	var contact: float = reach
+	if victim != null:
+		var to_victim: Vector3 = victim.global_position - caster.global_position
+		to_victim.y = 0.0
+		contact = maxf(to_victim.length() - 0.45, 0.2)
+		# 맞히면 그 사람을 지나 조금 더 미끄러진다(몸을 날린 느낌) — 넘어진 사람은 충돌 캡슐이 꺼져 걸리지 않는다.
+		reach = minf(contact + 0.8, reach)
+	var speed: float = minf(sqrt(2.0 * KNOCKBACK_DECAY * reach), TACKLE_MAX_SPEED)
+	caster.knockback = forward * speed
+	# 넉백이 contact 만큼 가는 데 걸리는 시간: d = v·t − K·t²/2 의 작은 근.
+	var inside: float = maxf(speed * speed - 2.0 * KNOCKBACK_DECAY * contact, 0.0)
+	var hit_at: float = clampf((speed - sqrt(inside)) / KNOCKBACK_DECAY, 0.08, speed / KNOCKBACK_DECAY)
+	var slide: float = speed / KNOCKBACK_DECAY
+	var victim_id: int = victim.identity.peer_id if victim != null else 0
+	game.freeze_player(caster.identity.peer_id, slide + (TACKLE_RECOVER if victim_id != 0 else TACKLE_MISS_RECOVER))
+	_send({"kind": "tackle", "duration": slide, "hit_at": hit_at if victim_id != 0 else -1.0, "victim": victim_id,
+		"peer_id": caster.identity.peer_id, "from": chest, "to": chest + forward * contact})
+	if victim_id != 0:
+		_flying[victim_id] = "tackle"
+		create_tween().tween_callback(_tackle_hit.bind(victim_id, caster.identity.peer_id, forward)).set_delay(hit_at)
+	return victim_id
+
+
+## [방장] 태클이 닿았다: 맞은 사람을 태클 방향으로 쓰러뜨린다. 무효(×0)로 지웠으면 아무 일도 없다.
+func _tackle_hit(victim_id: int, caster_id: int, forward: Vector3) -> void:
+	_flying.erase(victim_id)
+	if _cancelled.has(victim_id):
+		_cancelled.erase(victim_id)
+		return
+	var victim := game.actors.get(victim_id) as PlayerView
+	if victim == null or victim.fallen or victim.seated:
+		return
+	game.knock_down(victim_id, forward * TACKLE_PUSH.x + Vector3.UP * TACKLE_PUSH.y)
+	var controller: MatchController = game.controller
+	controller.add_feed(controller.feed_entry("card", controller.state.find_player(caster_id), "태클! 쓰러짐", controller.state.find_player(victim_id)))
+	controller._publish()
 
 
 ## 카드 던지기: 그냥 던진 다트처럼 눈에서 보는 방향으로 날아가 처음 닿는 곳(벽·바닥·사람)에서 멈춘다.
@@ -231,6 +301,9 @@ func play(data: Dictionary) -> void:
 	if kind == "release":
 		_clear_bind(game.actors.get(int(data.get("victim", 0))) as PlayerView)
 		return
+	if kind == "tackle":
+		_play_tackle(data)
+		return
 	var from: Vector3 = data.get("from", Vector3.ZERO)
 	var to: Vector3 = data.get("to", Vector3.ZERO)
 	var duration: float = maxf(float(data.get("duration", 0.2)), 0.05)
@@ -269,6 +342,29 @@ func play(data: Dictionary) -> void:
 	tween.tween_callback(_arrive.bind(kind, to, int(data.get("victim", 0)), thrower))
 	tween.tween_callback(piece.queue_free)
 	Sfx.play_at(self, "whoosh", from, -4.0, 1.4 if kind == "card" else 0.8)
+
+
+## [2026-12-04 요청 ⑦] 태클 겉모습(모든 화면): 태클한 사람이 몸을 앞으로 던지듯 숙이고(PlayerView.play_tackle),
+## 발밑에서 먼지가 튀며 휙 소리 · 닿는 순간 맞은 자리에서 주황 불꽃과 쿵 소리. 쓰러짐 자체는 "player_fall" 이 그린다.
+func _play_tackle(data: Dictionary) -> void:
+	var tackler := game.actors.get(int(data.get("peer_id", 0))) as PlayerView
+	var duration: float = maxf(float(data.get("duration", 0.4)), 0.1)
+	var from: Vector3 = data.get("from", Vector3.ZERO)
+	if tackler != null:
+		tackler.play_tackle(duration, float(data.get("hit_at", -1.0)))
+	# 발밑 먼지(나무 바닥 부스러기 — BurstFx "cork" 갈색 조각).
+	BurstFx.spawn(self, "cork", from + Vector3.DOWN * 0.85, Vector3.UP)
+	Sfx.play_at(self, "whoosh", from, -2.0, 0.6)
+	var hit_at: float = float(data.get("hit_at", -1.0))
+	if hit_at >= 0.0:
+		create_tween().tween_callback(_tackle_impact.bind(data.get("to", from) as Vector3)).set_delay(hit_at)
+
+
+func _tackle_impact(at: Vector3) -> void:
+	BurstFx.spawn(self, "sparks", at, Vector3.UP, TACKLE_COLOR)
+	# 기절 별이 튄다(맞은 사람이 쓰러지는 래그돌은 "player_fall" 이 그린다).
+	BurstFx.spawn(self, "stars", at + Vector3.UP * 0.3, Vector3.UP)
+	Sfx.play_at(self, "thunk", at, 0.0, 0.62)
 
 
 func _arrive(kind: String, at: Vector3, victim_id: int, thrower: PlayerView = null) -> void:

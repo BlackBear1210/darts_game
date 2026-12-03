@@ -272,7 +272,9 @@ func _room() -> void:
 			DisplayServer.clipboard_set(session.invitation())
 			_note.text = "초대 코드를 복사했어요. 친구에게 전달하세요.")
 	_capacity_rows()
-	Style.row(_body, "한 번에 설정", Style.select(RoomSettings.PRESETS, _draft.preset, func(v: int) -> void: _draft.apply_preset(v); _render()))
+	# [2026-12-04 요청 ⑧ 베타 잠금] 클래식 · 네온 오락실은 목록에 "· 베타 잠금"으로 보이되 고를 수 없다.
+	_draft.apply_beta_lock()
+	Style.row(_body, "한 번에 설정", _lock_items(Style.select(RoomSettings.PRESETS, _draft.preset, func(v: int) -> void: _draft.apply_preset(v); _render()), RoomSettings.LOCKED_PRESETS))
 	var description := Style.label(_body, RoomSettings.DESCRIPTIONS[_draft.preset], 17, Style.MUTED)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	Style.secondary(_body, "프리셋 설명 접기 / 펼치기", func() -> void: description.visible = not description.visible)
@@ -286,13 +288,11 @@ func _room() -> void:
 	Style.row(_body, "특수 카드 포함", Style.toggle(_draft.special_cards, func(v: bool) -> void: _draft.special_cards = v))
 	Style.row(_body, "특수 카드 추첨 확률 %", Style.number(_draft.special_chance, 0, 100, 5, func(v: float) -> void: _draft.special_chance = v))
 	Style.section(_body, "맵 · 분위기 · 방해", Style.MINT)
-	Style.row(_body, "맵 테마", Style.select(["따뜻한 펍", "네온 오락실"], _draft.theme_id, func(v: int) -> void: _draft.theme_id = v))
+	Style.row(_body, "맵 테마", _lock_items(Style.select(["따뜻한 펍", "네온 오락실"], _draft.theme_id, func(v: int) -> void: _draft.theme_id = v), RoomSettings.LOCKED_THEMES))
 	Style.row(_body, "음주 연출", Style.toggle(_draft.alcohol, func(v: bool) -> void: _draft.alcohol = v))
 	Style.row(_body, "취기 강도 · 0 꺼짐 / 3 강함", Style.number(_draft.intoxication, 0, 3, 1, func(v: float) -> void: _draft.intoxication = v))
 	Style.row(_body, "카드를 받을 때 함께 마시기", Style.toggle(_draft.drink_on_deal, func(v: bool) -> void: _draft.drink_on_deal = v))
 	Style.row(_body, "소품 잡기 / 방해", Style.toggle(_draft.props_enabled, func(v: bool) -> void: _draft.props_enabled = v))
-	# [요청 ④] 돌아다니며 방해하는 손님(말 걸기 · 장난 던지기 · 과녁 앞 가로지르기 · 음식 들고 다니기).
-	Style.row(_body, "손님 NPC 장난", Style.toggle(_draft.npc_mischief, func(v: bool) -> void: _draft.npc_mischief = v))
 	Style.row(_body, "경기 끝 꼴찌 벌칙", Style.toggle(_draft.punishment, func(v: bool) -> void: _draft.punishment = v))
 	Style.row(_body, "공간 효과음 %", Style.number(_draft.object_volume * 100, 0, 100, 5, func(v: float) -> void: _draft.object_volume = v / 100))
 	if session.room.phase != RoomState.Phase.LOBBY:
@@ -462,11 +462,21 @@ func _match_tools() -> void:
 		_note.text = "투척선 뒤로 옮겼어요." if game.developer_teleport(controller.local_peer_id) else "지금은 옮길 수 없어요.")
 
 
+## [요청 ⑧] 드롭다운에서 잠긴 항목을 고를 수 없게 하고 이름 뒤에 "· 베타 잠금"을 붙인다.
+func _lock_items(control: OptionButton, locked: Array[int]) -> OptionButton:
+	for index in locked:
+		if index < control.item_count:
+			control.set_item_disabled(index, true)
+			control.set_item_text(index, control.get_item_text(index) + "  · 베타 잠금")
+	return control
+
+
 func _apply() -> void:
 	if mode == "personal":
 		Preferences.save()
 	elif session != null:
 		_draft.sanitize()
+		_draft.apply_beta_lock()
 		session.change_settings(_draft.to_snapshot())
 	_close()
 

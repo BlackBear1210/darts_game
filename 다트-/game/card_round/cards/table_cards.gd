@@ -15,11 +15,15 @@ const FELT_TOP: float = 0.011
 ## 칸 위 카드 바닥 높이(테이블 높이 기준). 2026-11-22 자리 색 매트(윗면 0.017)를 없애고 펠트(0.004) 위 흰 선 칸만 남겨
 ## 카드도 펠트로 내려왔다(선은 카드 바깥을 두르므로 카드와 겹치지 않는다 — art/pub/room/room_seating.gd CARD_SPOT_*).
 const MAT_TOP: float = 0.006
-const SLOT_X0: float = -0.36
-const SLOT_GAP: float = 0.12
-const SLOT_Z: float = 0.66
-const RESERVE_X: Array[float] = [-0.08, 0.08]
-const RESERVE_Z: float = 0.49
+## [2026-12-04 요청 ⑨] 테이블이 1.3배로 커지며 자리 앞에 눕는 카드도 1.2배로 키웠다(F5 경기 seat_cards.gd 가 쓴다).
+## 칸 간격·줄 위치도 같이 넓혔다: 간격 0.12 → 0.144(= 0.12 × 1.2), 줄 위치 0.66 → 0.86m(테이블 가운데에서).
+## 펍 생성기의 흰 선 칸(art/pub/room/room_seating.gd CARD_SPOT_SIZE)도 이 배율에 맞췄다.
+const CARD_SCALE: float = 1.2
+const SLOT_X0: float = -0.432
+const SLOT_GAP: float = 0.144
+const SLOT_Z: float = 0.86
+const RESERVE_X: Array[float] = [-0.1, 0.1]
+const RESERVE_Z: float = 0.64
 ## 한 장 나눠 주는 비행 시간과 포물선 높이.
 const DEAL_FLIGHT: float = 0.34
 const DEAL_ARC: float = 0.12
@@ -59,8 +63,9 @@ func slot_transform(seat: int, slot: int) -> Transform3D:
 	var local := Vector3(SLOT_X0 + slot * SLOT_GAP, 0, SLOT_Z)
 	if slot >= CardHandRules.HAND_LIMIT:
 		local = Vector3(RESERVE_X[slot - CardHandRules.HAND_LIMIT], 0, RESERVE_Z)
-	var height: float = TableView.TABLE_HEIGHT + MAT_TOP + seat * 0.0006 + CardView.THICKNESS
-	return Transform3D(basis, TableView.TABLE_CENTER + basis * local + Vector3.UP * height)
+	var height: float = TableView.TABLE_HEIGHT + MAT_TOP + seat * 0.0006 + CardView.THICKNESS * CARD_SCALE
+	# 2026-12-04: 자리 칸 카드는 CARD_SCALE(1.2) 배 — F5 seat_cards.gd 와 같은 크기.
+	return Transform3D(basis.scaled(Vector3.ONE * CARD_SCALE), TableView.TABLE_CENTER + basis * local + Vector3.UP * height)
 
 
 ## 처음 상태: 테이블 가운데에 덱이 흐트러져 있다.

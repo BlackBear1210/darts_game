@@ -28,11 +28,11 @@ F5 경기 방 `art/pub/pub_game.tscn` 은 **생성물**이다. 코드가 방을 
 | 과녁 벽(청록 판넬·큰 아치·칠판 두 장 `ChalkScores`) | `room_board.gd` `build_board_wall` | `BoardWall` |
 | 레인 매트·투척선 | `room_board.gd` `build_lane` | `Lane` |
 | 럼주통 | `room_board.gd` `build_barrels` | `Barrels` |
-| 다트판 양옆 꾸밈(네온 과녁·다트 걸이·벽시계·트로피·거울 간판·깃발 줄) | `room_board_sides.gd` `build_board_sides` (+ `_neon_target` · `_dart_rack` · `_wall_clock` · `_trophy_shelf` · `_pub_mirror` · `_bunting`) | `PubOnly/BoardSideDecor` |
+| 다트판 양옆 꾸밈(다트 걸이·벽시계·트로피·거울 간판·깃발 줄 — 네온 과녁은 2026-12-04 삭제) | `room_board_sides.gd` `build_board_sides` (+ `_dart_rack` · `_wall_clock` · `_trophy_shelf` · `_pub_mirror` · `_bunting`) | `PubOnly/BoardSideDecor` |
 | 카드 테이블 · 의자 · 러그 · 카드 칸 흰 선(2026-11-22, 자리 색 매트 대신) | `room_seating.gd` `build_table_and_seats`(`CARD_SPOT_*` 상수) · `_card_spot_material` · `club_chair` · `bar_stool` · 선 셰이더 `art/pub/card_spot_line.gdshader` | `TableAndSeats` |
 | 바 · 맥주 꼭지 · 뒤 선반 · 냉장고 · 바 스툴 · 바텐더 | `room_bar.gd` `build_bar` · `_back_bar` · `_bar_fridge` | `Bar` |
-| 바텐더가 꺼내는 것과 손님 자리 | `room_bar.gd` `build_bar` 의 `sources` · `customers` | `Bar` |
-| NPC 구석 자리 · 앉은 손님 · 당구대 (비스트로 탁자는 2026-11-21 삭제) | `room_guests.gd` `build_npc_corner` · `build_guests` · `build_pool_table` | `NpcCorner` · `Guests` · `PoolTable` |
+| 바텐더가 다시 채우러 가는 곳(맥주 꼭지 · 뒤 선반 · 전자레인지, 2026-12-04 채우기 전용) | `room_bar.gd` `build_bar` 의 `PubService.make(...)` 마지막 인자(sources) | `Bar` |
+| NPC 구석 자리(빈 탁자·의자·재떨이) · 당구대 (비스트로 탁자 2026-11-21 삭제 · 앉은 손님 2026-12-04 삭제) | `room_guests.gd` `build_npc_corner` · `build_pool_table` | `NpcCorner` · `PoolTable` |
 | 창틀·커튼·유리 | `room_decor.gd` `_window` | `Windows` |
 | 문·간판·화분·벽 포스터 | `room_decor.gd` `build_decor` · `_wall_art` | `Decor` |
 | 가구 모델(소파·안락의자·축음기·연습 과녁·옷걸이…) | `room_decor.gd` `build_furnish` (GLB = `room_kit.gd` `_model`) | `Furnishings` |
@@ -49,9 +49,9 @@ F5 경기 방 `art/pub/pub_game.tscn` 은 **생성물**이다. 코드가 방을 
 
 | 무엇 | 파일 |
 |---|---|
-| 손님 몸짓(마시기·시가) | `../npc_idle.gd` |
-| 손님 앞 랜덤 음식 | `../npc_table_food.gd` |
-| 바텐더 서빙 동선 | `../pub_service.gd` |
+| 바텐더·주스 직원 몸(맞으면 휘청 · 화냄) | `../npc_idle.gd` |
+| 바텐더 옷(흰 셔츠 · 조끼 · 나비넥타이 · 앞치마 · 콧수염, 2026-12-04) | `../bartender_look.gd` (조끼 무늬 = `../../characters/character_cloth.gdshader` pattern 5) |
+| 바텐더 채우기 동선(바 위 잔·병·음식이 사라지면 새것을 가져다 놓는다) | `../pub_service.gd` · 언제 채울지 = `game/lounge/lounge_world.gd` `_step_refill` |
 | 시가 연기 | `../cigar_smoke.gd` |
 | 관람차·열기구·차·구름 움직임 | `../street_motion.gd` |
 

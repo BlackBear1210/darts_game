@@ -50,13 +50,17 @@ const CEILING_HEIGHT: float = 4.8
 
 ## 카드 테이블(도면 "플레이어 테이블")과 자리 4개. 자리 순서는 왼쪽·안쪽·오른쪽·바깥쪽이다.
 const TABLE_CENTER := Vector3(0, 0, 4.4)
-const TABLE_SIZE := Vector2(2.15, 1.55)
+## [2026-12-04 요청 ⑨] 테이블을 1.3배로 키웠다(지름 2.15 → 2.8m) — 카드 줄·토큰이 따닥따닥 붙어 있었고,
+## 손님 NPC 를 지워 라운지가 휑해 보여서. 자리(SEAT_RADIUS)도 같은 간격(테이블 끝에서 0.35m)만큼 물렸다.
+## 이 값을 바꾸면 펍 방(art/pub/pub_game.tscn)을 다시 만들어야 한다(room_signature 가 달라진다).
+const TABLE_SIZE := Vector2(2.8, 2.0)
 const TABLE_HEIGHT: float = 0.85
 ## 4인 자리(F6 카드 라운드 시연과 방 생성기가 쓰는 기본 배치). F5 경기는 인원수에 맞춘 seat_spot() 을 쓴다.
 ## 2026-11-08: 원형 테이블이라 모든 자리를 가운데에서 같은 거리(SEAT_RADIUS)에 둔다
 ## (예전 왼쪽·오른쪽 1.5m · 안쪽 1.25m · 바깥쪽 1.2m 는 네모 테이블 시절 값이었다).
-const SEAT_RADIUS: float = 1.4
-const SEATS: Array[Vector3] = [Vector3(-1.4, 0, 4.4), Vector3(0, 0, 5.8), Vector3(1.4, 0, 4.4), Vector3(0, 0, 3.0)]
+## 2026-12-04: 1.4 → 1.75(테이블 1.3배).
+const SEAT_RADIUS: float = 1.75
+const SEATS: Array[Vector3] = [Vector3(-1.75, 0, 4.4), Vector3(0, 0, 6.15), Vector3(1.75, 0, 4.4), Vector3(0, 0, 2.65)]
 ## 인원수별 첫 자리 방향(도). 자리 방향 = atan2(x, z)(테이블 가운데 기준 — 0 = 안쪽 +Z, 90 = 오른쪽 +X, −90 = 왼쪽, 180 = 다트 홀 쪽).
 ## 깔린 자리를 번호 순서로 360/인원 도씩 돌려 놓는다 → 2인 = 왼쪽·오른쪽 마주 보기, 3인 = 안쪽 하나 + 다트 홀 쪽 양옆(120도씩),
 ## 4인 = 왼쪽·안쪽·오른쪽·바깥쪽(SEATS 와 같다).

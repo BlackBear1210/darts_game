@@ -1,12 +1,13 @@
 extends "res://art/pub/room/room_kit.gd"
-## NPC 쪽: NPC 구석 자리 · 둥근 탁자 · 탁자 음식 · 재떨이 · 손님(앉은 NPC) · 당구대.
-## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = NpcCorner · Guests · PoolTable.
+## 구석 자리 · 둥근 탁자 · 재떨이 · 당구대.
+## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = NpcCorner · PoolTable.
 ## 2026-11-21 사용자 요청: 카드 테이블 뒤 벽쪽 비스트로 테이블 2개 + 손님 4명을 지웠다(맵을 줄이기 전 정리).
-## 손님 몸짓은 art/pub/npc_idle.gd, 탁자 음식 바꾸기는 art/pub/npc_table_food.gd 가 실행 때 한다.
+## [2026-12-04 사용자 "돌아다니는 NPC 와 바 테이블 NPC 전부 지워"] 남은 손님 5명(구석 테이블 둘 · 바 끝 시가 하나 · 바 스툴 둘,
+##   build_guests)과 손님 앞 랜덤 음식(art/pub/npc_table_food.gd)을 지웠다. 구석 탁자·의자·재떨이는 가구로 남긴다.
 
 const RoomSeating = preload("res://art/pub/room/room_seating.gd")
 
-# ─────────────────────────────── NPC 자리·손님·당구대 ───────────────────────────────
+# ─────────────────────────────── 구석 자리·당구대 ───────────────────────────────
 
 ## 도면의 "npc 자리": 둥근 비스트로 테이블(물레 받침) + 클럽 의자 2개. 충돌은 TableView.NPC_TABLE_BOX / NPC_STOOLS.
 static func build_npc_corner(p: Node3D) -> void:
@@ -14,10 +15,7 @@ static func build_npc_corner(p: Node3D) -> void:
 	var center := box.get_center()
 	var height: float = box.size.y
 	var top_r: float = minf(box.size.x, box.size.z) / 2.0 - 0.03
-	var table := _round_table(p, "NpcTable", center, top_r, height)
-	# 테이블 위: 2026-11-08 사용자 "음식들은 랜덤으로 AI 캐릭터들 앞에 접시랑 음식을 놔 줘" — 예전 고정 피자·버거·감자튀김 대신
-	# 손님 앞마다 접시·요리·음료를 실행 때 랜덤으로 차린다(art/pub/npc_table_food.gd).
-	_table_food(table, TableView.NPC_STOOLS, height, top_r - 0.33)
+	_round_table(p, "NpcTable", center, top_r, height)
 	for i in range(TableView.NPC_STOOLS.size()):
 		var chair_at: Vector3 = TableView.NPC_STOOLS[i]
 		var away := Vector2(chair_at.x - center.x, chair_at.z - center.z).normalized()
@@ -41,58 +39,13 @@ static func _round_table(p: Node3D, node_name: String, at: Vector3, top_r: float
 	return table
 
 
-## 손님 앞 랜덤 차림 노드(art/pub/npc_table_food.gd). diners = 손님 자리(바닥 좌표) — 자리마다 테이블 위 표시(Marker3D)를 하나 둔다.
-## 표시는 테이블 가운데에서 손님 쪽으로 inset m, 높이 = 상판 윗면, -Z 가 손님 → 테이블 가운데를 본다.
-## 접시·음식은 실행 때 표시 아래에 만들어진다(저장되지 않는다 — 실행할 때마다 차림이 다르다).
-static func _table_food(table: Node3D, diners: Array, height: float, inset: float) -> Node3D:
-	var food := Node3D.new()
-	food.name = "TableFood"
-	food.set_script(load(TABLE_FOOD_SCRIPT))
-	table.add_child(food, true)
-	for i in range(diners.size()):
-		var diner: Vector3 = diners[i]
-		var toward := Vector2(diner.x - table.position.x, diner.z - table.position.z).normalized()
-		var spot := Marker3D.new()
-		spot.name = "FoodSpot_%d" % (i + 1)
-		spot.position = Vector3(toward.x * inset, height + 0.004, toward.y * inset)
-		spot.rotation.y = _yaw(toward)
-		food.add_child(spot, true)
-	return food
-
-
-## 재떨이(물레로 깎은 낮은 유리 그릇 + 재 한 줌). 시가 피우는 손님 앞(바 끝).
+## 재떨이(물레로 깎은 낮은 유리 그릇 + 재 한 줌). 바 끝 장식.
 static func ashtray(p: Node3D, at: Vector3, node_name: String) -> void:
 	var dish := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.068, 0), Vector2(0.072, 0.014), Vector2(0.068, 0.03),
 		Vector2(0.052, 0.032), Vector2(0.046, 0.012), Vector2(0, 0.012)]), 0.006, 2)
 	RoundKit.lathe(p, node_name, dish, at, MeshKit.material("AshtrayGlass", "3d4441", 0.25), 22)
 	var ash := MeshKit.mesh_node(p, node_name + "Ash", RoundKit.sphere_mesh(0.024, 10), at + Vector3(0.008, 0.012, -0.006), MeshKit.material("CigarAsh", "8f8b84"))
 	ash.scale = Vector3(1.0, 0.35, 1.0)
-
-
-## 펍 손님 NPC 5명: 구석 테이블에 둘(앉아서 마시기), 바 끝에 서서 시가를 피우는 하나, 바 스툴에 앉은 둘(바텐더가 서빙).
-## 2026-11-08 사용자 지적 "바에 사람이 디자인이 다르고 의자에 앉아 있지도 않아" → 선수와 같은 리깅 캐릭터 + 실제 앉기 몸짓.
-## 경기에 끼어들지 않는 장식이라 충돌을 주지 않는다(art/pub/npc_idle.gd). 오락실에서는 이 묶음째 빠진다(ARCADE_SKIP).
-static func build_guests(p: Node3D) -> void:
-	var bar: AABB = TableView.BAR_BOX
-	var npc_center: Vector3 = TableView.NPC_TABLE_BOX.get_center()
-	var npc_look := Vector3(npc_center.x, 0, npc_center.z)
-	var stool_x: float = bar.end.x + 0.45
-	var smoke_z: float = BAR_ASHTRAY.z
-	# [자리, 바라볼 곳, 앉는가, 모자 색, 안경, 앉는 면 높이, 옷(NpcOutfit.Outfit), 몸짓(0 = 마시기, 4 = 시가)]
-	# 2026-11-08: 캐릭터가 Tripo 모델로 바뀌며 셔츠 색 바꾸기가 없어졌다 → 손님마다 비니·안경·야구 모자로 구분(선수와도 구분).
-	# 2026-11-08 저녁: 바 스툴 손님을 둘로(바텐더가 서빙하는 손님), 바 끝 손님은 재떨이 앞에서 시가를 피운다(사용자 요청).
-	# 2026-11-21 사용자 "모니터 바로 옆에 붙어있는 1명을 모니터를 가리지 않게 치워": 방장 모니터(LoungeWorld.MONITOR, z 2.0 · +Z 를 본다)
-	#   바로 앞 스툴(z 2.5) 손님을 모니터 뒤쪽 첫 스툴(z 0.95)로 옮겼다. 가운데 스툴은 빈자리로 둔다.
-	var spots: Array = [
-		[TableView.NPC_STOOLS[0], npc_look, true, "b8674a", false, TableView.STOOL_HEIGHT, NpcOutfit.Outfit.GUEST_BEANIE, 0],
-		[TableView.NPC_STOOLS[1], npc_look, true, "4f6d8f", true, TableView.STOOL_HEIGHT, NpcOutfit.Outfit.GUEST, 0],
-		[Vector3(bar.end.x + 0.42, 0, smoke_z), Vector3(bar.position.x, 0, smoke_z - 0.25), false, "7d8f4f", false, TableView.STOOL_HEIGHT, NpcOutfit.Outfit.GUEST_CAP, 4],
-		[Vector3(stool_x, 0, _bar_stool_z(2)), Vector3(bar.position.x, 0, _bar_stool_z(2)), true, "a8576b", false, BAR_STOOL_TOP, NpcOutfit.Outfit.GUEST_BEANIE, 0],
-		[Vector3(stool_x, 0, _bar_stool_z(0)), Vector3(bar.position.x, 0, _bar_stool_z(0)), true, "c79a45", true, BAR_STOOL_TOP, NpcOutfit.Outfit.GUEST_CAP, 0],
-	]
-	for i in range(spots.size()):
-		var spot: Array = spots[i]
-		NpcIdle.spawn(p, "Guest_%d" % (i + 1), spot[0], spot[1], Color(spot[3]), spot[2], int(spot[7]), i * 1.7, spot[5], spot[4], spot[6], NpcIdle.PUB_CHARACTER_SCENE)
 
 
 ## 도면의 당구대(요청서 P08 "곡면 모서리"). 충돌은 TableView.POOL_TABLE_BOX.

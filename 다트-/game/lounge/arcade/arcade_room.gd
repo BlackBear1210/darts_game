@@ -103,7 +103,7 @@ const SHOWCASE_SIZE := Vector3(0.9, 1.9, 0.7)
 ## 진열장 위 판(TopCanopy) 앞면 가운데 높이 — "PRIZE" 글자 자리.
 const SHOWCASE_SIGN_Y: float = 1.845
 ## 대기 벤치(라운드하우스 arcade_bench, 1.34 × 0.75 × 0.525m). 펍 코드에는 벤치 자리가 없어 새로 정했다(2026-11-08):
-## 뒷벽 가운데 "★ NEON ARCADE ★" 간판 아래 — 양쪽 오락기 줄(x ±2.125 안쪽) 사이 빈 벽이고, 카드 테이블 안쪽 자리(z 5.8)와는 2m 넘게 떨어져
+## 뒷벽 가운데 "★ NEON ARCADE ★" 간판 아래 — 양쪽 오락기 줄(x ±2.125 안쪽) 사이 빈 벽이고, 카드 테이블 안쪽 자리(z 5.8 → 2026-12-04 부터 6.15)와는 2m 넘게 떨어져
 ## 다트 투척 구역·기계 조작 자리·문(x 8.4) 동선과 겹치지 않는다. 뒷면(+0.27m)이 벽에서 0.05m 떨어지게 z 를 잡았다.
 const BENCH_AT := Vector3(0.5, 0, 8.53)
 const BENCH_SIZE := Vector3(1.34, 0.75, 0.525)
@@ -397,15 +397,16 @@ func _carpet() -> void:
 ## 2026-11-08 사용자 지적 "오락실 맵에는 테이블 아래에 카펫이 없어":
 ##   펍의 둥근 러그(TableRug, 윗면 0.012m)가 오락실 블랙라이트 카펫(0.018m) 아래에 묻혀 안 보였다.
 ##   → 카펫 위(윗면 TABLE_RUG_TOP)에 오락실 색 둥근 러그를 따로 깐다: 진한 보라 바탕 + 청록·분홍 네온 줄 두 겹.
-##   자리 깔개(SeatRug, 윗면 0.0325m)는 이보다 높아 그대로 위에 보인다. 크기는 펍 러그와 같다(반지름 2.55m).
+##   자리 깔개(SeatRug, 윗면 0.0325m)는 이보다 높아 그대로 위에 보인다. 크기는 펍 러그와 같다(반지름 2.95m — 2026-12-04 테이블 1.3배).
 ## 2026-11-15: 러그 윗면이 카펫에서 4mm · 자리 깔개에서 2.5mm · 네온 줄에서 0.5mm 라 멀리서 깜빡였다 →
 ##   카펫에서 8mm, 네온 줄은 러그에서 4mm, 자리 깔개는 러그에서 6.5mm 로 벌렸다.
 func _table_rug() -> void:
 	var center: Vector3 = TableView.TABLE_CENTER
-	var base := PackedVector2Array([Vector2(0, CARPET_Y + 0.001), Vector2(2.5, CARPET_Y + 0.001), Vector2(2.55, CARPET_Y + 0.003), Vector2(2.5, TABLE_RUG_TOP), Vector2(0, TABLE_RUG_TOP)])
+	# 2026-12-04: 펍 러그와 같이 2.55 → 2.95m(카드 테이블 1.3배 · TableView.SEAT_RADIUS 1.75).
+	var base := PackedVector2Array([Vector2(0, CARPET_Y + 0.001), Vector2(2.9, CARPET_Y + 0.001), Vector2(2.95, CARPET_Y + 0.003), Vector2(2.9, TABLE_RUG_TOP), Vector2(0, TABLE_RUG_TOP)])
 	Kit.mesh_node(_static, "ArcadeTableRug", RoundKit.lathe_mesh(base, 64), Vector3(center.x, 0, center.z), _mat("arcade_rug", Color("221a3f"), 0.0, 0.95))
 	# 네온 줄: 위에서 보이는 얇은 고리(바탕 윗면보다 4mm 위).
-	for ring: Array in [[2.38, 2.31, CYAN], [2.2, 2.16, MAGENTA]]:
+	for ring: Array in [[2.78, 2.71, CYAN], [2.6, 2.56, MAGENTA]]:
 		var stripe := PackedVector2Array([Vector2(ring[0], RUG_STRIPE_Y), Vector2(ring[1], RUG_STRIPE_Y)])
 		Kit.mesh_node(_static, "ArcadeRugStripe", RoundKit.lathe_mesh(stripe, 64), Vector3(center.x, 0, center.z), _neon_mat(ring[2], 0.9))
 
@@ -596,31 +597,16 @@ func _cafe_sign(at: Vector3) -> void:
 	menu.shaded = false
 
 
-## 주스 가게 직원 + 서빙 + 다이너 의자 손님 둘(2026-11-08 사용자 "오락실도 똑같이 음료나 음식을 서빙하는 식으로").
-## 직원은 카운터 뒤 통로를 걸으며 디스펜서에서 주스를 · 음료 진열대에서 캔을 꺼내 손님 앞에 놓고,
-## 뒤돌아 주방대 전자레인지에서 음식을 꺼낸다(art/pub/pub_service.gd — 펍 바텐더와 같은 코드).
+## 주스 가게 직원 + 채우기(2026-11-08 사용자 "오락실도 똑같이 음료나 음식을 서빙하는 식으로").
+## [2026-12-04] 다이너 의자 손님 둘(ArcadeGuest_*)은 손님 NPC 를 모두 지우며 같이 지웠고, 직원은 펍 바텐더와 같이
+## 카운터 위 음료·음식이 없어질 때만 디스펜서(슬러시)·음료 진열대(병)·전자레인지(음식)에서 새것을 꺼내 채운다(art/pub/pub_service.gd).
 func _juice_service() -> void:
-	var box: AABB = TableView.BAR_BOX
-	var front: float = box.end.x
-	var top_y: float = TableView.BAR_TOP_Y
 	var vendor := _juice_vendor(Vector3(SHOP_LANE_X, 0, 4.0))
-	var customers: Array = []
-	var looks: Array = [["ff5aa8", false, NpcOutfit.Outfit.GUEST_CAP], ["49d6e6", true, NpcOutfit.Outfit.GUEST_BEANIE]]
-	# 손님 스툴 = 0 · 2번(2026-11-21: 펍과 같이 방장 모니터 바로 앞 1번 스툴은 비운다 — 모니터를 가리지 않게).
-	for i: int in [0, 2]:
-		var z: float = TableView.BAR_STOOLS_Z[i]
-		var look: Array = looks[0 if i == 0 else 1]
-		NpcIdle.spawn(self, "ArcadeGuest_%d" % i, Vector3(front + 0.45, 0, z), Vector3(box.position.x, 0, z), Color(look[0]), true, 0, i * 2.1,
-			0.8, look[1], look[2], NpcIdle.PUB_CHARACTER_SCENE)
-		customers.append([z, Vector3(front - 0.22, top_y, z - 0.17), Vector3(front - 0.22, top_y, z + 0.15)])
-	var foods := PackedStringArray(["plate+hotdog@0.72", "plate+burger_ready@0.7", "pizza_plate@0.6", "plate+donut@0.95", "plate+cake_slice@0.55",
-		"plate+pancakes@0.62", "dish_5@0.52"])
 	var kitchen_x: float = _faces().lounge_x0 + 0.45
-	PubService.make(self, vendor, SHOP_LANE_X, SHOP_SERVE_X, SHOP_LANE_Z, -PI / 2, [
-		["drink", 1.15, -PI / 2, 2.4, PackedStringArray(["juice_cup"]), 1.0, Vector3.ZERO, SHOP_SERVE_X],
-		["drink", RACK_Z, PI / 2, 1.6, PackedStringArray(["soda_can_a", "soda_can_b", "soda_can_c", "soda_can_d", "soda_can_e"]), 1.15, Vector3.ZERO, RACK_REACH_X],
-		["food", SHOP_MICROWAVE_Z, PI / 2, 3.2, foods, 1.0, Vector3(kitchen_x + 0.35, 1.18, SHOP_MICROWAVE_Z), KITCHEN_REACH_X]],
-		customers)
+	PubService.make(self, vendor, SHOP_LANE_X, SHOP_SERVE_X, SHOP_LANE_Z, -PI / 2, 4.0, [
+		["tap", 1.15, -PI / 2, 2.4, Vector3.ZERO, SHOP_SERVE_X],
+		["shelf", RACK_Z, PI / 2, 1.6, Vector3.ZERO, RACK_REACH_X],
+		["kitchen", SHOP_MICROWAVE_Z, PI / 2, 3.2, Vector3(kitchen_x + 0.35, 1.18, SHOP_MICROWAVE_Z), KITCHEN_REACH_X]])
 
 
 ## 주스 가게 직원(2026-11-08): 펍 바텐더·손님과 같은 리깅 캐릭터(art/pub/npc_idle.gd)에 청록 셔츠만 입힌다.

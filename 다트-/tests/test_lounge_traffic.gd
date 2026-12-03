@@ -46,14 +46,8 @@ func _run() -> void:
 	lounge._publish()
 	assert(is_equal_approx(lounge._sent_at, sent_at), "그대로면 안 보낸다")
 
-	# 2-1) 손님이 돌아다녀도 소품 꾸러미는 따라 나가지 않는다. 손님 자리는 따로 간다.
-	# [2026-11-30] 둘이 한 꾸러미라 손님이 한 걸음 걸을 때마다 "바뀐 게 없으면 안 보낸다"가 풀려
-	# 소품 23개(6.6KB)가 통째로 다시 나갔다 — 손님이 돌아다니는 동안 사람당 58KB/s(실측).
-	lounge._sent_roam = {"가짜 손님": [1, 0, 0]}
-	var roam_at: float = lounge._sent_roam_at
-	lounge._publish()
-	assert(is_equal_approx(lounge._sent_at, sent_at), "손님만 움직이면 소품 꾸러미는 안 보낸다")
-	assert(lounge._sent_roam_at > roam_at, "손님 자리는 따로 보낸다")
+	# 2-1) (지움, 2026-12-04) 돌아다니는 손님 자리 꾸러미(_sent_roam) 시험 — 사용자 요청으로 손님 NPC 를 모두 지워
+	#      돌아다니는 손님도, 따로 보내던 손님 자리 꾸러미도 없어졌다. 소품 꾸러미 규칙(2·3·4)은 그대로 본다.
 
 	# 3) 하나라도 바뀌면 바로 보낸다.
 	var bottle: int = index_of("bottle")

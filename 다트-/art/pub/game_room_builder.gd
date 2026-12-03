@@ -73,7 +73,6 @@ const GROUP_SOURCES: Dictionary = {
 	"TableAndSeats": "카드 테이블·의자·자리 매트(SeatMat_N…) — art/pub/room/room_seating.gd build_table_and_seats",
 	"Bar": "바·맥주 꼭지·뒤 선반·냉장고·바 스툴 — art/pub/room/room_bar.gd build_bar",
 	"NpcCorner": "NPC 구석 자리 — art/pub/room/room_guests.gd build_npc_corner",
-	"Guests": "앉은 손님 NPC — art/pub/room/room_guests.gd build_guests (몸짓 = art/pub/npc_idle.gd)",
 	"PoolTable": "당구대 — art/pub/room/room_guests.gd build_pool_table",
 	"PubOnly": "펍에만 있는 것(오락실 테마에서 빠진다) — art/pub/room/room_decor.gd · room_fitting.gd · room_board_sides.gd",
 	"PubOnly/IndieDecor": "인디 펍 선반 소품 — art/pub/room/room_decor.gd _indie_decor",
@@ -101,7 +100,6 @@ static func build() -> Node3D:
 	RoomSeating.build_table_and_seats(_group(room, "TableAndSeats"))
 	RoomBar.build_bar(_group(room, "Bar"))
 	RoomGuests.build_npc_corner(_group(room, "NpcCorner"))
-	RoomGuests.build_guests(_group(room, "Guests"))
 	RoomGuests.build_pool_table(_group(room, "PoolTable"))
 	var pub_only := _group(room, "PubOnly")
 	RoomDecor.build_decor(_group(room, "Decor"), _group(room, "Windows"), pub_only)

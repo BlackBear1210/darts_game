@@ -57,7 +57,10 @@ func _draw() -> void:
 		draw_texture_rect(_image, Rect2(Vector2(center_x - extent.x * 0.5, 0.0), extent), false)
 	else:
 		_draw_letters(center_x)
-	_draw_ribbon(Vector2(center_x, size.y - 42.0))
+	# [2026-12-04 사용자 "문구를 지웠는데 아래 깃발 같은 게 남아 있다"] 문구(tagline)를 비우면 띠도 그리지 않는다.
+	# 빈 띠만 로고 아래에 버건디 평행사변형으로 남아 있었다(2026-11-30 a309db5 가 문구만 지웠다).
+	if not tagline.is_empty():
+		_draw_ribbon(Vector2(center_x, size.y - 42.0))
 
 
 func _draw_letters(center_x: float) -> void:

@@ -18,6 +18,10 @@ const ShuffleMotions = preload("res://game/card_round/cards/shuffle_motions.gd")
 const TableCards = preload("res://game/card_round/cards/table_cards.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 
+## [2026-12-04 요청 ⑨ "카드 섞는 모션도 좀 더 크게"] 덱 연출 전체(카드 크기 · 섞기 동작 폭 · 떨어지는 자리)를 덱 가운데를 축으로
+## 이 배율만큼 키운다. 이 노드 하나를 키우는 방식이라 shuffle_motions.gd(F6 시연과 같이 쓰는 동작)는 그대로다.
+## 나눠 줄 때 목적지(자리 칸, 경기 세계 좌표)는 이 노드 기준으로 바꿔 넘긴다(_deal_one).
+const DECK_SCALE: float = 1.35
 ## 나눠 준 뒤 테이블 가운데에 남는 덱 장수(보이기용 — F5 는 덱이 끝없이 다시 뽑는 방식이라 실제 장수가 없다).
 const DECK_REST: int = 20
 ## 섞기에 쓰는 시간(초). 시연 시간(_shuffle_estimate)이 이보다 길면 그만큼 빠르게 돌린다.
@@ -32,6 +36,9 @@ const DEAL_ARC: float = 0.14
 var seat_cards: Node3D
 ## 덱 더미(아래 → 위).
 var _pile: Array = []
+## 2026-12-04: 지금 돌고 있는 섞기 수 · 섞는 도중 덱에서 잘라 낸 카드(섞기가 끝날 때까지 숨겨 두었다가 지운다 — _finish).
+var _shuffles_running: int = 0
+var _retired: Array = []
 ## 이미 재생한 라운드("match_id:round"). 같은 라운드 스냅샷이 여러 번 와도 한 번만 돈다.
 var _played_key: String = ""
 ## 지난 스냅샷의 자리별 손패 장수. 이번에 늘어난 칸 = 새로 받은 카드.
@@ -48,6 +55,12 @@ var _held: Dictionary = {}
 
 ## 카드 한 장이 자리 seat 의 index 칸에 닿았다(-1, -1 = 남은 카드를 한꺼번에 놓았다).
 signal dealt(seat: int, index: int)
+
+
+func _ready() -> void:
+	# 덱 가운데(c)는 그대로 두고 둘레만 DECK_SCALE 배: 경기 좌표 = c + (지역 좌표 − c) × 배율.
+	var center: Vector3 = _deck_center()
+	transform = Transform3D(Basis.from_scale(Vector3.ONE * DECK_SCALE), center - center * DECK_SCALE)
 
 
 ## 스냅샷마다 부른다(GameView._apply_state, seat_cards.show_hands 바로 뒤).
@@ -119,8 +132,17 @@ func _play(state: MatchState, deals: Array[Vector2i]) -> void:
 	for player in state.players:
 		faces.append_array(player.hand)
 	Sfx.play_at(self, "riffle", _deck_center(), -8.0)
-	await ShuffleMotions.play(style, self, _pile, _deck_center(), TableCards.DECK_YAW, faces)
+	# 2026-12-04: 섞기에는 덱 복사본을 넘긴다. 섞는 도중 다트 단계가 먼저 시작되면 _finish 가 _pile 을 남는 장수로 자르는데,
+	# 예전에는 섞기가 같은 배열을 계속 써서 옛 장수만큼 돌다 "Out of bounds" 오류가 나고, 끝에서 순서를 다시 넣을 때(cards.assign)
+	# 지운 카드가 덱에 되살아날 수 있었다. 이제 잘라 낸 카드는 섞기가 끝날 때까지 숨겨 두었다가 지우고(_finish · _free_retired),
+	# 끝까지 섞었을 때만 섞인 순서를 받는다.
+	var shuffled: Array = _pile.duplicate()
+	_shuffles_running += 1
+	await ShuffleMotions.play(style, self, shuffled, _deck_center(), TableCards.DECK_YAW, faces)
+	_shuffles_running -= 1
+	_free_retired()
 	if run != _run: return
+	_pile.assign(shuffled)
 	# 3) 나눠 주기: 덱 맨 위에서 한 장씩 자리 칸으로 날아간다. 닿으면 매트 카드가 뒤집히며 나타난다.
 	set_meta("shuffle_speed", 1.0)
 	for step in deals:
@@ -149,7 +171,13 @@ func _finish() -> void:
 	if seat_cards != null:
 		seat_cards.release_all()
 	while _pile.size() > DECK_REST:
-		(_pile.pop_back() as Node).queue_free()
+		var extra: Node3D = _pile.pop_back()
+		if _shuffles_running > 0:
+			# 섞기가 아직 이 카드를 움직이는 중 — 숨겨 두고 섞기가 끝나면 지운다(_free_retired).
+			extra.visible = false
+			_retired.append(extra)
+		else:
+			extra.queue_free()
 	for i in range(_pile.size()):
 		(_pile[i] as Node3D).transform = ShuffleMotions.stack_transform(_deck_center(), TableCards.DECK_YAW, i)
 
@@ -159,7 +187,8 @@ func _deal_one(seat: int, index: int) -> void:
 	if _pile.is_empty():
 		_build_pile(1)
 	var card: Node3D = _pile.pop_back()
-	var to: Transform3D = seat_cards.slot_transform(seat, index) if seat_cards != null else card.transform
+	# 자리 칸은 경기 세계 좌표 → 이 노드(DECK_SCALE 배) 기준으로 바꾼다. 닿으면 매트 카드(1.2배)로 바뀐다.
+	var to: Transform3D = transform.affine_inverse() * seat_cards.slot_transform(seat, index) if seat_cards != null else card.transform
 	Sfx.play_at(self, "deal", card.global_position, -14.0, randf_range(0.9, 1.15))
 	var tween: Tween = ShuffleMotions.move(self, card, to, DEAL_FLIGHT, 0.0, DEAL_ARC)
 	tween.finished.connect(func() -> void:
@@ -195,6 +224,16 @@ func _build_pile(count: int) -> void:
 		add_child(card)
 		card.transform = ShuffleMotions.stack_transform(_deck_center(), TableCards.DECK_YAW, _pile.size())
 		_pile.append(card)
+
+
+## 섞는 도중 잘라 낸 카드를 섞기가 모두 끝난 뒤에 지운다.
+func _free_retired() -> void:
+	if _shuffles_running > 0:
+		return
+	for card in _retired:
+		if is_instance_valid(card):
+			(card as Node).queue_free()
+	_retired.clear()
 
 
 ## 테이블 가운데 덱 자리(펠트 위).

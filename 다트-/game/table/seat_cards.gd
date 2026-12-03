@@ -167,9 +167,9 @@ func _place_row(seat: int, viewer: PlayerView) -> void:
 			card.transform = lying
 			continue
 		var shown: Transform3D = _peek_pose(seat, index, row.size(), viewer.eye_position())
-		# 회전은 쿼터니언으로 섞고, 크기는 누운 1배 → 펼친 PEEK_SCALE 배로 함께 커진다.
+		# 회전은 쿼터니언으로 섞고, 크기는 누운 CARD_SCALE 배 → 펼친 PEEK_SCALE 배로 함께 커진다.
 		var turn := Basis(lying.basis.get_rotation_quaternion().slerp(shown.basis.get_rotation_quaternion(), amount))
-		card.transform = Transform3D(turn.scaled(Vector3.ONE * lerpf(1.0, PEEK_SCALE, amount)),
+		card.transform = Transform3D(turn.scaled(Vector3.ONE * lerpf(TableCards.CARD_SCALE, maxf(PEEK_SCALE, TableCards.CARD_SCALE), amount)),
 			lying.origin.lerp(shown.origin, amount))
 
 
@@ -177,8 +177,9 @@ func _place_row(seat: int, viewer: PlayerView) -> void:
 func _slot(seat: int, slot: int) -> Transform3D:
 	var basis := _seat_basis(seat)
 	var local := Vector3(TableCards.SLOT_X0 + slot * TableCards.SLOT_GAP, 0, TableCards.SLOT_Z)
-	var height: float = TableView.TABLE_HEIGHT + TableCards.MAT_TOP + seat * 0.0006 + CardView.THICKNESS
-	return Transform3D(basis, TableView.TABLE_CENTER + basis * local + Vector3.UP * height)
+	var height: float = TableView.TABLE_HEIGHT + TableCards.MAT_TOP + seat * 0.0006 + CardView.THICKNESS * TableCards.CARD_SCALE
+	# [2026-12-04 요청 ⑨] 테이블 카드는 1.2배(TableCards.CARD_SCALE).
+	return Transform3D(basis.scaled(Vector3.ONE * TableCards.CARD_SCALE), TableView.TABLE_CENTER + basis * local + Vector3.UP * height)
 
 
 ## 엿본 카드: 매트 위로 떠올라 eye 쪽을 보고 옆으로 나란히 펼친다(내 화면 기준 왼쪽 → 오른쪽 = 손패 순서).

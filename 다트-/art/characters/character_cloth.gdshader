@@ -1,7 +1,7 @@
 // [캐릭터 3안] 옷 색 구역 — 상의·바지·신발을 쉬는 자세 좌표(m)로 나눠 칠한다. art/characters/character_looks.gd 가 쓴다.
 // 정점이 쉬는 자세 좌표를 실어 온다: UV = (x, y), UV2.x = z  (정면 −Z, 캐릭터 오른쪽 +X, 바닥 y = 0).
 // 몸이 움직여도 무늬가 옷에 붙어 다닌다(좌표가 정점에 구워져 있으므로).
-// pattern: 0 = 한 색 · 1 = 준 상의 · 2 = 솜 상의 · 3 = 온 상의 · 4 = 신발(밑창 줄)
+// pattern: 0 = 한 색 · 1 = 준 상의 · 2 = 솜 상의 · 3 = 온 상의 · 4 = 신발(밑창 줄) · 5 = 바텐더 셔츠+조끼(2026-12-04)
 // 색 칸: c_main = 큰 면(꾸미기 "옷 색"을 고르면 이 칸만 바뀐다) · c_a·c_b = 덧색.
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
@@ -58,6 +58,26 @@ vec3 on_top(vec3 p) {
 	return col;
 }
 
+// [2026-12-04 바텐더 새 차림] 5 = 흰 셔츠(c_main) 위 조끼(c_a) · 놋쇠 단추(c_b). art/pub/bartender_look.gd 가 쓴다.
+// 팔(소매)과 몸판은 정점 알파(arm = 팔 뼈 무게, bartender_look.gd 가 구워 넣는다)로 가른다 — 캐릭터마다 몸통 폭이 달라도 맞는다.
+// 조끼: 밑단 0.805 m · 어깨로 갈수록 좁아지는 진동(겨드랑이 파임) · 앞 V 목선(0.98 m 에서 시작) · 뒤는 목까지.
+vec3 bartender_top(vec3 p, float arm) {
+	vec3 col = c_main.rgb;
+	float body = 1.0 - smoothstep(0.3, 0.55, arm);
+	float front = smoothstep(0.0, -0.04, p.z);
+	// 진동: 1.10 m 위로 올라갈수록 조끼 가장자리가 몸 가운데로 들어온다(어깨끈 폭).
+	float edge_x = mix(0.2, 0.118, smoothstep(1.10, 1.27, p.y));
+	float vest = aa(abs(p.x) - edge_x) * aa(0.805 - p.y) * aa(p.y - 1.285);
+	// 앞 V 목선(셔츠·나비넥타이가 보인다).
+	float vee = aa(abs(p.x) - max(0.0, p.y - 0.98) * 0.34) * aa(0.98 - p.y) * front;
+	vest *= body * (1.0 - vee);
+	col = mix(col, c_a.rgb, vest);
+	// 놋쇠 단추 셋(V 아래 앞 가운데).
+	float buttons = min(min(length(p.xy - vec2(0.0, 0.955)), length(p.xy - vec2(0.0, 0.905))), length(p.xy - vec2(0.0, 0.855))) - 0.0085;
+	col = mix(col, c_b.rgb, aa(buttons) * front * body);
+	return col;
+}
+
 void fragment() {
 	vec3 p = vec3(UV.x, UV.y, UV2.x);
 	vec3 col = c_main.rgb;
@@ -65,6 +85,7 @@ void fragment() {
 	else if (pattern == 2) col = som_top(p);
 	else if (pattern == 3) col = on_top(p);
 	else if (pattern == 4) col = mix(c_a.rgb, c_main.rgb, aa(sole_line - p.y));
+	else if (pattern == 5) col = bartender_top(p, COLOR.a);
 	ALBEDO = col * COLOR.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.3;

@@ -76,6 +76,8 @@ var _punish_turn_sent: int = 0
 ## 다트가 지나는 한가운데에서 벗어나므로 다음 발은 다시 들어와 서야 막을 수 있다(계속 서서 막는 것 방지).
 const BODY_KNOCKBACK: float = 4.0
 const MOTION_INTERVAL: float = 0.05
+## [2026-12-04 요청 ⑥] 봇이 던지기 전에 팔을 당기는 시간(초). BotDriver.AIM_SECONDS 보다 짧아야 준비 자세가 먼저 보인다.
+const BOT_WINDUP: float = 0.7
 ## 손님이 자기 예측을 믿을 최대 어긋남(m). 걷는 동안 스냅샷은 왕복 지연만큼 과거라 늘 뒤처져 온다
 ## (걷기 PlayerView.SPEED 3.8m/s × 왕복 0.2초 ≈ 0.76m). 이보다 벌어지면 예측이 틀린 것이다.
 const PREDICT_TRUST: float = 0.9
@@ -89,6 +91,18 @@ const CHARGE_ZOOM_START: float = 0.03
 const CHARGE_ZOOM_FULL: float = 0.10
 ## 확대가 목표를 따라가는 빠르기(1/초). 12 면 0.25초 안에 목표의 95% 에 닿는다 — 3% 로 툭 튀지 않고 부드럽게 들어간다.
 const CHARGE_ZOOM_RATE: float = 12.0
+## [2026-12-04 요청 ⑥ 1인칭 팔 — 들고 다니기 · 준비 · 취소 · 걸음 들썩임]
+## 들고 다니기 ↔ 준비 자세 전환 빠르기(지수, 초당) — 약 0.3초에 거의 다 바뀐다.
+const HAND_READY_RATE: float = 8.0
+## 충전 취소 복귀 시간(초). 당긴 손이 풀리며 준비 자리를 살짝 지나쳤다가(OVERSHOOT) 돌아오고,
+## 그동안 손이 들고 다니기 쪽으로 잠깐 내려갔다 올라온다(DIP) — "아직 안 던져" 하고 힘을 빼는 몸짓.
+const CANCEL_SECONDS: float = 0.45
+const CANCEL_OVERSHOOT: float = 0.22
+const CANCEL_DIP: float = 0.35
+## 걸음 들썩임(마인크래프트처럼 아주 작게): 걸은 1m 당 위상(한 걸음 약 0.75m 에 반 바퀴) · 좌우 · 위아래 폭(m).
+const BOB_PER_METER: float = 4.2
+const BOB_SIDE: float = 0.010
+const BOB_LIFT: float = 0.008
 const SeatCards = preload("res://game/table/seat_cards.gd")
 ## 다른 사람 캐릭터의 왼손 카드 부채(2026-10-31 저녁). 굽기 뒤에 seat_cards 와 같이 만든다.
 const HeldCards = preload("res://game/table/held_cards.gd")
@@ -180,6 +194,14 @@ var _throw_kick: float = 0.0
 var _held_pull: float = 0.0
 ## 놓을 때 당겨 있던 정도. 던지기 몸짓이 이 자세에서 출발한다.
 var _released_pull: float = 0.0
+## [2026-12-04 요청 ⑥ 1인칭 팔] 준비 자세 비율(1 = 얼굴 앞 겨누기 · 0 = 허리 높이로 들고 다니기). _animate_hand 가 부드럽게 따라간다.
+var _hand_ready: float = 0.0
+## 충전 취소 복귀: 남은 비율(1 → 0)과 취소한 순간 당겨 있던 정도.
+var _cancel_left: float = 0.0
+var _cancel_from: float = 0.0
+## 걸음 들썩임: 위상(라디안 — 걸은 거리로 돈다)과 지금 세기(0~1).
+var _bob_phase: float = 0.0
+var _bob_amount: float = 0.0
 var _board_shake: float = 0.0
 ## 지금 날아가는 다트(궤적 카드로 꽂히는 자리가 바뀌면 이 다트를 휘게 한다).
 var _flying_dart: DartView
@@ -206,6 +228,8 @@ func _ready() -> void:
 	controller.dart_redirected.connect(_redirect_throw)
 	# 왼쪽 버튼을 놓으면: 내 차례 + 던지는 칸 + 과녁 조준이면 점수 투척, 아니면 "그냥 던지기"(_on_throw_requested).
 	throw_input.throw_requested.connect(_on_throw_requested)
+	# [요청 ⑥] 우클릭 취소 → 1인칭 손이 풀리며 돌아오는 몸짓(_animate_hand).
+	throw_input.charge_cancelled.connect(_on_charge_cancelled)
 	throw_input.camera = camera
 	throw_input.board = table.board
 	_view_fov = camera.fov
@@ -327,6 +351,9 @@ func begin_match(room: RoomState) -> void:
 	_stray_starts.clear()
 	_held_pull = 0.0
 	_released_pull = 0.0
+	_cancel_left = 0.0
+	_hand_ready = 0.0
+	_bob_amount = 0.0
 	_board_shake = 0.0
 	table.board.show_layout(BoardLayout.new())
 	table.board.show_choice(-1)
@@ -631,7 +658,8 @@ func _physics_process(delta: float) -> void:
 		if local != null and local.seated and axis.y > 0:
 			_yaw -= MOTION_INTERVAL * 0.65
 		if is_processing_unhandled_input():
-			send_controls(axis, _yaw, _pitch, _jump, crouch, jump_held)
+			# [요청 ⑥ 페이크 모션] 충전 정도도 같이 보낸다 → 방장 스냅샷으로 다른 사람 화면의 내 팔이 당겨지고 풀린다.
+			send_controls(axis, _yaw, _pitch, _jump, crouch, jump_held, throw_input.timing if throw_input.charging else 0.0)
 		_jump = false
 		if multiplayer.is_server():
 			_motion_sequence += 1
@@ -710,7 +738,11 @@ func _drive_bot(actor: PlayerView, delta: float) -> void:
 		actor.simulate(delta, BotDriver.walk_controls(actor.position, spot))
 		_bot_ready_at = controller._now() + BotDriver.AIM_SECONDS
 		return
-	actor.simulate(delta, BotDriver.aim_controls(actor.position))
+	var controls: Dictionary = BotDriver.aim_controls(actor.position)
+	# [2026-12-04 요청 ⑥] 봇도 던지기 직전 BOT_WINDUP 초 동안 팔을 당긴다(사람과 같은 충전 몸짓 — 모든 화면에 보인다).
+	if state.phase == MatchState.Phase.AIMING:
+		controls["pull"] = clampf(1.0 - (_bot_ready_at - controller._now()) / BOT_WINDUP, 0.0, 1.0)
+	actor.simulate(delta, controls)
 	if state.phase == MatchState.Phase.AIMING and controller._now() >= _bot_ready_at:
 		controller.bot_throw(BotDriver.random_aim(), BotDriver.random_charge())
 		_bot_ready_at = controller._now() + BotDriver.AIM_SECONDS
@@ -729,33 +761,36 @@ func _walk_bot_home(actor: PlayerView, delta: float) -> void:
 
 
 ## jump_held: Space 를 누르고 있는가(빼면 누르고 있는 것 = 최대 높이 점프).
-func send_controls(axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true) -> void:
+## pull: 던지기 충전 0~1(2026-12-04 — 보이기만. 다른 사람 화면의 팔 자세에 쓴다).
+func send_controls(axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true, pull: float = 0.0) -> void:
 	_sequence += 1
 	# 손님도 자기 조작을 바로 들고 있는다 — 방장 응답을 기다리지 않고 _predict_local 이 먼저 걷게 한다.
-	_accept_controls(controller.local_peer_id, _sequence, axis, yaw, pitch, jump, crouch, jump_held)
+	_accept_controls(controller.local_peer_id, _sequence, axis, yaw, pitch, jump, crouch, jump_held, pull)
 	if not multiplayer.is_server():
-		session.request_movement.rpc_id(1, controller.state.match_id, _sequence, {"move": axis, "yaw": yaw, "pitch": pitch, "jump": jump, "crouch": crouch, "jump_held": jump_held})
+		session.request_movement.rpc_id(1, controller.state.match_id, _sequence, {"move": axis, "yaw": yaw, "pitch": pitch, "jump": jump, "crouch": crouch, "jump_held": jump_held, "pull": pull})
 
 
 func _receive_controls(sender: int, match_id: int, sequence: int, controls: Dictionary) -> void:
 	if match_id != controller.state.match_id:
 		return
 	if not (controls.get("move") is Vector2 and controls.get("yaw") is float and controls.get("pitch") is float and controls.get("jump") is bool and controls.get("crouch") is bool
-			and controls.get("jump_held", true) is bool):
+			and controls.get("jump_held", true) is bool and controls.get("pull", 0.0) is float):
 		return
-	_accept_controls(sender, sequence, controls.move, controls.yaw, controls.pitch, controls.jump, controls.crouch, controls.get("jump_held", true))
+	_accept_controls(sender, sequence, controls.move, controls.yaw, controls.pitch, controls.jump, controls.crouch, controls.get("jump_held", true),
+		controls.get("pull", 0.0))
 
 
-func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true) -> void:
+func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pitch: float, jump: bool, crouch: bool, jump_held: bool = true,
+		pull: float = 0.0) -> void:
 	var actor := actors.get(sender) as PlayerView
-	if actor == null or actor.identity.is_bot or not axis.is_finite() or not is_finite(yaw) or not is_finite(pitch):
+	if actor == null or actor.identity.is_bot or not axis.is_finite() or not is_finite(yaw) or not is_finite(pitch) or not is_finite(pull):
 		return
 	var previous: Dictionary = _controls.get(sender, {})
 	if sequence <= int(previous.get("sequence", -1)):
 		return
 	_controls[sender] = {"sequence": sequence, "move": axis.limit_length(), "yaw": wrapf(yaw, -PI, PI),
 		"pitch": clampf(pitch, -1.25, 1.25), "jump": jump or bool(previous.get("jump", false)),
-		"crouch": crouch, "jump_held": jump_held, "at": controller._now()}
+		"crouch": crouch, "jump_held": jump_held, "pull": clampf(pull, 0.0, 1.0), "at": controller._now()}
 
 
 func _receive_motion(match_id: int, sequence: int, poses: Array) -> void:
@@ -981,7 +1016,9 @@ func can_throw_from(id: int) -> bool:
 ## 놓으면 아래팔을 뻗으며 손목을 꺾고 손가락을 편 뒤 아래로 떨어진다(곡선 = art/characters/first_person_throw.gd).
 ## 다음 다트가 있으면 그 다트를 쥐고 다시 올라온다.
 ## 과녁도 다트가 꽂히면 잠깐 움찔한다. 둘 다 내 화면 연출이고 판정 좌표는 그대로다.
-func _animate_hand(delta: float) -> void:
+## [2026-12-04 요청 ⑥] ready = 지금 겨눌 수 있는가(내 차례 · 투척 구역). 아니면 다트를 허리 높이로 들고 다니고,
+## 걸으면 손이 아주 조금 들썩이며, 우클릭 취소면 당긴 손이 부드럽게 풀려 돌아온다.
+func _animate_hand(delta: float, ready: bool = true) -> void:
 	_throw_kick = maxf(0.0, _throw_kick - delta / FirstPersonThrow.KICK_SECONDS)
 	# 거절되거나 경기 전환 중 사라진 발의 촉을 다음 투척에 쓰지 않는다.
 	if _throw_kick <= 0.0:
@@ -991,11 +1028,20 @@ func _animate_hand(delta: float) -> void:
 	var reload: bool = throw_input.enabled
 	if throw_input.charging:
 		_held_pull = throw_input.timing
+		_cancel_left = 0.0
 		# 팔로 스루 중에 다음 다트를 당기기 시작하면 바로 다시 쥐고 올라오는 구간으로 넘긴다.
 		_throw_kick = minf(_throw_kick, 1.0 - FirstPersonThrow.RISE_START)
+	elif _cancel_left > 0.0 and _throw_kick <= 0.0:
+		_cancel_left = maxf(0.0, _cancel_left - delta / CANCEL_SECONDS)
+		_held_pull = _cancel_curve(1.0 - _cancel_left) * _cancel_from
 	elif _throw_kick <= 0.0:
 		_held_pull = move_toward(_held_pull, 0.0, delta * 4.0)
 	var pull: float = throw_input.timing if throw_input.charging else 0.0
+	# 준비 자세: 겨눌 수 있거나 · 충전 중이거나 · 던지는 몸짓 중. 취소하는 동안은 잠깐 들고 다니기 쪽으로 내려간다.
+	var ready_goal: float = 1.0 if ready or throw_input.charging or _throw_kick > 0.0 else 0.0
+	_hand_ready = lerpf(_hand_ready, ready_goal, 1.0 - exp(-HAND_READY_RATE * delta))
+	var dip: float = CANCEL_DIP * sin(PI * (1.0 - _cancel_left)) if _cancel_left > 0.0 else 0.0
+	var carry: float = clampf(1.0 - _hand_ready + dip, 0.0, 1.0)
 	var motion: float = 0.3 if Preferences.reduced_motion else 1.0
 	var me: MatchPlayer = controller.state.find_player(controller.local_peer_id)
 	var large: bool = me != null and bool(me.card_effects.get("large", false))
@@ -1015,9 +1061,9 @@ func _animate_hand(delta: float) -> void:
 	elif _hand.visible:
 		# 비행 중에는 입력이 잠겨도 여분이 있으면 0.52초부터 다음 다트를 들어 올린다.
 		var next_dart: bool = me.darts > 0 if _throw_kick > 0.0 else reload
-		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble)
+		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble, carry, _walk_bob(delta, motion))
 	elif _dart_hand.visible:
-		_dart_hand.pose(shown_pull, _throw_kick, _released_pull, reload, large, motion)
+		_dart_hand.pose(maxf(shown_pull, 0.0), _throw_kick, _released_pull, reload, large, motion)
 		_dart_hand.position += tremble * _dart_hand.scale.x * 3.0
 	camera.rotation.x += FirstPersonThrow.recoil(_throw_kick) * 0.02 * motion
 	table.board.position = Vector3.UP * TableView.BOARD_CENTER.y + Vector3.FORWARD * 0.003 * _board_shake
@@ -1077,6 +1123,35 @@ func _held_prop_pose() -> Dictionary:
 	if spec.is_empty(): return {}
 	return {"source": lounge.visuals[index], "grasp": spec.grasp, "tilt": spec.tilt, "wide": spec.wide, "weight": spec.weight, "fp": spec.get("fp", null),
 		"drink": CharacterRig.drink_curve(lounge.drink_progress(object, lounge.now())), "charge": prop_charge(), "look": look_angles()}
+
+
+## [2026-12-04 요청 ⑥] 우클릭으로 충전을 취소했다 → 그때 당긴 정도에서 풀리기 시작한다.
+func _on_charge_cancelled() -> void:
+	_cancel_from = _held_pull
+	_cancel_left = 1.0 if _cancel_from > 0.02 else 0.0
+
+
+## 취소 복귀 곡선(u = 0 → 1): 1 에서 빠르게 풀려 0 을 살짝 지나(음수 = 준비 자리보다 앞으로) 0 으로 가라앉는다.
+static func _cancel_curve(u: float) -> float:
+	var t: float = clampf(u, 0.0, 1.0)
+	var release: float = pow(1.0 - t, 3.0)
+	return release - CANCEL_OVERSHOOT * sin(PI * t) * (1.0 - t) * 2.0
+
+
+## [2026-12-04 요청 ⑥] 걸을 때 1인칭 손이 들썩이는 양(마인크래프트 손 흔들림처럼 아주 작게).
+## 위상은 걷는 속도 × 시간(= 걸은 거리)으로 돈다 → 속도 카드·숙이기에도 걸음과 맞고, 화면이 잠깐 끊겨도 튀지 않는다.
+## 멈추면 세기가 줄어 제자리로 돌아오고, 충전 중에는 겨누기가 흔들리지 않게 거의 멈춘다. '움직임 줄이기'면 motion(0.3)만큼.
+func _walk_bob(delta: float, motion: float) -> Vector3:
+	var mine := actors.get(controller.local_peer_id) as PlayerView
+	if mine == null or delta <= 0.0:
+		return Vector3.ZERO
+	var speed: float = Vector2(mine.velocity.x, mine.velocity.z).length()
+	var walking: bool = not mine.seated and not mine.fallen and mine.is_on_floor() and speed > 0.3
+	_bob_phase = fmod(_bob_phase + speed * delta * BOB_PER_METER, TAU)
+	_bob_amount = lerpf(_bob_amount, minf(1.0, speed / PlayerView.SPEED) if walking else 0.0, 1.0 - exp(-6.0 * delta))
+	var steady: float = 1.0 - 0.8 * (throw_input.timing if throw_input.charging else 0.0)
+	var amount: float = _bob_amount * steady * motion
+	return Vector3(sin(_bob_phase) * BOB_SIDE, -absf(cos(_bob_phase)) * BOB_LIFT + BOB_LIFT * 0.5, 0.0) * amount
 
 
 func _start_throw_kick() -> void:
@@ -1176,7 +1251,7 @@ func _process(delta: float) -> void:
 	throw_input.enabled = (can_aim or can_stray) and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true
 	_show_oche_warning(local, own_turn, delta)
-	_animate_hand(delta)
+	_animate_hand(delta, can_aim)
 	# 조준 집중(2026-11-28): 좌클릭 충전 중에는 1인칭 손패가 화면 아래로 비켜 과녁을 가리지 않는다(HUD 와 같은 값).
 	if _fan != null and lounge_hud != null and lounge_hud.has_method("aim_focus"):
 		_fan.tuck = lounge_hud.aim_focus()
@@ -1198,12 +1273,25 @@ func _process(delta: float) -> void:
 	for actor: PlayerView in actors.values():
 		var turn: bool = active != null and actor.identity.peer_id == active.peer_id and state.phase == MatchState.Phase.AIMING
 		# 봇은 투척선까지 걸어가는 동안에는 아직 팔을 들지 않는다.
-		actor.aiming = turn and (not actor.identity.is_bot or BotDriver.arrived(actor.position, BotDriver.throw_spot()))
+		# [2026-12-04 요청 ⑥ 준비 자세 분리] 사람도 투척 구역에 들어서야 준비 자세(얼굴 앞 겨누기)로 든다 —
+		# 그 전에는 다트를 허리 높이로 쥐고 다닌다(1인칭 손과 같은 기준: can_throw_from).
+		actor.aiming = turn and (BotDriver.arrived(actor.position, BotDriver.throw_spot()) if actor.identity.is_bot else TableView.in_throw_zone(actor.position))
+		actor.carrying_dart = _carries_dart(actor)
 	if throw_input.enabled:
 		throw_input.aim = throw_input.aim_at(get_viewport().get_visible_rect().size * 0.5)
 	if state.phase == MatchState.Phase.FINISHED and not _was_finished:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_was_finished = state.phase == MatchState.Phase.FINISHED
+
+
+## [2026-12-04 요청 ⑥] 이 사람이 손에 다트를 쥐고 다니는가(3인칭 팔 자세 · 손에 보이는 다트).
+## 다트 단계이고 손에 다트가 남아 있으며, 앉아 있거나 쓰러져 있거나 소품을 들고 있지 않을 때.
+func _carries_dart(actor: PlayerView) -> bool:
+	var player: MatchPlayer = actor.identity
+	if player == null or actor.seated or actor.fallen or not controller.state.phase in MatchController.DART_PHASES:
+		return false
+	var id: int = player.peer_id
+	return player.darts > 0 and (lounge == null or lounge.held(id) < 0)
 
 
 func _apply_state() -> void:
@@ -1644,7 +1732,7 @@ func _on_throw_requested(aim: Vector2, timing: float) -> void:
 	else:
 		controller.submit_stray(timing)
 		_warn_not_your_turn(state, active, id)
-		# [요청 ①] 내 차례인데 선을 넘은 채 던졌다 → 경고 배지를 흔들어 "이 다트는 점수 없음"을 한 번 더 알린다.
+		# [요청 ①] 내 차례인데 선을 넘은 채 던졌다 → 경고 배지에서 점수 안내를 강조한다.
 		if own and _oche_over_me and oche_warning != null:
 			oche_warning.nudge()
 	# 방장은 같은 호출에서 승인 통지를 받는다. 남아 있으면 거절된 요청이다.

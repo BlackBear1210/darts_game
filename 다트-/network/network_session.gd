@@ -504,6 +504,8 @@ func _accept_settings(sender: int, data: Dictionary) -> void:
 		for field in ["card_weights", "disabled_cards", "hit_stun", "miss_cooldown"]:
 			updated.set(field, room.settings.get(field))
 	updated.sanitize()
+	# [2026-12-04 요청 ⑧] 베타 잠금(클래식 · 네온 오락실)은 화면을 우회해 보내도 고를 수 없다.
+	updated.apply_beta_lock()
 	if room.phase != RoomState.Phase.LOBBY:
 		# 진행 중 점수/손패는 보존한다. 새 시간은 다음 턴, 새 확률은 다음 보충부터 쓴다.
 		for field in ["rounds", "dart_seconds", "special_chance"]:

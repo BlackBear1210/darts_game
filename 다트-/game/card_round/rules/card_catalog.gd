@@ -130,6 +130,10 @@ const CARDS: Array[Dictionary] = [
 	{"id": "pickpocket", "name": "소매치기", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.INSTANT, "effect": "pickpocket", "live": true, "weight": 1.0, "art": "res://art/cards/card_pickpocket.webp", "big": "슬쩍", "text": "Tab 으로 고른 사람의 손패에서 무작위 한 장을 훔쳐 내 빈 칸에 넣어요. 내 손패가 7장 가득이면 쓸 수 없어요."},
 	{"id": "big_head", "name": "왕머리", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "big_head", "mod": "head_scale", "value": 2.4, "pick_self": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_big_head.webp", "big": "왕", "text": "Tab 으로 고른 사람(나도 고를 수 있어요)의 머리가 이번 라운드 동안 2.4배로 커져요."},
 	{"id": "random_card", "name": "랜덤 카드", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "random_card", "live": true, "weight": 1.0, "art": "res://art/cards/card_random_card.webp", "big": "?!", "text": "게임 안의 카드 중 지금 쓸 수 있는 무작위 한 장이 바로 발동해요."},
+	# [2026-12-04 요청 ⑦] 태클: 조준 방향으로 몸을 날려 처음 부딪힌 사람을 넘어뜨린다(쓰러짐 = 래그돌 + 기절 PlayerView.FALL_SECONDS).
+	# 던지는 사람도 쓸 수 있다(차례 제한 없음 — 투척선 앞을 몸으로 막는 사람을 치울 수 있다). 앉아 있으면 일어나며 몸을 날린다.
+	# 카드 그림은 아직 없어 코드로 그린 앞면(card_faces._draw_face: 보라 바탕 + "태클")이 보인다 — 그림 주문은 작업 문서에.
+	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "", "big": "태클", "text": "조준한 방향으로 몸을 날려 태클해요. 4.5m 안에서 처음 부딪힌 사람은 넘어져 3초 동안 기절해요. 빗나가면 내가 잠깐 휘청여요. 던지는 사람도 쓸 수 있어요."},
 ]
 
 ## 경기 HUD 카드 설명판의 한 줄 효과(2026-12-03 HUD 시안 "글은 기호와 한두 단어로"). 자세한 규칙은 위 "text".
@@ -153,6 +157,7 @@ const SHORT_TEXTS: Dictionary = {
 	"outbody": "3인칭으로 보여요", "telescope": "망원경으로만 보여요", "oneshot": "화면이 출렁여요", "swap_turn": "차례를 바꿔요",
 	"skip_turn": "다음 사람을 건너뛰어요", "timer_cut": "남은 시간이 절반이 돼요", "voice_warp": "목소리가 바뀌어요", "voice_mute": "마이크가 꺼져요",
 	"pickpocket": "카드 한 장을 훔쳐요", "big_head": "머리가 커져요", "random_card": "무작위 카드가 발동해요",
+	"tackle": "몸을 날려 넘어뜨려요",
 }
 
 ## 카드 종류 번호 → 카드 정보(이름·분류·대상·시점·효과값).

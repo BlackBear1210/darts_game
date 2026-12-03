@@ -42,6 +42,11 @@ class Pose:
 	var aim: float = 1.0
 	## 손에 다트가 보이는가
 	var holding: bool = true
+	## [2026-12-04 요청 ⑥] 들고 다니기 자세 0~1(1 = 허리 높이로 내려 쥔 자세, 0 = 얼굴 앞 준비 자세).
+	## game.gd 가 "내 차례 · 투척 구역 · 충전 중"이면 0 쪽으로, 아니면 1 쪽으로 부드럽게 섞어 넣는다.
+	var carry: float = 0.0
+	## [2026-12-04 요청 ⑥] 걸을 때 손이 들썩이는 양(카메라 기준 m — 마인크래프트처럼 아주 작게). game.gd 가 넣는다.
+	var bob: Vector3 = Vector3.ZERO
 
 
 ## pull = 지금 당긴 정도 0~1 · kick = 놓은 뒤 1 → 0(0 = 아직 안 놓음) · released = 놓을 때 당겨 있던 정도
@@ -49,7 +54,8 @@ class Pose:
 static func at(pull: float, kick: float, released: float, reload: bool, motion: float = 1.0) -> Pose:
 	var p := Pose.new()
 	if kick <= 0.0:
-		p.back = _ease_out(pull) * motion
+		# 음수 pull = 충전 취소 뒤 손이 준비 자리를 살짝 지나쳤다가 돌아오는 여운(game.gd 취소 곡선) — 그대로 앞으로 민다.
+		p.back = (_ease_out(pull) if pull >= 0.0 else pull) * motion
 		return p
 	var u: float = 1.0 - kick
 	p.back = _ease_out(released) * motion * (1.0 - smoothstep(0.0, UNCOCK_END, u))

@@ -26,6 +26,8 @@ const Backdrop = preload("res://lobby/lobby_backdrop.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Shapes = preload("res://ui/darty_shapes.gd")
 const CardFan = preload("res://lobby/card_fan.gd")
+## [2026-12-04 요청 ⑧] 잠긴 칸(클래식 · 네온 오락실)을 덮는 어두운 막 + 사슬 + 자물쇠.
+const LockCover = preload("res://ui/lock_cover.gd")
 ## 카드 부채를 보이는 가장 좁은 화면 폭(px). 그보다 좁으면 가운데 메뉴와 겹쳐서 숨긴다.
 const FAN_MIN_WIDTH: float = 1440.0
 const THEME_NAMES: Array[String] = ["따뜻한 펍", "네온 오락실"]
@@ -420,6 +422,8 @@ func _create(solo: bool, reset: bool = true) -> void:
 		settings.capacity = 4
 		settings.bot_count = 3 if solo else 0
 		password = ""
+	# [요청 ⑧] 잠긴 프리셋·맵이 골라져 있으면(옛 기본값 등) 열린 것으로 옮긴다.
+	settings.apply_beta_lock()
 	_clear("혼자서도, 재밌게" if solo else "오늘의 방 만들기", "입장한 뒤 맵 안의 모니터(방장)에서 세부 규칙을 더 바꿀 수 있어요")
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(1180, 0)
@@ -439,10 +443,12 @@ func _create(solo: bool, reset: bool = true) -> void:
 	var presets := ButtonGroup.new()
 	for index in range(RoomSettings.PRESETS.size()):
 		var preset_index := index
-		_option_card(left, presets, PRESET_ICONS[index], RoomSettings.PRESETS[index], RoomSettings.DESCRIPTIONS[index],
+		var preset_card := _option_card(left, presets, PRESET_ICONS[index], RoomSettings.PRESETS[index], RoomSettings.DESCRIPTIONS[index],
 			settings.preset == index, func() -> void:
 				settings.apply_preset(preset_index)
 				_create(solo, false))
+		# [요청 ⑧ 베타 잠금] 클래식은 어두운 막 + 사슬 + 자물쇠로 덮고 누를 수 없게 한다.
+		if RoomSettings.preset_locked(index): LockCover.cover(preset_card)
 	Style.section(left, "맵 테마", Style.MINT)
 	var themes := HBoxContainer.new()
 	themes.add_theme_constant_override("separation", 14)
@@ -455,6 +461,8 @@ func _create(solo: bool, reset: bool = true) -> void:
 				settings.theme_id = theme_index
 				_create(solo, false))
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# [요청 ⑧ 베타 잠금] 네온 오락실 맵 — 펍 맵을 먼저 완성한다.
+		if RoomSettings.theme_locked(index): LockCover.cover(card)
 	# 오른쪽: 방 정보.
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 520
@@ -493,6 +501,7 @@ func _create(solo: bool, reset: bool = true) -> void:
 	# 확정 버튼은 샌드 골드(AccentButton, 2026-11-28) — 다른 파치먼트 카드들과 구별된다.
 	var go := Style.button(actions, "방 만들고 입장하기  →", func() -> void:
 		settings.sanitize()
+		settings.apply_beta_lock()
 		host_requested.emit(settings, player_name, password, port), "AccentButton")
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go.custom_minimum_size.y = 66

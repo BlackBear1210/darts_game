@@ -109,9 +109,13 @@ static func _dealer(host: Node, cards: Array, center: Vector3, yaw: float) -> vo
 	var wash := host.create_tween()
 	wash.set_speed_scale(_speed(host))
 	wash.tween_method(func(t: float) -> void:
-		for i in range(count):
-			var card: Node3D = cards[i]
-			card.transform = _wash_transform(center, angles[i] + speeds[i] * t, radii[i] * (1.0 + 0.25 * sin(t * 3.0 + i)), i)
+		# 2026-12-04: 섞는 도중 덱이 줄면(경기 덱 연출 deck_show.gd 가 다음 단계로 넘어가며 남는 장수로 자름) 옛 장수만큼 돌다가
+		# "Out of bounds get index" 오류가 찍혔다 → 지금 남은 카드까지만 돌린다.
+		for i in range(mini(count, cards.size())):
+			var card: Variant = cards[i]
+			if not is_instance_valid(card):
+				continue
+			(card as Node3D).transform = _wash_transform(center, angles[i] + speeds[i] * t, radii[i] * (1.0 + 0.25 * sin(t * 3.0 + i)), i)
 	, 0.0, 1.7, 1.7)
 	await wash.finished
 	await _gather(host, cards, center, yaw)
@@ -177,12 +181,20 @@ static func move(host: Node, card: Node3D, to: Transform3D, duration: float, del
 	if delay > 0.0:
 		tween.tween_interval(delay)
 	var from_holder: Array[Transform3D] = []
-	tween.tween_callback(func() -> void: from_holder.append(card.transform))
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(card):
+			from_holder.append(card.transform))
 	tween.tween_method(func(t: float) -> void:
+		# 2026-12-04: 연출 도중 카드가 지워졌으면(경기 덱 연출이 다음 단계로 넘어감) 건너뛴다.
+		if not is_instance_valid(card) or from_holder.is_empty():
+			return
 		var from: Transform3D = from_holder[0]
 		var spot: Vector3 = from.origin.lerp(to.origin, t) + Vector3.UP * arc * sin(PI * t)
 		var turn: Quaternion = from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), t)
-		card.transform = Transform3D(Basis(turn), spot)
+		# 2026-12-04: 크기도 함께 섞는다 — 테이블 칸 카드가 1.2배(TableCards.CARD_SCALE)가 되며 날아가는 동안 크기가 튀지 않게.
+		# 크기가 둘 다 1 이면 예전과 똑같다.
+		var size: Vector3 = from.basis.get_scale().lerp(to.basis.get_scale(), t)
+		card.transform = Transform3D(Basis(turn) * Basis.from_scale(size), spot)
 	, 0.0, 1.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return tween
 
@@ -197,10 +209,14 @@ static func flip(host: Node, card: Node3D, up: bool, duration: float, delay: flo
 	var start: float = PI if up else 0.0
 	var end: float = 0.0 if up else PI
 	tween.tween_method(func(t: float) -> void:
+		if not is_instance_valid(body):  # 2026-12-04: 연출 도중 지워진 카드(move 와 같은 이유)
+			return
 		body.rotation.z = lerpf(start, end, t)
 		body.position.y = sin(PI * t) * 0.03
 	, 0.0, 1.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_callback(func() -> void: card.set("face_up", up))
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(card):
+			card.set("face_up", up))
 	return tween
 
 

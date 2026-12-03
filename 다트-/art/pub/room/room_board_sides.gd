@@ -3,7 +3,9 @@ extends "res://art/pub/room/room_kit.gd"
 ## 사용자 지적 "다트판 양 옆이 너무 횅한 것 같다": 머신 판넬(x ±2.7) 바로 바깥 칸(안 칸, x ±3.64)이 통째로 비어 있었고
 ## 끝 칸(x ±5.51)도 꽃 선반 위가 비어 있었다. 다트 펍답게 채운다.
 ##
-##   왼쪽 안 칸  = 네온 과녁 간판(위) + 하우스 다트 꽂이(아래)
+##   왼쪽 안 칸  = 하우스 다트 꽂이(벽 점수판 옆으로 RACK_SHIFT 만큼 비켜 단다)
+##                 (네온 과녁 간판은 2026-12-04 사용자 요청 ④ "점수판을 키우면 옆 옵젝이 거슬린다 — 없애라"로 지웠다.
+##                  점수판(game/table/score_wall.gd)이 SCALE 배로 커지며 왼쪽으로 이 칸 안쪽까지 덮는다.)
 ##   오른쪽 안 칸 = 벽시계(위) + 트로피 선반(아래)
 ##   끝 칸 둘    = 꽃 선반 위에 펍 거울 간판(금 글씨)
 ##   벽 위쪽     = 삼각 깃발 줄(벽 모서리 → 칸 기둥 → 머신 아치 옆, 고리에서 고리로 처진다)
@@ -16,13 +18,14 @@ extends "res://art/pub/room/room_kit.gd"
 ##   - 펍 전용(PubOnly) — 네온 오락실은 그 벽에 제 간판이 있다.
 
 ## 안 칸 위 간판·시계 높이(가운데) · 아래 꽂이·선반 높이(윗면) · 끝 칸 거울 높이.
-## 간판·시계·거울은 처음 만든 치수(네온 0.86m · 시계 지름 0.6m · 거울 0.84m)에 아래 배율을 곱한다 —
+## 시계·거울은 처음 만든 치수(시계 지름 0.6m · 거울 0.84m)에 아래 배율을 곱한다 —
 ## 투척선(벽에서 8.7m)에서 봐도 작아 보이지 않게(2026-11-17 화면 확인 뒤 키움).
 const SIGN_Y: float = 2.8
-const NEON_SCALE: float = 1.15
 const CLOCK_SCALE: float = 1.2
 const MIRROR_SCALE: float = 1.18
 const RACK_Y: float = 1.95
+## [2026-12-04] 다트 꽂이를 안 칸 가운데에서 벽 바깥쪽으로 비키는 거리(m). 커진 벽 점수판(왼쪽 끝 x ≈ −3.42)과 겹치지 않게.
+const RACK_SHIFT: float = 0.33
 const TROPHY_Y: float = 1.85
 const MIRROR_Y: float = 2.72
 ## 깃발 줄: 고리 높이(칸 기둥 머리 바로 아래) · 가운데가 처지는 깊이 · 벽에서 떨어진 거리 · 깃발 간격.
@@ -44,8 +47,7 @@ static func build_board_sides(p: Node3D) -> void:
 	var post: float = FEATURE_HALF + step * 2.0
 	var outer: float = FEATURE_HALF + step * 3.0
 	var inward := Vector2(0, 1)
-	_neon_target(_scaled(_wall_mount(p, Vector2(-inner, f.board_z), inward, SIGN_Y, "NeonTarget"), NEON_SCALE))
-	_dart_rack(_wall_mount(p, Vector2(-inner, f.board_z), inward, RACK_Y, "DartRack"))
+	_dart_rack(_wall_mount(p, Vector2(-inner - RACK_SHIFT, f.board_z), inward, RACK_Y, "DartRack"))
 	_wall_clock(_scaled(_wall_mount(p, Vector2(inner, f.board_z), inward, SIGN_Y, "WallClock"), CLOCK_SCALE))
 	_trophy_shelf(_wall_mount(p, Vector2(inner, f.board_z), inward, TROPHY_Y, "TrophyShelf"))
 	# 이름이 같은 형제 노드는 엔진이 "@Node3D@468" 처럼 바꿔 버린다 → 왼쪽·오른쪽 이름을 따로 준다.
@@ -70,48 +72,6 @@ static func _scaled(mount: Node3D, size: float) -> Node3D:
 
 
 # ─────────────────────────────── 왼쪽 안 칸 ───────────────────────────────
-
-## 네온 과녁 간판: 검은 받침판 위에 빨강·초록 네온 고리(과녁 링) + 가운데로 날아드는 크림색 네온 다트 + 붉은 빛.
-static func _neon_target(root: Node3D) -> void:
-	var backer := MeshKit.rounded_box(root, "NeonBacker", Vector3(0.86, 0.86, 0.025), Vector3(0, 0, WALL_LAYER_GAP + 0.0125),
-		MeshKit.material("NeonBacker", "17131b"), 0.08, 2)
-	backer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		MeshKit.mesh_node(root, "NeonStandoff", RoundKit.sphere_mesh(0.016, 10), Vector3(corner.x * 0.36, corner.y * 0.36, WALL_LAYER_GAP + 0.03), _brass())
-	var tube := RoundKit.circle_profile(0.011, 6)
-	var ring_z: float = WALL_LAYER_GAP + 0.025 + 0.035
-	var red := MeshKit.material("NeonRed", "ff4a5a", 0.0, 3.2)
-	var green := MeshKit.material("NeonGreen", "4dffb0", 0.0, 2.6)
-	var cream := MeshKit.material("NeonCream", "ffe7a3", 0.0, 2.6)
-	for ring: Array in [[0.34, red], [0.24, green], [0.13, red], [0.045, green]]:
-		var node := MeshKit.mesh_node(root, "NeonRing", RoundKit.ring_mesh("neon_ring", float(ring[0]), tube, 36), Vector3(0, 0, ring_z), ring[1])
-		node.rotation.x = PI / 2.0
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# 다트(왼쪽 위 → 가운데): 고리보다 3cm 앞에 둬서 고리와 겹치지 않는다. 촉 · 몸통(굵게) · 대 · 깃 테두리(V 두 개).
-	var dart_z: float = ring_z + 0.03
-	var lines: Array = [
-		[Vector2(0.0, 0.0), Vector2(-0.06, 0.06), 0.006],
-		[Vector2(-0.06, 0.06), Vector2(-0.2, 0.2), 0.016],
-		[Vector2(-0.2, 0.2), Vector2(-0.36, 0.36), 0.009],
-		[Vector2(-0.3, 0.3), Vector2(-0.47, 0.37), 0.008],
-		[Vector2(-0.47, 0.37), Vector2(-0.36, 0.36), 0.008],
-		[Vector2(-0.3, 0.3), Vector2(-0.37, 0.47), 0.008],
-		[Vector2(-0.37, 0.47), Vector2(-0.36, 0.36), 0.008],
-	]
-	for line: Array in lines:
-		var a: Vector2 = line[0]
-		var b: Vector2 = line[1]
-		var rod := RoundKit.rod(root, "NeonDart", Vector3(a.x, a.y, dart_z), Vector3(b.x, b.y, dart_z), float(line[2]), cream, -1.0, 6)
-		rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var glow := OmniLight3D.new()
-	glow.name = "NeonGlowLight"
-	glow.position = Vector3(0, 0, 0.3)
-	glow.light_color = Color("ff7a86")
-	glow.light_energy = 0.35
-	glow.omni_range = 1.8
-	glow.shadow_enabled = false
-	root.add_child(glow, true)
-
 
 ## 하우스 다트 꽂이: 벽 받침판 + 앞 나무 토막 + 토막에 꽂아 세운 다트 3벌(깃 색 빨강·초록·금) + "하우스 다트" 글씨.
 ## 다트 9개는 재질별로 한 메시로 합친다(촉·몸통·대·깃 색 셋 = 메시 6개).

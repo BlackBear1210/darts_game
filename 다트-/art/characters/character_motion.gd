@@ -49,7 +49,7 @@ const WALK_RATE := 3.0
 const WALK_RATE_MIN := 0.7
 const WALK_RATE_MAX := 2.0
 ## 승인 캐릭터의 걷기(art/characters/walk_clip.gd, 2026-12-02): 배속 = 이동 빠르기 ÷ 클립의 미끄러지지 않는 빠르기.
-## speed_ratio 는 "이동 빠르기 ÷ 최고 속도(TOP_SPEED)"다(PlayerView.SPEED · npc_mischief.PLAYER_TOP_SPEED 와 같은 값).
+## speed_ratio 는 "이동 빠르기 ÷ 최고 속도(TOP_SPEED)"다(PlayerView.SPEED · pub_service.PLAYER_TOP_SPEED 와 같은 값).
 const TOP_SPEED := 3.8
 const CLEAN_WALK_RATE_MIN := 0.5
 const CLEAN_WALK_RATE_MAX := 3.0
@@ -63,6 +63,20 @@ const HIP_TWIST_RATE := 10.0
 ## 게임은 던지는 순간 다트를 띄우므로 34프레임부터 빠르게 틀어 39프레임(놓는 순간)을 0.1초 안에 맞춘다.
 const AIM_TIME := 0.9
 const AIM_RATE := 1.8
+## [2026-12-04 요청 ⑥ 다트 들고 다니기 · 충전 · 취소 — 모든 캐릭터 공통, 다른 사람 화면에도 보인다(페이크 모션)]
+## Dart_Throw 클립을 시각별로 찍어 보니(실험실 clip_peek): 0.3초 = 아래팔을 허리 높이로 앞으로 내밀어 다트를 쥔 자세,
+## 0.9초 = 얼굴 앞 겨누기(준비), 0.9~1.1초 = 다트를 얼굴 쪽으로 더 당기는 구간, 1.133초부터 던지기(THROW_START).
+## → 들고 다니기 = 0.3초에 멈춤 · 준비 = 0.9초 · 충전 = 0.9→1.1초를 당긴 만큼 · 던지기는 예전 그대로 1.133초부터.
+const CARRY_TIME := 0.3
+const WIND_TIME := 1.1
+## 충전 값을 따라가는 빠르기(초당). 당길 때는 빠르게, 취소로 풀 때는 조금 천천히(긴장이 풀리며 돌아오는 느낌).
+const CHARGE_FOLLOW := 16.0
+const CANCEL_FOLLOW := 6.0
+## 들고 다닐 때 다트 촉 방향(아래로 기울인 각도, 라디안) — 겨눌 때는 시선 각도를 따른다.
+const CARRY_PITCH := -0.3
+## 겨누는 동안 손목은 눈 옆으로 끌어당기는 IK(reach)가 정한다 → 클립 시각만 바꿔서는 충전이 거의 안 보였다(실험실 비교).
+## 다 당기면 손목 목표를 이만큼(모델 기준 m: 위 · 뒤 = 귀 옆) 옮겨 팔꿈치가 들리고 다트가 얼굴 옆으로 젖혀진다.
+const CHARGE_REACH := Vector3(0.0, 0.05, 0.13)
 const THROW_START := 34.0 / 30.0
 const THROW_END := 2.0
 const THROW_RATE := 1.6
@@ -105,6 +119,15 @@ var mug_weight := 0.0
 var mug_frame := Transform3D.IDENTITY
 var pointing := false
 var cheering := false
+## [2026-12-04 요청 ⑥] 손에 다트를 들고 다니는가(PlayerView 가 넣는다: 다트 단계 · 남은 다트 · 소품 안 듦).
+## 켜져 있으면 오른팔이 허리 높이에서 다트를 쥐고(CARRY_TIME), 손에 다트가 보인다.
+var carrying_dart := false
+## [2026-12-04 요청 ⑥] 던지기 충전 0~1(PlayerView 가 넣는다 — 방장 스냅샷으로 모든 화면에 온다).
+## 0 보다 크면 팔을 들어 얼굴 쪽으로 당기고, 0 으로 돌아오면(우클릭 취소) 준비 자세로 부드럽게 풀린다.
+var charge := 0.0
+var _charge_shown := 0.0
+## 이번 프레임에 서 있는가(앉기·숙이기가 아님) — animate 가 넣고 _carrying 이 읽는다.
+var _standing := true
 ## 마시는 몸짓 진행(0 = 안 마심, 0~1 = 진행). PlayerView 가 매 프레임 넣는다.
 var drinking := 0.0
 ## 윗몸 기울기·머리 꺾기(라디안, 오른쪽 +). 앉아서 엿볼 때 PlayerView 가 넣는다.
@@ -112,6 +135,17 @@ var lean := 0.0
 var head_tilt := 0.0
 ## 왕머리 배율. PlayerView 가 넣고 여기서 부드럽게 따라간다.
 var head_scale := 1.0
+## [2026-12-04 사용자 요청 ⑤] 머리 꼭대기 점(월드). 화면 이름표(ui/name_plates.gd)가 여기에 붙는다.
+##   뼈의 "최종" 자세(skeleton_updated — 애니메이션 + 자세 덧칠 + 래그돌이 다 끝난 뒤)에서 읽으므로
+##   왕머리 카드(머리 뼈 배율) · 키 카드(몸 배율) · 앉기 · 숙이기 · 쓰러짐 · 엿보기 기울기를 저절로 따라간다.
+##   (예전: 이름표가 발밑에서 고정 높이 2.0m — 왕머리면 머리에 파묻히고, 쓰러지거나 앉으면 허공에 떴다.)
+## HEAD_TOP_ABOVE = 쉬는 자세에서 머리 뼈 → 머리카락 꼭대기 높이(m). 실측(2026-12-04): 머리 뼈 1.401m · 꼭대기 1.809m.
+const HEAD_TOP_ABOVE := 0.41
+var head_top := Vector3.ZERO
+var head_top_ready := false
+var _skeleton: Skeleton3D
+var _head_bone := -1
+var _head_top_in_bone := Vector3.ZERO
 ## 착지까지 남은 시간(초). PlayerView 가 물리로 계산해 넣는다 — 모르면(올라가는 중) INF.
 var land_in := INF
 ## 지금 틀고 있는 온몸 모션.
@@ -181,10 +215,29 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 		_layer.seat_pose = preload("res://art/characters/character_seat_pose.gd").new(rig, _layer.prop_grip)
 	_setup_seat_pin(rig, path)
 	_setup_reach(rig)
+	_setup_head_top(rig)
 	# 네 명이 같은 박자로 숨쉬고 깜빡이지 않게 자리마다 시작 시각을 다르게 준다.
 	_seed = seed_offset
 	_time = seed_offset
 	_next_blink = seed_offset + BLINK_EVERY
+
+
+## 머리 꼭대기 점을 머리 뼈 공간으로 한 번 옮겨 두고, 뼈 최종 자세가 나올 때마다 월드 점을 다시 읽는다.
+func _setup_head_top(rig: Skeleton3D) -> void:
+	_skeleton = rig
+	_head_bone = rig.find_bone("head")
+	if _head_bone < 0:
+		return
+	var rest := rig.get_bone_global_rest(_head_bone)
+	_head_top_in_bone = rest.affine_inverse() * (rest.origin + Vector3.UP * HEAD_TOP_ABOVE)
+	rig.skeleton_updated.connect(_read_head_top)
+
+
+func _read_head_top() -> void:
+	if _skeleton == null or not _skeleton.is_inside_tree():
+		return
+	head_top = _skeleton.global_transform * (_skeleton.get_bone_global_pose(_head_bone) * _head_top_in_bone)
+	head_top_ready = true
 
 
 ## 카드 부채를 왼손에 든다. 위치는 매 프레임 왼손 소켓을 따라가고 방향은 몸 기준으로 고정이다.
@@ -237,6 +290,8 @@ func set_animator_enabled(on: bool) -> void:
 func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool, look_pitch: float, aiming: bool) -> void:
 	_time += delta
 	var amount := 1.0 - exp(-FOLLOW * delta)
+	# 점프 중에도 다트는 쥐고 있다(팔만 허리 높이에 남는다) — 앉기·숙이기만 뺀다.
+	_standing = posture == Posture.STAND
 	# 앉아 있어도 모션은 계속된다(엉덩이·다리는 의자에 묶고 윗몸만 춘다). 숙이기·점프·조준·마시기·던지기는 멈춘다.
 	if posture == Posture.CROUCH or airborne or aiming or drinking > 0.0 or _throw_time >= 0.0:
 		stop_emote()
@@ -271,10 +326,13 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	if _layer.prop_grip != null:
 		var grip := _layer.prop_grip
 		grip.card = _layer.left.weight if holding_cards else lerpf(grip.card,0.0,amount)
-		grip.dart = _layer.right.weight if aiming and _throw_time < 0 and mug_weight == 0.0 else 0.0
+		# 손에 보이는 다트: 겨눌 때 + 들고 다닐 때(2026-12-04 요청 ⑥ — 예전에는 겨눌 때만 손에 다트가 나타났다).
+		var shows_dart: bool = (aiming or _carrying(aiming, drink.x)) and _throw_time < 0 and mug_weight == 0.0
+		grip.dart = _layer.right.weight if shows_dart else 0.0
 		# 던진 뒤 손가락: 예전엔 다트를 놓는 첫 프레임에 손이 확 펴졌다 → 휘두르며 놓는 순간(THROW_RELEASE)까지 부드럽게 편다.
 		grip.opening = 1.0 - smoothstep(THROW_START, THROW_RELEASE, _throw_time) if _throw_time >= 0.0 else 0.0
-		grip.pitch = look_pitch
+		# 들고 다닐 때는 촉을 살짝 아래로, 들어 올릴수록(준비 0.9초) 시선 각도를 따른다.
+		grip.pitch = lerpf(CARRY_PITCH, look_pitch, clampf(_aim_time / AIM_TIME, 0.0, 1.0)) if _aim_time > CARRY_TIME * 0.5 else CARRY_PITCH
 		grip.mug = mug_weight
 		grip.mug_frame = mug_frame
 		_bare_drink = 0.0 if mug_weight > 0.0 else lerpf(_bare_drink, drink.x if emote_clip.is_empty() and not aiming else 0.0, amount)
@@ -411,9 +469,20 @@ func _update_walk_direction(delta: float, speed_ratio: float, posture: Posture, 
 	_layer.hip_yaw = _hip_yaw
 
 
+## [2026-12-04 요청 ⑥] 오른팔 시각(_aim_time) 목표: 겨누기 = 준비(0.9초) + 충전만큼 더 당김(→1.1초) ·
+## 들고 다니기 = 0.3초(허리 높이) · 그 밖 = 0(팔 내림, 무게도 0 으로 풀린다).
+func _arm_goal(aiming: bool, carry: bool) -> float:
+	if aiming:
+		return AIM_TIME + _charge_shown * (WIND_TIME - AIM_TIME)
+	return CARRY_TIME if carry else 0.0
+
+
 func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: float) -> void:
 	var arm := _layer.right
-	_aim_time = move_toward(_aim_time, AIM_TIME if aiming else 0.0, delta * AIM_RATE)
+	var follow: float = CHARGE_FOLLOW if charge > _charge_shown else CANCEL_FOLLOW
+	_charge_shown = lerpf(_charge_shown, charge if aiming else 0.0, 1.0 - exp(-follow * delta))
+	var carry: bool = _carrying(aiming, drink_lift)
+	_aim_time = move_toward(_aim_time, _arm_goal(aiming, carry), delta * AIM_RATE)
 	if _throw_time >= 0.0:
 		_throw_time += delta * THROW_RATE
 		if _throw_time < THROW_END:
@@ -426,13 +495,13 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 		_aim_time = 0.0
 	var reach_goal := 0.0
 	if aiming:
-		_layer.reach_offset = Vector3(0.20,-0.13,-0.17) if _approved_walk_sit else AIM_REACH
+		_layer.reach_offset = (Vector3(0.20,-0.13,-0.17) if _approved_walk_sit else AIM_REACH) + CHARGE_REACH * _charge_shown
 		reach_goal = 1.0
 	elif drink_lift > 0.0:
 		_layer.reach_offset = DRINK_REACH
 		reach_goal = drink_lift
 	_layer.reach = lerpf(_layer.reach, reach_goal, amount)
-	if aiming:
+	if aiming or carry:
 		arm.follow(arm.sample(_player.get_animation(THROW), _aim_time), 1.0, amount)
 	elif drink_lift > 0.0:
 		arm.follow(arm.sample(_player.get_animation(DRINK), 0.0), drink_lift, amount)
@@ -442,6 +511,13 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 		arm.follow(arm.sample(_player.get_animation(POINT), 0.0), 1.0, amount)
 	else:
 		arm.follow(arm.pose, 0.0, amount)
+
+
+## [2026-12-04 요청 ⑥] 다트를 쥐고 다니는 자세를 쓸 때: 서 있고(앉기·숙이기 아님 — 점프 중에는 쥔 채로) 다른 몸짓(마시기·만세·가리키기·
+## 차렷·잔 들기)이 없을 때만. 앉아 있을 때는 손이 허벅지 위(character_seat_pose)라 그대로 둔다.
+func _carrying(aiming: bool, drink_lift: float) -> bool:
+	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and mug_weight == 0.0 and not standing_at_attention
+	return carrying_dart and free and _standing
 
 
 func _update_left_arm(amount: float) -> void:

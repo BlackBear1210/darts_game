@@ -149,9 +149,12 @@ blender -b animated_base_v18/character_animated.blend --python game_ready_v19/bu
 
 | 고칠 것 | 파일 · 이름 |
 |---|---|
-| 손님 앞에 랜덤으로 나오는 요리·음식·음료·양념과 크기 | `pub/npc_table_food.gd` 의 `DISHES` · `PLATE_FOODS` · `DRINKS` · `CONDIMENTS` (`["모델 이름", 배율]`) |
-| 바텐더가 꺼내는 것(맥주 꼭지 · 커피 머신 · 전자레인지)과 손님 자리 | `pub/room/room_bar.gd` `build_bar` 의 `sources` · `customers` |
-| 오락실 직원이 꺼내는 것(주스 · 캔 · 음식) | `game/lounge/arcade/arcade_room.gd` `_juice_service` |
+| 바텐더가 채우러 가는 곳(맥주 꼭지 · 뒤 선반 · 전자레인지) | `pub/room/room_bar.gd` `build_bar` 의 `PubService.make(...)` sources |
+| 오락실 직원이 채우러 가는 곳(주스 · 캔 · 음식) | `game/lounge/arcade/arcade_room.gd` `_juice_service` |
+| 언제 채우나(깨진 뒤 1초 · 바 밖에 놓인 채 10초) | `game/lounge/lounge_world.gd` `REFILL_BROKEN_DELAY` · `REFILL_IDLE` · `REFILL_FALLBACK` |
+| 바텐더 차림(색 · 앞치마 길이 · 콧수염 자리) | `pub/bartender_look.gd` 맨 위 상수 |
+
+(2026-12-04 손님 앞 랜덤 음식 `pub/npc_table_food.gd` 는 손님 NPC 와 함께 지웠다.)
 | 걷는 빠르기 · 다 먹고 치우기까지 초 · 내려놓는 초 | `pub/pub_service.gd` 의 `walk_speed` · `KEEP_SECONDS` · `PLACE_SECONDS` |
 | 시가 연기 양 · 퍼짐 · 진하기 | `pub/cigar_smoke.gd` 의 `wisp()`(시가 끝) · `puff()`("후") |
 | 시가 피우는 박자(올리기 · 물기 · 내뿜기) | `pub/npc_idle.gd` 의 `SMOKE_LIFT` · `SMOKE_HOLD_END` · `SMOKE_EXHALE` |

@@ -77,7 +77,8 @@ func _run() -> void:
 			_check(is_equal_approx(effect.mul, 0.5) or is_equal_approx(effect.mul, 1.0 / 3.0), "나누기 범위")
 	for count in operations: _check(count > 400 and count < 600, "연산 종류별 25% 분포")
 	_check(not Catalog.is_available(Catalog.type_of("plus_10")) and not Catalog.is_available(Catalog.type_of("times_2")) and not Catalog.is_available(Catalog.type_of("minus_20")), "삭제 카드 지급 제외")
-	_check(CardHandRules.CATEGORY_NAMES.size() == 5 and Catalog.count() == 59, "28종 + 번호 보존용 삭제 카드 3칸 + 2026-11-21 새 카드 28종")
+	# 2026-12-04 태클 카드(요청 ⑦)를 맨 뒤에 더해 60칸.
+	_check(CardHandRules.CATEGORY_NAMES.size() == 5 and Catalog.count() == 60 and Catalog.type_of("tackle") == 59, "28종 + 번호 보존용 삭제 카드 3칸 + 2026-11-21 새 카드 28종 + 태클")
 	var layout := BoardLayout.new()
 	layout.ring_multipliers = [3, 1, 2]
 	layout.inner_bull_score = 59

@@ -31,6 +31,10 @@ var wrist_aim := Vector3(0.14, -0.15, -0.34)
 var wrist_back := Vector3(0.11, -0.11, -0.23)
 var wrist_reach := Vector3(0.08, -0.08, -0.62)
 var wrist_drop := Vector3(0.26, -0.62, -0.24)
+## [2026-12-04 요청 ⑥] 들고 다니기 자세의 손목 자리 — 겨누기보다 아래·오른쪽(화면 오른쪽 아래 귀퉁이에 손과 다트가 걸친다).
+var wrist_carry := Vector3(0.21, -0.235, -0.38)
+## 들고 다닐 때 다트 촉이 향하는 점(카메라 기준): 앞쪽 아래 — 힘을 뺀 손에 다트가 비스듬히 누운 모양.
+const CARRY_POINT := Vector3(-0.6, -1.6, -3.0)
 ## 손목이 가장 덜 꺾이는 방향에서 다트 축 둘레로 손을 더 돌리는 각(도).
 ## [2026-11-30 사용자 "누가 손목을 저렇게 꺾어서 던지냐 · 관절이 하나 더 있는 것 같다"] −75 는 손목을 40° 넘게 젖혀야 해서
 ## 엄지 뿌리와 아래팔 사이에 마디가 하나 더 있는 것처럼 보였다 → −10: 아래팔과 손이 거의 일직선.
@@ -212,14 +216,18 @@ func set_shirt(index: int) -> void:
 
 ## game.gd _animate_hand 가 매 프레임 부른다. pull = 당긴 정도 · kick = 놓은 뒤 1 → 0 · released = 놓을 때 당긴 정도
 ## reload = 다음 다트가 있는가 · large = 크기 카드 · motion = 움직임 크기 · tremble = 다 당겼을 때 떨림(화면 이동)
+## carry = 들고 다니기 자세 0~1 · bob = 걸을 때 손 들썩임(2026-12-04 요청 ⑥ — 둘 다 game.gd 가 계산한다)
 func animate(_delta: float, pull: float, kick: float, released: float, reload: bool,
-		large: bool, motion: float, tremble: Vector2) -> void:
+		large: bool, motion: float, tremble: Vector2, carry: float = 0.0, bob: Vector3 = Vector3.ZERO) -> void:
 	if _rig == null or _chain == null or not _chain.valid():
 		return
 	var p := Motion.at(pull, kick, released, reload, motion)
+	p.carry = clampf(carry, 0.0, 1.0)
+	p.bob = bob
 	# 다 당긴 손의 미세 떨림은 화면 이동만 바꾼다(정지한 팔을 다시 그리지 않는다).
 	_screen.position = tremble * get_viewport().get_visible_rect().size.y / 923.0
-	var key: Array = [p.back, p.reach, p.drop, p.snap, p.open, p.aim, p.holding, large]
+	# 걷는 동안·자세가 바뀌는 동안에는 키가 매 프레임 달라져 다시 그린다(멈춰 서면 예전처럼 그리기를 쉰다).
+	var key: Array = [p.back, p.reach, p.drop, p.snap, p.open, p.aim, p.holding, large, snappedf(p.carry, 0.002), p.bob.snapped(Vector3.ONE * 0.0002)]
 	if key == _last_key:
 		if _settle > 0:
 			_settle -= 1
@@ -236,9 +244,11 @@ func animate(_delta: float, pull: float, kick: float, released: float, reload: b
 
 
 ## 손목이 지금 있을 자리.
+## [2026-12-04] 당기기·뻗기는 "지금 기준 자리"(준비 ↔ 들고 다니기를 carry 로 섞은 자리)에서 더하고, 걸음 들썩임을 얹는다.
 func _wrist_at(p: Motion.Pose) -> Vector3:
-	var wrist: Vector3 = wrist_aim + (wrist_back - wrist_aim) * p.back + (wrist_reach - wrist_aim) * p.reach
-	return wrist.lerp(wrist_drop, p.drop)
+	var base: Vector3 = wrist_aim.lerp(wrist_carry, p.carry)
+	var wrist: Vector3 = base + (wrist_back - wrist_aim) * p.back + (wrist_reach - wrist_aim) * p.reach
+	return wrist.lerp(wrist_drop, p.drop) + p.bob
 
 
 ## 두 마디 팔: 어깨·손목 자리와 팔꿈치가 튀어나가는 쪽으로 팔꿈치 자리를 구한다.
@@ -268,7 +278,8 @@ func _pose_arm(p: Motion.Pose) -> void:
 	var wrist: Vector3 = solved[1]
 	var toward_elbow: Vector3 = (solved[0] - wrist).normalized()
 	var barrel: Transform3D = Grip.barrel(_large)
-	var aimed: Basis = _aimed_hand(wrist, toward_elbow, barrel)
+	# 들고 다닐수록 촉이 과녁 대신 앞쪽 아래(CARRY_POINT)를 본다.
+	var aimed: Basis = _aimed_hand(wrist, toward_elbow, barrel, AIM_POINT.lerp(CARRY_POINT, p.carry))
 	var hand: Basis = aimed
 	if p.aim < 1.0:
 		var follow: Basis = _follow_hand(aimed, toward_elbow, p.snap)
@@ -364,12 +375,13 @@ func _drop_prop() -> void:
 
 
 ## 다트 깃 쪽 축이 AIM_POINT 반대를 보고(촉이 과녁을 겨눔), 그 축 둘레로는 손목이 덜 꺾이는 쪽 + roll_offset 만큼 돌린 손 방향.
-func _aimed_hand(wrist: Vector3, toward_elbow: Vector3, barrel: Transform3D) -> Basis:
+## target = 촉이 향하는 점(기본 AIM_POINT · 들고 다니기면 CARRY_POINT 쪽으로 섞인 점).
+func _aimed_hand(wrist: Vector3, toward_elbow: Vector3, barrel: Transform3D, target: Vector3 = AIM_POINT) -> Basis:
 	var elbow_in_hand: Vector3 = Grip.ELBOW_DIRECTION.normalized()
 	var hand := Basis.IDENTITY
 	var center: Vector3 = wrist
 	for _i in range(3):
-		var back: Vector3 = (center - AIM_POINT).normalized()
+		var back: Vector3 = (center - target).normalized()
 		var turn := Basis(ArmIK.arc(barrel.basis.z.normalized(), back))
 		var roll: float = ArmIK.twist_to(turn * elbow_in_hand, toward_elbow, back)
 		hand = Basis(back, roll + deg_to_rad(roll_offset)) * turn
