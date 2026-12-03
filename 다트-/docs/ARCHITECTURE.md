@@ -23,6 +23,7 @@
 | `game/cards/card_hand_rules.gd` | 손패 7장 채우기·카드 5분류(연산/다트/과녁/피지컬/특수) 손패·가중치 규칙. F5/F6 공용 |
 | `art/` | 디자인 담당의 펍·캐릭터·다트판 그림·몸짓과 F6 아트 쇼케이스. 2026-10-26부터 F5 경기의 외형을 그린다(충돌·채점은 안 함) |
 | `ui/pub_theme.gd` | HUD·대기실 공용 색·테두리(PubTheme) |
+| `ui/loading_screen.gd` | 켤 때·방 입장 로딩창(CanvasLayer 120층, 단계 = 과녁 다트 한 발). 띄우고 걷는 때는 `main.gd` 가 정하고, 전용 서버·헤드리스에서는 안 뜬다 |
 
 2026-11-12 변경: F5 공용 맵은 중앙 펜스와 진입 제한벽을 없앴다. 투척선 앞 다트 홀 전체가 몸 판정 후보이며 선 뒤에서만 던진다. `RoundRules.Effect.contributors`가 동일 방해카드의 실제 사용자들을 추적하고 2/3인 협동을 계산한다. `MatchCards`는 실제 peer ID·인원·배율을 공개하고, `BoardChaos.boost`와 `BoardLayout.apply_card_change`를 F5/F6가 공유한다.
 

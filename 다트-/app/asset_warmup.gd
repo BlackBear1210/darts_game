@@ -109,3 +109,8 @@ static func scene(path: String) -> PackedScene:
 ## 다 읽어 붙잡아 둔 경로 수(시험·진단용).
 static func held_count() -> int:
 	return _held.size()
+
+
+## 아직 뒤에서 읽는 중인 파일 수. 0 이 되면 남은 일은 캐릭터 · 효과음 미리 만들기다(app/main.gd 로딩창 2단계).
+static func files_left() -> int:
+	return _loading.size()

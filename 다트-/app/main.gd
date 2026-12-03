@@ -5,6 +5,12 @@ extends Node
 ## 예전 preload 는 첫 화면이 뜨기 전에 1.2초를 더 기다리게 했다.
 const AssetWarmup = preload("res://app/asset_warmup.gd")
 const HUD_SCENE: PackedScene = preload("res://ui/game_hud.tscn")
+## 로딩창(2026-12-03 "렉을 로딩창으로 대체"). 화면이 멈추는 일(펍 짓기 · 경기 장면 만들기 · 첫 그리기)을 덮는다.
+## 실측(이 PC): 켤 때 펍을 짓는 순간 1.2초 · 방 만들기 0.75초 멈춤. 경기 모델 파일은 펍을 지은 직후 다 읽히고,
+## 그 뒤 캐릭터 · 효과음 미리 만들기(약 7초)는 멈춤 없이 뒤에서 이어지므로 켤 때 로딩창은 그것까지 기다리지 않는다.
+const LoadingScreen = preload("res://ui/loading_screen.gd")
+## 켤 때 로딩창이 아무리 늦어도 걷히는 시간(초) — 첫 실행 · 느린 PC 에서 영영 안 걷히지 않게.
+const BOOT_LOADING_LIMIT: float = 12.0
 
 @onready var session: NetworkSession = $NetworkSession
 @onready var lobby: LobbyView = $Lobby
@@ -25,6 +31,11 @@ var _hud: GameHUD
 var _loaded_match_id: int = 0
 var _dedicated: bool = false
 var _backend: BackendConnection
+## 지금 덮고 있는 로딩창(없으면 null)과, 방 입장 로딩창이 다 덮여 경기 장면을 만들어도 되는지.
+var _loading: LoadingScreen
+var _loading_covered: bool = false
+## 경기 모델 미리 읽기를 시작했는지(= 펍 파일을 다 읽었다 · 켤 때 로딩창 1발).
+var _warmup_started: bool = false
 
 
 func _ready() -> void:
@@ -55,6 +66,8 @@ func _ready() -> void:
 			front.hide()
 			lobby.show())
 	_dedicated = OS.has_feature("dedicated_server") or args.has("--server")
+	if _shows_loading():
+		_boot_loading(backdrop)
 	if not _dedicated and args.has("--port"):
 		var port_index := args.find("--port") + 1
 		if port_index < args.size() and args[port_index].is_valid_int():
@@ -109,6 +122,7 @@ func _refresh_screen() -> void:
 	lobby.render(session.room, session.local_peer_id, session.is_connecting, session.message)
 	if not in_game:
 		_remove_game()
+		_drop_room_loading()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
 	if _game != null and (_game.controller.state.match_id != session.room.match_id or (session.room.phase == RoomState.Phase.LOBBY and _game.controller.state.phase != MatchState.Phase.WAITING and not _game.controller.card_test_active)):
@@ -120,6 +134,9 @@ func _refresh_screen() -> void:
 		else:
 			_remove_game()
 	if _game == null:
+		# 경기 장면을 만드는 동안 화면이 멈춘다 → 먼저 로딩창을 덮고, 덮인 화면이 그려진 뒤 다시 이 함수로 온다(_cover_room).
+		if not _covered_for_game():
+			return
 		_game = AssetWarmup.scene(AssetWarmup.GAME_SCENE).instantiate() as GameView
 		_game.name = "Game"
 		add_child(_game)
@@ -251,8 +268,104 @@ func set_developer_mode(on: bool) -> void:
 
 ## 경기 모델을 뒤에서 읽기 시작한다(app/asset_warmup.gd).
 func _start_warmup() -> void:
+	_warmup_started = true
 	AssetWarmup.start()
 	set_process(true)
+
+
+## 로딩창은 화면이 있는 플레이어 실행에서만 띄운다(전용 서버 · 화면 없는 시험은 예전처럼 바로 만든다).
+func _shows_loading() -> bool:
+	return not _dedicated and DisplayServer.get_name() != "headless"
+
+
+func _show_loading(mode: String) -> LoadingScreen:
+	var screen: LoadingScreen = LoadingScreen.new()
+	screen.name = "LoadingScreen"
+	screen.mode = mode
+	add_child(screen)
+	return screen
+
+
+## 켤 때 로딩창: 펍 파일 읽기(0발) → 1발 "펍 짓는 중" → 펍 짓기 · 첫 그리기(멈춤) → 2발 "모델 읽는 중"
+## → 경기 모델 파일 읽기 → 3발 · 걷기. 펍은 1발이 꽂힌 모습이 그려진 다음에 짓는다(lobby_backdrop.gd build_allowed).
+## 개발자 --quick-test 처럼 경기가 먼저 열리면 펍(타이틀 배경)은 안 기다린다. 늦어도 BOOT_LOADING_LIMIT 에 걷는다.
+func _boot_loading(backdrop: Node) -> void:
+	var screen := _show_loading("boot")
+	_loading = screen
+	var deadline: int = Time.get_ticks_msec() + roundi(BOOT_LOADING_LIMIT * 1000.0)
+	if backdrop != null and not backdrop.call("is_built"):
+		backdrop.set("build_allowed", false)
+		await _wait_until(func() -> bool: return backdrop.call("is_loaded") or _game != null, deadline)
+		await _landed_on_screen(screen, 1)
+		backdrop.set("build_allowed", true)
+		await _wait_until(func() -> bool: return backdrop.call("is_built") or _game != null, deadline)
+		# 지은 프레임과 다음 첫 그리기가 멈춤이다 — 지나간 뒤 2발을 던진다(간격은 로딩창이 보이는 시간으로 센다).
+		await get_tree().process_frame
+		await get_tree().process_frame
+	screen.reach(2)
+	await _wait_until(func() -> bool: return (_warmup_started and AssetWarmup.files_left() == 0) or _game != null, deadline)
+	if _loading == screen:
+		_lift_loading()
+
+
+## condition 이 참이 되거나 deadline(ms) 이 지날 때까지 프레임을 넘긴다.
+func _wait_until(condition: Callable, deadline: int) -> void:
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+
+
+## 로딩창의 darts 번째 발이 꽂힌 모습이 화면에 그려질 때까지 기다린다 — 이 뒤에 화면을 멈추게 할 일을 한다.
+## 그사이 로딩창이 바뀌었으면(방을 나감 등) false.
+func _landed_on_screen(screen: LoadingScreen, darts: int) -> bool:
+	screen.reach(darts)
+	while _loading == screen and not screen.landed(darts):
+		await get_tree().process_frame
+	if _loading != screen:
+		return false
+	await RenderingServer.frame_post_draw
+	return _loading == screen
+
+
+## 경기 장면을 지금 만들어도 되는가. 아니면 방 입장 로딩창을 덮기 시작하고 false.
+## 켤 때 로딩창이 아직 덮고 있으면(개발자 --quick-test) 그 밑에서 바로 만든다.
+func _covered_for_game() -> bool:
+	if not _shows_loading():
+		return true
+	if _loading == null:
+		_cover_room(_show_loading("room"))
+		return false
+	return _loading.mode == "boot" or _loading_covered
+
+
+## 방 입장: 1발 "펍 짓는 중"이 꽂힌 모습이 그려진 뒤 경기 장면을 만든다(멈춤) → 2발 "자리 잡는 중" → 3발 · 걷기.
+## 2 · 3발 사이 간격 동안 경기 화면의 첫 그리기 · 셰이더 준비 끊김도 로딩창 밑에서 지나간다.
+func _cover_room(screen: LoadingScreen) -> void:
+	_loading = screen
+	if not await _landed_on_screen(screen, 1):
+		return
+	_loading_covered = true
+	_refresh_screen()
+	if _loading != screen or _game == null:
+		return
+	screen.reach(2)
+	if await _landed_on_screen(screen, 2):
+		_lift_loading()
+
+
+## 마지막 발(불스아이)을 꽂고 "준비 완료"를 잠깐 보인 뒤 걷는다(loading_screen.gd finish).
+func _lift_loading() -> void:
+	var screen := _loading
+	_loading = null
+	_loading_covered = false
+	screen.finish()
+
+
+## 경기 장면을 만들기 전에 방을 나갔다(접속 실패 등) — 방 입장 로딩창을 바로 치운다.
+func _drop_room_loading() -> void:
+	if _loading != null and _loading.mode == "room":
+		_loading.queue_free()
+		_loading = null
+		_loading_covered = false
 
 
 ## 뒤에서 읽던 모델이 다 오면 붙잡아 두고, 남은 게 없으면 이 프레임 처리를 끈다.
@@ -261,7 +374,8 @@ func _process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(settings_panel): return
+	# 로딩창 밑에서 설정 창이 열리지 않게 한다(걷히는 중에도).
+	if is_instance_valid(settings_panel) or has_node("LoadingScreen"): return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		# 화면 위 팝업(구역 고르기)이 떠 있으면 설정 대신 그것부터 닫는다.
 		if _game != null and _game.close_popups():

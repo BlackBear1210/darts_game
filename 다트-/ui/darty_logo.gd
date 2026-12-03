@@ -39,6 +39,11 @@ func replay() -> void:
 	_age = 0.0
 
 
+## 등장 없이 다 뜬 모습으로 둔다. 로딩창(ui/loading_screen.gd)은 뜨자마자 화면이 멈출 수 있어 튀어 오르다 멈춘 모습을 보이지 않는다.
+func settle() -> void:
+	_age = 10.0
+
+
 func _process(delta: float) -> void:
 	_age += delta
 	queue_redraw()
@@ -94,29 +99,30 @@ func _draw_letters(center_x: float) -> void:
 		# 꼬리가 오른쪽 위를 향한다 → 화면 오른쪽 위에서 날아와 Y 에 꽂힌다.
 		var angle: float = -0.75 + wobble
 		var start := tip + Vector2.from_angle(angle) * 260.0
-		_draw_dart(start.lerp(tip, flight), angle)
+		draw_dart(self, start.lerp(tip, flight), angle)
 
 
-## 2D 다트 한 개(촉 끝 = at, angle = 촉이 향하는 반대쪽, 즉 꼬리 방향). 로고와 같은 얇은 갈색 외곽선.
-func _draw_dart(at: Vector2, angle: float) -> void:
-	draw_set_transform(at, angle, Vector2.ONE)
+## 2D 다트 한 개(촉 끝 = at, angle = 촉이 향하는 반대쪽, 즉 꼬리 방향, 길이 약 168px × size). 로고와 같은 얇은 갈색 외곽선.
+## 로딩창(ui/loading_screen.gd)의 과녁에 꽂히는 다트도 이것으로 그린다. 그린 뒤 canvas 의 그리기 변환은 원래대로(없음) 돌린다.
+static func draw_dart(canvas: CanvasItem, at: Vector2, angle: float, size: float = 1.0) -> void:
+	canvas.draw_set_transform(at, angle, Vector2.ONE * size)
 	var ink := EDGE
 	# 촉
-	draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(28, -4), Vector2(28, 4)]), Color("d8dde3"))
-	draw_polyline(PackedVector2Array([Vector2(0, 0), Vector2(28, -4), Vector2(28, 4), Vector2(0, 0)]), ink, 3.0, true)
+	canvas.draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(28, -4), Vector2(28, 4)]), Color("d8dde3"))
+	canvas.draw_polyline(PackedVector2Array([Vector2(0, 0), Vector2(28, -4), Vector2(28, 4), Vector2(0, 0)]), ink, 3.0, true)
 	# 배럴(금색)
-	draw_rect(Rect2(26, -8, 48, 16), Style.GOLD)
-	draw_rect(Rect2(26, -8, 48, 16), ink, false, 3.0)
+	canvas.draw_rect(Rect2(26, -8, 48, 16), Style.GOLD)
+	canvas.draw_rect(Rect2(26, -8, 48, 16), ink, false, 3.0)
 	for groove in range(4):
-		draw_line(Vector2(34 + groove * 10, -7), Vector2(34 + groove * 10, 7), Color(ink, 0.6), 2.0)
+		canvas.draw_line(Vector2(34 + groove * 10, -7), Vector2(34 + groove * 10, 7), Color(ink, 0.6), 2.0)
 	# 샤프트
-	draw_rect(Rect2(72, -4, 46, 8), Color("2b2430"))
+	canvas.draw_rect(Rect2(72, -4, 46, 8), Color("2b2430"))
 	# 깃(빨강 + 크림 줄)
 	var flight := PackedVector2Array([Vector2(110, 0), Vector2(150, -30), Vector2(168, -30), Vector2(150, 0), Vector2(168, 30), Vector2(150, 30)])
-	draw_colored_polygon(flight, Style.PINK)
-	draw_polyline(PackedVector2Array([Vector2(110, 0), Vector2(150, -30), Vector2(168, -30), Vector2(150, 0), Vector2(168, 30), Vector2(150, 30), Vector2(110, 0)]), ink, 3.0, true)
-	draw_line(Vector2(128, -12), Vector2(152, -22), Style.CREAM, 3.0, true)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	canvas.draw_colored_polygon(flight, Style.PINK)
+	canvas.draw_polyline(PackedVector2Array([Vector2(110, 0), Vector2(150, -30), Vector2(168, -30), Vector2(150, 0), Vector2(168, 30), Vector2(150, 30), Vector2(110, 0)]), ink, 3.0, true)
+	canvas.draw_line(Vector2(128, -12), Vector2(152, -22), Style.CREAM, 3.0, true)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## 게임 문구 띠: 살짝 기운 버건디 리본 + 안쪽 얇은 금선 + 부드러운 그림자(예전: 토마토색 + 굵은 잉크 테두리).

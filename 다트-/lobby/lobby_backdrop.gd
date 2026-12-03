@@ -81,6 +81,9 @@ var darts_left: int = DARTS_PER_VISIT
 var practice_totals: Dictionary = {"me": 0, "rival": 0}
 var _practice_last: Dictionary = {"me": "", "rival": ""}
 var _banner_left: float = 0.0
+## false 면 펍 파일이 와도 아직 짓지 않는다. 짓는 순간 화면이 1초 넘게 멈추므로,
+## 켤 때 로딩창(app/main.gd)이 다트를 다 꽂은 모습을 그린 다음에 짓게 한다.
+var build_allowed: bool = true
 
 
 func _ready() -> void:
@@ -148,6 +151,11 @@ func is_built() -> bool:
 	return _table != null
 
 
+## 펍 파일을 다 읽었는지(아직 안 지었어도). 켤 때 로딩창이 1발을 꽂을 때를 정한다(app/main.gd).
+func is_loaded() -> bool:
+	return _table != null or ResourceLoader.load_threaded_get_status(TABLE_PATH) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
+
+
 ## 가려진 펍을 놓아준다. 3D 세계를 통째로 지우므로 방·소품·조명·캐릭터·다트가 함께 빠진다.
 ## 타이틀로 돌아오면 _process 가 붙잡아 둔 장면으로 다시 짓고 검은 화면에서 다시 밝힌다.
 func _release() -> void:
@@ -201,6 +209,8 @@ func _process(delta: float) -> void:
 			_fade = create_tween()
 			_fade.tween_property(self, "modulate", Color.WHITE, FADE_IN)
 	if _table == null:
+		if not build_allowed:
+			return
 		if _packed != null:
 			# 타이틀로 돌아왔다 — 붙잡아 둔 장면으로 다시 짓는다(파일 읽기 없이 약 0.2초).
 			_viewport = _make_viewport()
