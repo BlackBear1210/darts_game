@@ -51,9 +51,9 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/lounge/lounge_world.gd`: 모니터·주크박스·소품과 테마. 방장만 물체 소유권/거리/요청 제한/병 궤적/적중/취기·스턴을 갱신한다. 시계는 남은 시간으로 보내 서로 다른 PC의 단조 시계 차이를 피한다. 과거 match_id 이벤트는 무시한다.
 - `game/lounge/youtube_bridge.gd`, `youtube_player.html`: 외부 브라우저 공식 임베드. 루프백에 /player·/state 읽기 전용 경로만 제공하고 헤더 크기·시간·동시 요청 수를 제한한다. 영상·전원·볼륨을 전달하고 파일/명령 실행 엔드포인트는 제공하지 않는다.
 - `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다.
-- 점수는 경기 중 화면에 겹쳐 그리지 않는다(2026-11-27). `ui/score_list.gd`는 라운지에서만 보이고, 경기 중에는 과녁 벽 점수판(`game/table/score_wall.gd`)이 맡는다.
+- 점수는 경기 중 화면에 겹쳐 그리지 않는다(2026-11-27). 화면 왼쪽 위는 라운지·경기 모두 이름 목록(`ui/match_roster.gd`, 2026-12-03)이고 `ui/score_list.gd`는 경기 결과 창 줄(`ScoreList.row`)에만 쓴다. 점수는 과녁 벽 점수판(`game/table/score_wall.gd`)이 맡는다.
 - `ui/round_banner.gd`: 화면 위 가운데 라운드 점(◆)·남은 초(내 차례 = 크게, 아니면 점 옆 작게)·단계가 바뀔 때 가운데 판. `MatchState` 를 읽기만 한다. 차례·남은 다트는 다트 머신 LED·다트 창이 맡는다(2026-12-03 HUD 시안).
-- `ui/match_roster.gd`(2026-12-03): 경기 중 왼쪽 위 이름 목록(자리 기호 + 이름, 던지는 사람 금색, 내 이름 옆 "나"). 점수는 넣지 않는다.
+- `ui/match_roster.gd`(2026-12-03): 왼쪽 위 이름 목록 — 라운지(던지는 사람 없음)·경기 공통(자리 기호 + 이름, 던지는 사람 금색, 내 이름 옆 "나"). 점수는 넣지 않는다.
 - 다트 머신 표시(2026-11-28 밤): 윗머리 `art/dart_machine/led_marquee.gd`(도트 LED, 같은 글은 다시 안 그림 — 판 전체 번쩍임 금지) · 아래 창 `dart_counter.gd`(남은 다트). `DartMachine.show_turn/show_banner/show_darts` 로만 바꾸고, 경기에서는 `GameView._sync_machine()` 이 상태별 글을 정한다.
 - `game/table/token_stacks.gd`(2026-11-28 밤): 테이블 위 토큰 코인 더미(보이기만). 2026-11-29 저녁: 더미마다 자리 색 받침(가운데 자리 기호)과 주인 이름표(`set_pile_owner`). 각 화면이 내 개수를 방장에게 → 방장이 `"tokens"` 이벤트로 모두에게(`GameView._send_tokens/_accept_tokens/_broadcast_tokens`).
 - 조준 집중(2026-11-28 밤): 좌클릭 충전 중 `LoungeHUD.aim_focus()`(0~1)만큼 주변 HUD 를 흐리고 1인칭 손패를 내린다(`HandFan.tuck`). 새 HUD 요소는 `_update_focus` 목록에 넣는다.

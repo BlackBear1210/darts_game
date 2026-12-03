@@ -11,7 +11,7 @@
 - 이어서(사용자, 싱글 플레이 확인 뒤): 남이 쓴 카드 알림의 이름 글 판을 빼고, 카드만 화면 오른쪽에 팝업 → 오른쪽 위 효과 칸으로 작아지며 이동.
   (싱글·멀티는 같은 경기 화면 코드라 따로 손댈 곳은 없었다.) 카드 뒤 빛은 테두리에서 번지는 두 겹 빛으로.
 - 이어서: 연산 카드 값 보이기 — 효과 아이콘 이름 칸 = 값 · 남의 값 카드 알림에 값 띠 · 카드가 바꾼 한 발은 과녁 아래 계산 줄(`ui/dart_formula.gd`).
-- 이어서: 카드 설명판 글을 해요체로 통일 · 대상 칩 "대상 [자리 기호] 이름". test_card_round·test_card_tuning 의 문구 비교를 새 글로. 카드 긴 설명(CARDS[].text)도 해요체. 충전 중 카드 알림도 옅게(조준 집중 목록에 추가).
+- 이어서: 카드 설명판 글을 해요체로 통일 · 대상 칩 "대상 [자리 기호] 이름". test_card_round·test_card_tuning 의 문구 비교를 새 글로. 카드 긴 설명(CARDS[].text)도 해요체. 충전 중 카드 알림도 옅게(조준 집중 목록에 추가). 경기 전 라운지 왼쪽 위도 새 이름 목록(test_score_wall 문구 갱신).
 - 이어서: 카드 알림 가로 3장 · 선입선출(시안 GIF 승인 뒤 적용). test_used_cards 에 줄 확인 추가.
   test_used_cards(계산 줄·아이콘 값 확인 추가) · test_card_feedback · test_pick_target · test_bot_cards · test_script_load(242) 통과. test_used_cards · test_pick_target · test_card_feedback · test_script_load 통과.
 

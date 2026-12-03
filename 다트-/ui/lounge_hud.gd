@@ -3,7 +3,7 @@ extends CanvasLayer
 ## 2026-11-22: 판넬(검정 배경)을 모두 걷어 냈다 — 사용자 요청 "배경을 가리는 걸 최소화". 글자는 잉크 외곽선으로 읽힌다(Style.outline).
 ##
 ## 2026-12-03 HUD 시안 적용(작업기록/2026-12-03_HUD시안.md): 글은 기호와 한두 단어로, 정보마다 한 곳만.
-##   왼쪽 위    라운지 = 점수판(ui/score_list.gd) · 경기 = 이름 목록(ui/match_roster.gd, 점수는 벽 점수판)
+##   왼쪽 위    이름 목록(ui/match_roster.gd, 점수는 벽 점수판) — 경기 전 라운지도 같은 목록 + 그 아래 "준비 시간" 안내
 ##   오른쪽 위  방 정보(라운지만) + 초대 코드 복사 · 경기 중엔 효과 아이콘 칸(ui/effect_icons.gd), 그 아래 킬로그(ui/kill_feed.gd)
 ##   오른쪽     남이 카드를 쓴 순간 카드 알림(ui/card_alert.gd) — 팝업으로 떴다가 2초 뒤 효과 칸으로 작아지며 들어간다
 ##   과녁 아래  카드가 점수를 바꾼 한 발의 계산 줄 "20 ×2 +10 = 50"(ui/dart_formula.gd)
@@ -64,6 +64,8 @@ const HINT_TOAST_SECONDS: float = 1.6
 ## 화면 가장자리 여백(px). 왼쪽 위 점수판·오른쪽 위 방 정보·킬로그가 같이 쓴다.
 const EDGE: float = 28.0
 const TOP: float = 26.0
+## 라운지에서 이름 목록과 그 아래 "준비 시간" 안내 사이(px).
+const LEFT_GAP: float = 14.0
 ## 조준 집중(2026-11-28 사용자 요청 "Contextual UI"). 충전 중 주변 HUD 의 불투명도 · 옅어지는/돌아오는 시간 ·
 ## 가장자리 어둡기(0~1). 카드를 고를 때는 모두 그대로 보이고, 좌클릭을 꾹 누르는 동안만 옅어진다.
 ## 0.14 = 거의 안 보이지만 "있다"는 것은 알 정도(완전히 지우면 손을 뗐을 때 튀어나와 보인다).
@@ -74,7 +76,8 @@ const FOCUS_VIGNETTE: float = 0.5
 
 var game: GameView
 var _root: Control
-var _scores: ScoreList
+## 왼쪽 위 단계 안내 줄(라운지 "준비 시간"). 라운지에서는 이름 목록 바로 아래로 내린다.
+var _left_column: VBoxContainer
 var _phase_title: Label
 var _phase_detail: Label
 var _roster: MatchRoster
@@ -193,16 +196,14 @@ func _ready() -> void:
 
 # ─────────────────────────────── 만들기 ───────────────────────────────
 
-## 왼쪽 위: 점수판(ui/score_list.gd) + 그 아래 단계 안내(라운지 "준비 시간" · 적용 중인 카드 효과). 바탕 없음.
+## 왼쪽 위 단계 안내(라운지 "준비 시간"). 바탕 없음. 예전 점수판(ui/score_list.gd)은 2026-12-03 부터 이름 목록(_roster)이 대신한다.
 func _build_scoreboard() -> void:
 	var column := VBoxContainer.new()
 	column.position = Vector2(EDGE, TOP)
 	column.add_theme_constant_override("separation", 10)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(column)
-	_scores = ScoreList.new()
-	_scores.name = "ScoreList"
-	column.add_child(_scores)
+	_left_column = column
 	var phase := PanelContainer.new()
 	_phase_panel = phase
 	phase.add_theme_stylebox_override("panel", Style.clear())
@@ -555,12 +556,13 @@ func _process(delta: float) -> void:
 	var finished: bool = state.phase == MatchState.Phase.FINISHED and not testing
 	var aiming: bool = game.throw_input.charging or (game.has_method("prop_charge") and game.prop_charge() >= 0.0)
 	_focus = move_toward(_focus, 1.0 if aiming else 0.0, delta / (FOCUS_IN_SECONDS if aiming else FOCUS_OUT_SECONDS))
-	_update_scores(state, waiting)
 	_update_phase(state, room, waiting, finished, delta)
 	_banner.size = Vector2(width, height)
-	_roster.visible = not waiting and not finished
+	# 이름 목록은 경기 전 라운지에도 같은 모양으로(2026-12-03 사용자: "엔터 치기 전 왼쪽 위가 옛날 버전"). 라운지에는 던지는 사람이 없다.
+	_roster.visible = not finished
 	if _roster.visible:
-		_roster.show_players(state.players, state.active_player(), game.controller.local_peer_id)
+		_roster.show_players(state.players, null if waiting else state.active_player(), game.controller.local_peer_id)
+	_left_column.position.y = _roster.position.y + _roster.size.y + LEFT_GAP if waiting else TOP
 	_update_turn_popup(state, width, height, delta)
 	_update_picker(state.find_player(game.controller.local_peer_id))
 	# 오른쪽 위: 방 정보 → 초대 버튼 → 킬로그.
@@ -693,13 +695,6 @@ func _below_board(extent: Vector2) -> Vector2:
 
 ## 점수판은 라운지에서만 화면에 띄운다. 경기 중에는 과녁 벽의 사람별 점수판(game/table/score_wall.gd)이 맡는다
 ## [2026-11-27 사용자 요청 "점수를 따로 UI 로 표시하지 말고 맵에 점수판을 만든다"].
-func _update_scores(state: MatchState, waiting: bool) -> void:
-	_scores.visible = waiting
-	if not waiting:
-		return
-	_scores.show_players(state.players, null, game.controller.local_peer_id, "라운지")
-
-
 func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: bool, delta: float) -> void:
 	var seconds: float = game.controller.remaining_seconds()
 	var limit: float = 1.0

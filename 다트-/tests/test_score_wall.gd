@@ -23,7 +23,7 @@ func _run() -> void:
 	assert(game != null, "경기 화면이 열리지 않았다")
 	# 라운지(경기 전)에서는 화면 점수 목록이 보인다.
 	await create_timer(0.4).timeout
-	assert(game.lounge_hud._scores.visible, "라운지에서는 화면 점수 목록을 띄운다")
+	assert(game.lounge_hud._roster.visible and not game.lounge_hud._roster._rows.is_empty(), "라운지에서도 왼쪽 위 이름 목록을 띄운다(경기와 같은 모양)")
 	game.force_seat(1)
 	await create_timer(0.3).timeout
 	main.session.set_ready(true)
@@ -33,7 +33,7 @@ func _run() -> void:
 	var state: MatchState = game.controller.state
 	assert(state.phase == MatchState.Phase.AIMING, "조준 단계까지 가지 못했다")
 	await create_timer(0.4).timeout
-	assert(not game.lounge_hud._scores.visible, "경기 중에는 화면 점수 목록을 빼고 맵 점수판만 쓴다")
+	assert(game.lounge_hud._roster.visible and game.lounge_hud.find_child("ScoreList", true, false) == null, "경기 중에도 이름 목록만 — 점수는 맵 점수판")
 
 	var wall: ScoreWall = game.table.scores
 	assert(wall != null, "과녁 벽 점수판이 세워져야 한다")
