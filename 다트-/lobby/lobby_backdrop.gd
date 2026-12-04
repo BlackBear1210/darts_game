@@ -7,7 +7,7 @@ extends SubViewportContainer
 ## 판정은 경기와 같은 BoardScorer 를 쓰지만 로비 장식일 뿐 어떤 기록에도 남지 않는다.
 ## [2026-11-29 머신·점수판] 사용자 "로비 화면의 다트머신과 점수판도 업데이트된 걸로". 예전 로비에서는 머신 아래 창이
 ## "READY", 벽 영사막이 "경기 대기"로 멈춰 있었다. 이제 경기와 같은 새 화면을 연습 다트에 맞춰 움직인다:
-##   윗머리 LED = "DARTY" ↔ "다트를 던져라!" ↔ "판을 뒤집어라!"(내가 맞히면 그 자리 이름을 2.6초)
+##   윗머리 LED = "DARTY" ↔ "WELCOME TO THE" ↔ "DARTS PUB"(내가 맞히면 그 자리 이름을 2.6초)
 ##   아래 창 = 이번 3발 중 남은 다트(한 발마다 하나씩 날아감, 과녁이 비면 다시 3발)
 ##   벽 영사막 = 연습 점수판(나 · 연습 상대의 누적 점수와 방금 맞힌 자리)
 
@@ -315,8 +315,8 @@ func _throw(from: Vector3, aim: Vector2, duration: float, screen := Vector2.INF)
 static func _idle_lines() -> Array[Dictionary]:
 	var lines: Array[Dictionary] = [
 		{"text": "DARTY", "color": Marquee.AMBER, "chase": true},
-		{"text": "다트를 던져라!", "color": Color("ffe3b0")},
-		{"text": "판을 뒤집어라!", "color": Marquee.WARNING},
+		{"text": "WELCOME TO THE", "color": Color("ffe3b0")},
+		{"text": "DARTS PUB", "color": Marquee.WARNING},
 	]
 	return lines
 

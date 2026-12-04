@@ -82,7 +82,7 @@ const CARD_TILT: float = -0.035
 ## 로고(ui/darty_logo.gd 760×300 을 줄여 왼쪽 위에) · 문구 띠. 로고 다트 꼬리가 위로 잘리지 않게 조금 내려 둔다.
 const LOGO_AT := Vector2(30, 52)
 const LOGO_SCALE: float = 0.5
-const TAGLINE := "판을 뒤집어라!"
+const TAGLINE := "다트로 점수만 내면 이기는 게임입니다."
 ## 맨 아래 팁 띠 높이(기준 화면 px).
 const TIP_BAR: float = 84.0
 ## 과녁 뒤 은은한 조명(펍 펜던트 불빛 느낌) — 과녁 반지름 대비 크기와 가운데 진하기.
