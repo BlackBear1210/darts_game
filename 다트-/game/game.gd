@@ -667,7 +667,9 @@ func _physics_process(delta: float) -> void:
 			for actor: PlayerView in actors.values():
 				poses.append(actor.to_motion())
 			if session != null:
-				session.receive_movement.rpc(controller.state.match_id, _motion_sequence, poses)
+				# [2026-12-04 렉·핑] 숫자 배열로 묶어 보낸다(사람당 234 → 48바이트 · NetworkSession.pack_motions).
+				var packed: Array = NetworkSession.pack_motions(poses)
+				session.receive_movement.rpc(controller.state.match_id, _motion_sequence, packed[0], packed[1])
 	if multiplayer.is_server():
 		for id: int in actors:
 			var actor := actors[id] as PlayerView

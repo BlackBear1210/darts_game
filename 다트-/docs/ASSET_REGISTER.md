@@ -14,6 +14,7 @@
 | 쇼케이스 효과음 | `art/showcase/synth_audio.gd` | 사인파·난수 즉석 합성 | 아니오 | 녹음·샘플 없음 |
 | 아이콘 | `icon.svg` | 팀 프로젝트 기본 | — | |
 | 화면 글꼴 — 주아(Jua) (2026-11-29) | `art/fonts/Jua-Regular.ttf` (+ `OFL.txt`, 안내 `art/fonts/README.md`) · 연결 `ui/lounge_style.gd` `FONT_FILES` · `use_everywhere()` | 배달의민족(우아한형제들) 디자인 · Google Fonts 배포본(`google/fonts` `ofl/jua`) | 예 (**SIL OFL 1.1** — 상업 게임 동봉 가능) | **배포물에 저작권 줄 + `OFL.txt` 동봉** · 글꼴만 따로 판매 금지 · 수정 배포 시 이름 변경. fsType 0(임베딩 제한 없음). 주아에 없는 글자(●▲■◆ ×·화살표·드문 음절)는 OS 글꼴(맑은 고딕)로 대체 표시. 로고 영문은 OS 글꼴(Impact 계열) 그대로 |
+| 칠판 글꼴 — 나눔손글씨 펜(Nanum Pen Script) (2026-12-04) | `art/fonts/NanumPenScript-Regular.ttf` (+ `OFL_NanumPenScript.txt`, 안내 `art/fonts/README.md`) · 연결 `ui/lounge_style.gd` `FONT_FILES["chalk"]` → `art/pub/chalk_guide.gd` | NHN(네이버)·산돌커뮤니케이션 디자인 · Google Fonts 배포본(`google/fonts` `ofl/nanumpenscript`) | 예 (**SIL OFL 1.1** — 상업 게임 동봉 가능) | **예약 글꼴 이름(Nanum·NanumPen 등) 있음** → 글꼴 파일을 고쳐 내면 이름 변경. 그대로 쓰는 지금은 해당 없음. 저작권 줄 + OFL 전문 동봉(`export_presets.cfg` include_filter `art/fonts/*.txt`). fsType 0. SHA-256 6f0d1ab2… |
 | 캐릭터 V08 원본 | 저장소 `output/character_v08/` | 팀원 블렌더 작업 | 별도 확인 | 게임 리소스 아님(Godot 프로젝트 밖) |
 | 엔진 | Godot 4.6.3.stable.official.7d41c59c4 | 공식 배포본 | 예 (MIT + 구성요소) | 아래 고지 참고 |
 | 펍 가구 41종 (도면 v3, 2026-10-31) | `art/vendor/rg_poly/meshes/*.res` (굽기: `rg_poly_baker.gd`, 목록: `rg_poly_catalog.gd`) | **RG Poly** — Kitchen & Restaurant Pack · Medieval Megapack (itch.io Creator Bundle Vol.1, 다른 작업자가 전달한 `에셋.zip`) | 예 (**CC0** — 묶음 안내 `plan.txt` 기준. zip 안에는 라이선스 파일이 없어 itch.io 팩 페이지에서 한 번 더 확인할 것) | 원본 `.glb`·텍스처는 저장소에 넣지 않는다. 쓰는 모델만 면마다 한 색(정점 색, 펍 팔레트로 당김)으로 구운 메시만 넣었다. 목록·측정값: `docs/MAP_PLAN_2026-10-31.md` |
@@ -24,6 +25,13 @@
 | 라운드하우스 펍 가구 9종 — 묶음 1 v2 (2026-11-08) | `art/environments/roundhouse/pub/<이름>/<이름>.glb` — sofa · armchair · side_table · gramophone · curtain_pair · plant_small · plant_medium · plant_large · coat_rack | 디자인 담당 요청으로 **OpenAI Codex** 가 만든 스크립트가 모양(결정적 코드)과 PBR 텍스처(시드 고정 절차 생성)를 만들었다. Claude 가 생성기(`art/pub/game_room_builder.gd`, 2026-11-17부터 `art/pub/room/room_kit.gd` `_model`)에 연결 | 아니오 (묶음 `asset_rights_manifest.csv`: external_assets=none) | 출처 기록 = 묶음 안 `asset_rights_manifest.csv`(Codex 스크립트가 쓴 AI 사용 기록이다. 법적 보증이 아니다). 원본 묶음은 바탕화면 `DARTY_프로젝트/디자인_2026-11-08_v2/`. 파일 SHA-256 은 `2026-11-08_DARTY_모델통합_파일목록.csv` 와 일치 확인 |
 | 라운드하우스 오락실 7종 — 묶음 2 (2026-11-08) | `art/environments/roundhouse/arcade/<이름>/<이름>.glb` — arcade_cabinet_a · arcade_cabinet_b · prize_showcase · arcade_bench · plush_dart · plush_dice · plush_card | 위와 같음(Codex 결정적 스크립트 · 절차 UV/PBR). 연결: `game/lounge/arcade/arcade_room.gd` | 아니오 (manifest external_assets=none) | 원본 묶음 `DARTY_프로젝트/디자인_2026-11-08_묶음2/`. 오락기 화면 글자·간판 글자는 게임이 Label3D 로 얹는다(모델 안에 상표 없음) |
 | 라운드하우스 손 소품 7종 — 묶음 3 (2026-11-08) | `art/environments/roundhouse/common/props/<이름>/<이름>.glb` + 래퍼 `art/props/<kind>.tscn` — bottle · mug · ball · cue · hoop_ball · plush · capsule | 위와 같음(Codex 결정적 스크립트 · 외부 입력 없는 절차 PBR. plush 는 묶음 2 인형을 다시 씀). 연결: `game/lounge/prop_looks.gd` | 아니오 (manifest external_assets=none) | 원본 묶음 `DARTY_프로젝트/디자인_2026-11-08_묶음3/`. 병 라벨은 게임이 글자(SODA/PUB)를 얹는다 |
+
+### 라운드하우스 모델 그림 줄이기 (2026-12-04)
+
+- 라운드하우스 23종(`art/environments/roundhouse/**/*.glb`) 안에 넣어 둔 그림 327장을 **768px → 512px** 로 줄였다(모양·머티리얼·애니메이션은 그대로, 그림 바이트만).
+  이유: 그래픽 메모리 실측에서 이 23종이 **469MB**(첫 화면 텍스처의 절반)를 썼다 → 줄인 뒤 165MB. 첫 화면 전체 1,794MB → 1,504MB(2GB 그래픽카드 기준).
+- 파일 해시가 바뀌었다 → 묶음 `asset_rights_manifest.csv`·`2026-11-08_DARTY_모델통합_파일목록.csv` 의 SHA-256 과 더는 같지 않다(출처·권리는 그대로).
+  같은 모델을 다시 받을 때는 512px 로 만들어 달라고 한다(`docs/개발_주의사항_렉과_핑.md` §4). 원래 파일은 Git 기록(이 변경 직전 커밋)에 있다.
 
 ### 에셋 묶음(`에셋.zip`, 2026-10-31) 쓰는 규칙
 
@@ -42,9 +50,27 @@ Godot는 MIT 라이선스로 상업 게임에 쓸 수 있지만, 배포물 안�
 
 - [Godot 라이선스](https://godotengine.org/license/) · [라이선스 준수 안내](https://docs.godotengine.org/en/stable/about/complying_with_licenses.html)
 
+## 스팀 사전 출시 저작권 점검 (2026-12-04)
+
+사용자 요청 "스팀에 사전 출시하려니 저작권 문제 없는지". 아래는 확인한 사실과 **팀이 직접 확인해야 하는 것**이다(법률 자문 아님).
+
+| 항목 | 상태 | 할 일 |
+|---|---|---|
+| 글꼴 주아·나눔손글씨 펜 | OFL 1.1 — 게임에 넣어 팔아도 됨 | 고지 파일은 내보내기에 들어가게 했다(위 표). 스팀 빌드 폴더에 `licenses/` 로도 꺼내 두기 · 크레딧 화면에 두 줄 |
+| 운영체제 글꼴(맑은 고딕·Impact) | 게임에 **넣지 않고** 실행 중 컴퓨터에 있는 것을 빌려 씀 → 재배포 아님 | 스팀 덱·리눅스에는 없다 → 기호·드문 글자·로고 글씨가 다른 글꼴로 보인다. 로고를 그림으로 굳혀 스토어 이미지에 쓸 때 Impact 를 쓰면 상업 라이선스 확인 필요 |
+| `art/fonts/darty_logo.ttf` | 코드(`lounge_style.gd`)는 찾지만 **파일이 없다** → 지금은 Impact 계열 운영체제 글꼴 | 로고 글꼴을 넣을 거면 라이선스 확인 후 이 표에 등록 |
+| RG Poly 모델(CC0) | CC0 — 표기 의무 없음 | zip 안에 라이선스 파일이 없다 → itch.io 팩 페이지 화면을 캡처해 `docs/` 에 남기기 |
+| EmaceArt 팩 | 재배포 금지 → 게임에 없음(확인) | 계속 넣지 않기 |
+| 캐릭터(Tripo 생성 → Blender 수정) | **위험 높음 · 팀 확인 필요**. Tripo 도움말: 무료 플랜으로 만든 모델은 상업 이용 불가(약관 5.2.1, 무료 사용자 출력물 권리는 Tripo 소유). 유료 플랜이면 상업 이용 가능 | 생성할 때 **유료 플랜 계정이었는지** 결제 기록·생성 날짜로 확인. 무료였다면 유료 플랜에서 다시 만들거나 직접 모델링으로 교체 |
+| AI 로 만든 그림·모델·코드(아스트라/GPT 이미지 카드 그림, Codex 라운드하우스 모델, Claude 작성 SVG·코드) | 스팀은 금지하지 않지만 **스팀웍스 콘텐츠 설문에 "사전 생성 AI 콘텐츠"로 밝혀야 한다**(상점 페이지에 표시). 2026-01 개정으로 플레이어가 보는 결과물이 대상 | 설문에 카드 그림·3D 모델·포스터를 적는다. 게임 실행 중 AI 생성(실시간)은 없음 |
+| Godot 엔진 고지 | MIT — 고지 필요 | 실제 경기(F5) 화면에 크레딧이 아직 없다 → 출시 전 크레딧/라이선스 화면 추가(`Engine.get_license_text()`) |
+| 실존 브랜드 | 모델·포스터·캔에 상표 없음(위 표) | 새 소품도 같은 규칙 |
+| 이름 "DARTY" | 상표 검색 안 함 | 스팀 페이지 열기 전에 KIPRIS(한국)·USPTO 등에서 게임 분류(9·41류) 검색 |
+| 음주 묘사 | 스팀 콘텐츠 설문의 성인 콘텐츠/연령 등급 항목 | 설문에 음주 묘사 표시 · 국가별 등급(한국 게임물관리위원회 자율등급 등) 확인 |
+
 ## 출시 전에 따로 정할 것
 
-- 배포 zip 에 글꼴 고지(`art/fonts/OFL.txt`, 주아 저작권 줄) 넣기 — Godot 내보내기는 `.txt` 를 자동으로 안 넣는다(`art/fonts/README.md`).
+- 배포 zip 에 글꼴 고지(`art/fonts/OFL.txt`·`OFL_NanumPenScript.txt`, 저작권 줄) 넣기 — 2026-12-04 부터 내보내기(include_filter)에 `art/fonts/*.txt` 가 들어간다.
 - DARTY / The Social Club 이름과 로고의 상표 사용 가능성(검색·등록 안 함).
 - 팀원 작업물·AI 생성 서비스·외부 에셋의 상업 이용·재배포 조건.
 - 판매 국가·스토어의 연령 등급(음주 묘사 포함)과 정책.

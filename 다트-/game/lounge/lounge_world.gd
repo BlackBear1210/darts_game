@@ -200,6 +200,14 @@ var _last_action: Dictionary = {}
 const FIXED_FIELDS: Array[String] = ["kind", "home", "theme", "slot", "locked"]
 ## 바뀐 게 없어도 이 간격으로는 한 번 보낸다(늦게 들어온 사람·놓친 꾸러미 보정).
 const RESEND_SECONDS: float = 2.0
+## [2026-12-04 렉·핑] 기본값과 같으면 스냅샷에서 빼는 항목(받는 쪽은 빠진 항목을 이 값으로 되돌린다 — _receive_event).
+##   소품 29개 × 260바이트(대부분 0·false·"")가 한 번에 8.5KB 였다. 빼면 약 3KB. position·holder·rest_at 는 늘 보낸다.
+##   소품에 새 항목을 더하면: 기본값이 늘 같은 값이면 여기에 넣고, 아니면 넣지 않는다(넣지 않으면 그냥 늘 보낸다).
+const DEFAULT_FIELDS: Dictionary = {"available": 0.0, "broken": 0.0, "lying": false, "spin": 0.0, "effect": "", "machine": 0, "refill": 0}
+## [2026-12-04 렉·핑] 취기는 매 프레임 조금씩 준다(1 단계를 35초에). 스냅샷 "바뀌었나" 비교에는 이 간격으로 반올림한 값만 쓴다.
+##   전에는 원래 값을 비교해 취기가 있는 동안(술 마심·카드 나눌 때 한 잔) 0.1초마다 라운지 전체가 나갔다
+##   (실측: 경기 중 손님 한 명당 초당 38KB, 방장은 손님 2명에 초당 108KB 를 올려 보냄). 줄어드는 건 모든 화면이 같이 계산한다(_decay_intoxication).
+const INTOXICATION_STEP: float = 0.5
 ## 마지막으로 내보낸 원본 상태와 그 시각 — 같으면 다시 보내지 않는다(_publish).
 var _sent_state: Array = []
 var _sent_at: float = -100.0
@@ -731,6 +739,8 @@ func _launch(index: int, from: Vector3, velocity: Vector3, owner: int, powered: 
 
 func _physics_process(delta: float) -> void:
 	if game == null: return
+	# 취기가 줄어드는 건 손님 화면도 직접 계산한다(방장은 반올림 단계가 바뀔 때만 다시 보낸다 — INTOXICATION_STEP).
+	_decay_intoxication(delta)
 	if not session.is_host(): return
 	var time: float = now()
 	# 방장이 소품을 끄면 이미 들었거나 날아가던 소품도 즉시 내려놓는다.
@@ -776,7 +786,6 @@ func _physics_process(delta: float) -> void:
 			object.return_at = 0.0
 			if int(object.holder) == 0 and not is_flying(index): object.position = object.home
 	if _theme_id == 1: _arcade.step(delta)
-	for peer_id in intoxication: intoxication[peer_id] = maxf(0, float(intoxication[peer_id]) - delta / 35.0)
 	if game.controller.state.phase == MatchState.Phase.CARDS and _last_deal != game.controller.state.round_number:
 		_last_deal = game.controller.state.round_number
 		if session.room.settings.drink_on_deal:
@@ -1289,12 +1298,26 @@ func _publish() -> void:
 	# 꾸러미 하나가 늦을 때마다 뒤가 전부 밀려 끊김으로 느껴졌다.
 	# 비교는 "남은 초"로 바꾸기 전 원본 값으로 한다 — 환산한 값(to_public)은 시간이 흘러 늘 달라지므로
 	# 오락실도 원본(claw·gacha·hoop)을 본다.
-	var signature: Array = [objects, music, intoxication, stun_until, effects,
+	var signature: Array = [objects, music, _intoxication_steps(), stun_until, effects,
 		_arcade.claw, _arcade.gacha, _arcade.hoop]
 	if signature != _sent_state or time - _sent_at >= RESEND_SECONDS:
 		_sent_state = signature.duplicate(true)
 		_sent_at = time
-		session.receive_game_event.rpc("lounge", public_state())
+		# [2026-12-04 렉·핑] 라운지 스냅샷은 전용 길(NetworkSession.receive_lounge_state · reliable 채널 4)로 보낸다.
+		# 경기·카드 이벤트(채널 0)와 같은 줄에 서면, 큰 꾸러미 한 조각이 늦을 때 다트·카드 소식까지 같이 멈춘다.
+		session.receive_lounge_state.rpc(public_state())
+
+
+## 취기는 1 단계를 35초에 걸쳐 줄인다 — 방장·손님 화면이 같이 돌린다(손님은 방장 스냅샷이 오면 그 값으로 맞춘다).
+func _decay_intoxication(delta: float) -> void:
+	for peer_id in intoxication: intoxication[peer_id] = maxf(0, float(intoxication[peer_id]) - delta / 35.0)
+
+
+## "바뀌었나" 비교용 취기(INTOXICATION_STEP 로 반올림). 마시기·카드 나누기처럼 크게 바뀌면 바로 다르게 나온다.
+func _intoxication_steps() -> Dictionary:
+	var steps: Dictionary = {}
+	for peer_id in intoxication: steps[peer_id] = snappedf(float(intoxication[peer_id]), INTOXICATION_STEP)
+	return steps
 
 
 ## 지금 라운지 상태를 보낼 모양으로 만든다. 시각은 모두 "남은 초 · 몇 초 전"으로 바꾸고
@@ -1312,6 +1335,9 @@ func public_state() -> Dictionary:
 		copy.erase("return_at")
 		# 마신 시각도 "몇 초 전"으로 보낸다(컴퓨터마다 시계가 달라 그대로 보내면 다른 화면에서 마시는 몸짓이 안 나온다).
 		if copy.has("drank"): copy.drank = time - float(copy.drank)
+		# 기본값과 같은 항목은 뺀다(DEFAULT_FIELDS — 받는 쪽이 되돌린다).
+		for field: String in DEFAULT_FIELDS:
+			if copy.has(field) and copy[field] == DEFAULT_FIELDS[field]: copy.erase(field)
 		public_objects.append(copy)
 	var data := {"match_id": game.controller.state.match_id, "objects": public_objects, "music": music, "intoxication": intoxication,
 		"stun": {}, "effects": {}, "arcade": _arcade.to_public()}
@@ -1346,6 +1372,8 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		var object: Dictionary = objects[index]
 		object.erase("drank")
 		object.erase("set_down")
+		# 빠진 항목 = 기본값(보내는 쪽이 DEFAULT_FIELDS 와 같아서 뺐다).
+		for field: String in DEFAULT_FIELDS: object[field] = DEFAULT_FIELDS[field]
 		for key: String in incoming[index]:
 			object[key] = incoming[index][key]
 		object.available = time + float(object.available)

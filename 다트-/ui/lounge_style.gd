@@ -50,13 +50,19 @@ const Shapes = preload("res://ui/darty_shapes.gd")
 ##   글꼴 파일만 따로 팔지 않기 · 글꼴을 고쳐 다시 내면 "Jua" 이름을 쓰지 않기(art/fonts/README.md).
 ##   주아에 없는 글자(●▲■◆ × · 화살표, 드문 한글 음절)는 맑은 고딕 굵게로 채운다(_system_font).
 ##   로고(영문 DARTY·숫자)는 그대로 Impact 계열.
+## [2026-12-04 칠판] "chalk" = 나눔손글씨 펜(Nanum Pen Script, 네이버·산돌 · Google Fonts 배포본, SIL OFL 1.1).
+##   과녁 벽 투척 안내 칠판(art/pub/chalk_guide.gd)의 분필 글씨만 쓴다. 고지 파일 = art/fonts/OFL_NanumPenScript.txt.
+##   예약 글꼴 이름(Nanum·NanumPen 등)이 있어 글꼴 파일을 고쳐 다시 낼 때는 그 이름을 쓰면 안 된다(그대로 쓰면 해당 없음).
 const FONT_FILES := {
 	"logo": "res://art/fonts/darty_logo.ttf",
 	"heading": "res://art/fonts/Jua-Regular.ttf",
 	"body": "res://art/fonts/Jua-Regular.ttf",
+	"chalk": "res://art/fonts/NanumPenScript-Regular.ttf",
 }
 ## 제목은 주아를 조금 더 굵게(획 두께 비율 · 0 = 원래 굵기).
 const HEADING_EMBOLDEN: float = 0.16
+## 펜 글씨는 획이 가늘어 분필 결(셰이더가 획을 군데군데 비움)을 얹으면 멀리서 흐려진다 → 분필 굵기로 두껍게.
+const CHALK_EMBOLDEN: float = 0.75
 
 static var _fonts: Dictionary = {}
 static var _theme: Theme
@@ -77,6 +83,8 @@ static func font(kind: String) -> Font:
 			face.fallbacks = backups
 			if kind == "heading":
 				face.variation_embolden = HEADING_EMBOLDEN
+			elif kind == "chalk":
+				face.variation_embolden = CHALK_EMBOLDEN
 			result = face
 	if result == null:
 		var system := _system_font(kind)

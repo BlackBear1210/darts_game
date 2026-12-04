@@ -446,15 +446,62 @@ func receive_game_event(kind: String, data: Dictionary) -> void:
 	game_event.emit(kind, data)
 
 
+## [2026-12-04 렉·핑] 라운지 소품 스냅샷 전용 길 — reliable 이지만 채널 4 로 따로 줄을 선다.
+## 채널 0(receive_game_event: 다트·카드·경기 상태)과 같은 줄이면, 몇 KB 짜리 라운지 꾸러미의 조각 하나가
+## 중계(하마치 등)에서 늦거나 사라질 때 뒤에 선 다트·카드 소식까지 다시 보낼 때까지 멈춘다(= "핑이 튄다").
+## 받는 쪽은 예전과 똑같이 game_event("lounge", ...) 로 넘긴다(LoungeWorld._receive_event).
+## 채널 번호: 0 = 기본 reliable(규칙·이벤트) · 1 = 손님 조작 · 2 = 몸 스냅샷 · 3 = 음성 · 4 = 라운지 스냅샷.
+@rpc("authority", "call_remote", "reliable", 4)
+func receive_lounge_state(data: Dictionary) -> void:
+	game_event.emit("lounge", data)
+
+
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func request_movement(match_id: int, sequence: int, controls: Dictionary) -> void:
 	if is_host():
 		movement_input.emit(multiplayer.get_remote_sender_id(), match_id, sequence, controls)
 
 
+## [2026-12-04 렉·핑] 몸 스냅샷(초당 20번 · 모든 사람)은 숫자 배열로 묶어 보낸다(pack_motions/unpack_motions).
+## 사전(키 이름 문자열 9개)으로 보내면 사람 한 명에 약 234바이트 → 숫자만 보내면 48바이트(4명 936 → 약 220바이트).
+## 받는 쪽은 예전과 같은 사전 배열을 movement_snapshot 으로 받는다(GameView._receive_motion 그대로).
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
-func receive_movement(match_id: int, sequence: int, poses: Array) -> void:
-	movement_snapshot.emit(match_id, sequence, poses)
+func receive_movement(match_id: int, sequence: int, ids: PackedInt32Array, values: PackedFloat32Array) -> void:
+	movement_snapshot.emit(match_id, sequence, unpack_motions(ids, values))
+
+
+## 사람 한 명의 숫자 개수와 순서 — PlayerView.to_motion() 의 항목과 짝이다.
+## to_motion 에 항목을 더하면 여기(MOTION_FLOATS · pack · unpack) 세 곳을 같이 고친다. 순서만 맞으면 다른 코드는 그대로다.
+## [x, y, z, yaw, pitch, seat_lean, 깃발(1=앉음 · 2=웅크림), 속도 x, y, z, pull]
+const MOTION_FLOATS: int = 11
+
+
+static func pack_motions(poses: Array) -> Array:
+	var ids := PackedInt32Array()
+	var values := PackedFloat32Array()
+	for pose: Dictionary in poses:
+		ids.append(int(pose.id))
+		var at: Vector3 = pose.position
+		var moving: Vector3 = pose.velocity
+		var flags: int = (1 if bool(pose.seated) else 0) | (2 if bool(pose.crouched) else 0)
+		values.append_array(PackedFloat32Array([at.x, at.y, at.z, float(pose.yaw), float(pose.pitch), float(pose.get("seat_lean", 0.0)),
+			float(flags), moving.x, moving.y, moving.z, float(pose.get("pull", 0.0))]))
+	return [ids, values]
+
+
+static func unpack_motions(ids: PackedInt32Array, values: PackedFloat32Array) -> Array:
+	var poses: Array = []
+	# 크기가 안 맞는 꾸러미(버전이 다른 사람 · 깨진 꾸러미)는 통째로 버린다.
+	if values.size() != ids.size() * MOTION_FLOATS:
+		return poses
+	for index in ids.size():
+		var at: int = index * MOTION_FLOATS
+		var flags: int = int(values[at + 6])
+		poses.append({"id": ids[index], "position": Vector3(values[at], values[at + 1], values[at + 2]),
+			"yaw": values[at + 3], "pitch": values[at + 4], "seat_lean": values[at + 5],
+			"seated": flags & 1 != 0, "crouched": flags & 2 != 0,
+			"velocity": Vector3(values[at + 7], values[at + 8], values[at + 9]), "pull": values[at + 10]})
+	return poses
 
 
 # 비밀번호 원문 대신 연결마다 새로 만든 nonce의 응답을 보낸다.

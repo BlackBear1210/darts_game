@@ -7,11 +7,15 @@ extends Node3D
 ##   SubViewport(2D) 두 겹에 한 번 그려 그림(ImageTexture)으로 굳힌 뒤 칠판면 크기 판(QuadMesh)에 붙인다(_bake — 처음 한 번만).
 ##   생성 장면(pub_game.tscn)에는 이 노드와 board_size 만 저장된다.
 ##   ① 칠판 바탕(_Slate): 짙은 청록 슬레이트 + 지우개로 문지른 뿌연 자국(가로로 길게) + 가장자리 분필 가루.
-##   ② 분필 글씨(_Chalk, CHALK_SHADER): 주아 글꼴을 한 글자씩 살짝 기울이고 높낮이를 흔들어 손글씨처럼 쓰고,
+##   ② 분필 글씨(_Chalk, CHALK_SHADER): 손글씨 글꼴(나눔손글씨 펜)을 한 글자씩 살짝 기울이고 높낮이를 흔들어 손글씨처럼 쓰고,
 ##      셰이더가 획을 가로 결 무늬로 군데군데 비워 분필 긁힌 느낌을 낸다. 글씨 둘레에는 옅은 가루 번짐을 한 번 더 그린다.
 ##      글씨 = 형광 노랑(CHALK_YELLOW). 밑줄·마우스 그림·작은 다트 낙서는 흰색·형광 파랑 분필.
 ##   칠판 아래 받침대 · 지우개 · 분필 3개(3D)는 room_board.gd 가 만든다(이 노드 밖 — 묶기 대상).
-## 분필 글씨체(손글씨 글꼴)는 아직 없다: 주아 + 효과. 나눔손글씨(OFL) 같은 글꼴이 들어오면 Style.font 대신 그 글꼴만 바꾸면 된다.
+## [2026-12-04 오후] 글씨체 = 나눔손글씨 펜(Style.font("chalk") · SIL OFL 1.1 · art/fonts/README.md). 사용자 허락으로 받아 넣었다.
+##   펜 글씨는 같은 크기에서 주아보다 작고 가늘어 → 크기 PEN_SCALE 배 · 획 굵게(lounge_style CHALK_EMBOLDEN).
+##   1인칭 거리(던지는 선)에서 작은 줄이 안 읽혀 둘째 줄(하는 일)을 70 → 90 으로 키웠다(사진 비교 후).
+##   키운 둘째 줄이 마우스 그림에 닿지 않게, 마우스 왼쪽 끝 앞까지만 들어가는 크기로 줄인다(_spread_width).
+##   글꼴이 없으면(파일을 지웠을 때) Style.font 가 운영체제 글꼴로 대신 쓴다.
 ## 실행 중에 만든 판이라 메시 묶기(art/static_batch.gd)에서 뺀다(NO_BATCH_NAMES "ThrowGuide").
 
 const Style = preload("res://ui/lounge_style.gd")
@@ -25,6 +29,8 @@ const CHALK_YELLOW := Color("eaff3c")
 const CHALK_BLUE := Color("5ee8ff")
 const CHALK_WHITE := Color("f2f0e6")
 ## 안내 줄: [누르는 것, 하는 일, 마우스에서 칠할 단추(-1 왼쪽 · 1 오른쪽)].
+## 나눔손글씨 펜은 같은 글자 크기에서 주아보다 글자가 작게 보인다 → 이만큼 키워 쓴다(칠판 폭 안에 들어가는 값).
+const PEN_SCALE := 1.22
 const LINES := [["좌클릭", "꾹 눌러 던지기", -1], ["우클릭", "충전 취소", 1]]
 ## 칠판 글씨를 조금 빛나게(어두운 펍에서도 형광이 산다). 바탕 슬레이트도 같이 아주 살짝 밝아진다.
 const GLOW := 0.32
@@ -145,16 +151,23 @@ class _Chalk extends Node2D:
 
 	func _draw() -> void:
 		_rng.seed = 1204
-		var font: Font = Style.font("heading")
+		var font: Font = Style.font("chalk")
 		var unit := area.x / 630.0
+		var pen := unit * PEN_SCALE
 		# 제목(가운데) + 파란 물결 밑줄.
-		_write(font, "투척 안내", Vector2(area.x * 0.5, 150.0 * unit), int(112 * unit), CHALK_YELLOW, true)
+		_write(font, "투척 안내", Vector2(area.x * 0.5, 150.0 * unit), int(112 * pen), CHALK_YELLOW, true)
 		_wavy(Vector2(70, 188) * unit, Vector2(area.x - 70 * unit, 188 * unit), 8.0 * unit, CHALK_BLUE, 7.0 * unit)
 		# 안내 두 줄: 누르는 것(크게) + 하는 일 + 오른쪽 마우스 그림(누르는 단추를 형광 파랑으로).
+		# 하는 일 줄은 마우스 그림 왼쪽 끝 앞에서 멈추게 크기를 맞춘다(두 줄 같은 크기 — 긴 줄 기준).
+		var task_size := int(90 * pen)
+		var room := area.x - (112 + 44 + 16) * unit - 56 * unit
+		for line in LINES:
+			while task_size > 40 and _spread_width(font, line[1], task_size) > room:
+				task_size -= 2
 		for i in LINES.size():
 			var top := (262.0 + i * 300.0) * unit
-			_write(font, LINES[i][0], Vector2(52 * unit, top + 82 * unit), int(96 * unit), CHALK_YELLOW, false)
-			_write(font, LINES[i][1], Vector2(56 * unit, top + 182 * unit), int(70 * unit), CHALK_YELLOW, false)
+			_write(font, LINES[i][0], Vector2(52 * unit, top + 82 * unit), int(96 * pen), CHALK_YELLOW, false)
+			_write(font, LINES[i][1], Vector2(56 * unit, top + 182 * unit), task_size, CHALK_YELLOW, false)
 			_mouse(Vector2(area.x - 112 * unit, top + 64 * unit), unit, int(LINES[i][2]))
 			if i < LINES.size() - 1:
 				_dashes(Vector2(60 * unit, top + 236 * unit), Vector2(area.x - 60 * unit, top + 236 * unit), CHALK_WHITE, unit)
@@ -181,6 +194,15 @@ class _Chalk extends Node2D:
 			draw_string(font, offset, letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(color, 0.97))
 			x += advance + size * 0.02
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	## _write 가 실제로 차지하는 폭(글자 사이 간격 포함).
+	func _spread_width(font: Font, text: String, size: int) -> float:
+		var width := 0.0
+		for letter in text:
+			width += font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+			if letter != " ":
+				width += size * 0.02
+		return width
 
 	## 물결 밑줄(분필로 한 번에 그은 듯 굵기가 조금씩 다르다).
 	func _wavy(from: Vector2, to: Vector2, wave: float, color: Color, thick: float) -> void:

@@ -19,7 +19,9 @@ ENet/UDP, IP 직접 접속, 방장 포함 2~4인이다. 기본 포트는 7000이
 
 화면별 노드에 직접 RPC하지 않고 지속 NetworkSession에서 실제 발신자 ID를 붙여 로컬 signal로 전달한다.
 Game은 이동·착석을, MatchController는 투척·턴·점수를 검사한다.
-명령과 경기/비행 사건은 reliable 채널, 이동 입력/스냅샷은 별도 unreliable_ordered 채널 1/2다.
+명령과 경기/비행 사건은 reliable 채널 0, 이동 입력/스냅샷은 별도 unreliable_ordered 채널 1/2, 음성은 unreliable_ordered 3,
+라운지 소품 스냅샷은 reliable 채널 4(`receive_lounge_state`)다(2026-12-04 — 큰 상태 덩어리가 사건 줄을 막지 않게).
+몸 스냅샷은 사전이 아니라 숫자 배열(`NetworkSession.pack_motions`)로 보낸다. 규칙·크기 예산은 [개발_주의사항_렉과_핑.md](개발_주의사항_렉과_핑.md).
 경기 ID와 증가 시퀀스를 검사해서 다른 경기의 패킷·역순 패킷을 폐기한다.
 움직임은 서버 물리에서만 계산하고 클라이언트는 서버 위치를 20Hz로 받는다.
 투척은 방장이 환경 충돌/과녁 적중을 확정하며 캐릭터는 다트 충돌에 영향을 주지 않는다.
