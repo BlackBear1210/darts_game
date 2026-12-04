@@ -4,6 +4,8 @@ extends Node3D
 ## 그림은 art/board_art.gd(디자인 담당)가 그린다 — 아트 쇼케이스 펍의 다트판과 같은 코드라서 모양이 같다.
 ## 링 반지름 = BoardLayout 비율 × RADIUS, 숫자 순서 = layout.numbers 그대로 → 그림과 판정이 어긋나지 않는다.
 ## 카드로 숫자 순서가 바뀌면 show_layout() 이 판을 다시 그린다.
+## [2026-12-04 렉] 링 크기(ring_scale)가 같으면 칸은 그대로 두고 숫자·고정 점수·막힌 칸 색만 바꾼다(_refresh_numbers).
+##   입체 숫자 메시는 글자별로 한 번만 만든다(RaisedText._mesh_cache). 판 배치 바꾸기 110~180ms → 몇 ms.
 ##
 ## [아수라장 머신 — 2026-11-07] 과녁은 Face/Spin(평면 안에서 도는 뿌리) 아래에 불·뒤판과 피자 조각 5개(SectorGroup0~4)로 나뉜다.
 ## show_chaos(BoardChaos.pose) 가 회전각과 벌어짐을 옮긴다. 방장 점수도 같은 pose 로 BoardChaos.locate 를 거쳐 센다.
@@ -46,21 +48,25 @@ class RaisedText extends Node3D:
 	const RIM_GROW: float = 0.0025
 	## 곡선을 나누는 간격(글꼴 px). 0.5(기본)는 "20" 한 개가 3400 삼각형, 3 이면 660 — 투척선 거리에서 차이가 안 보인다.
 	const CURVE_STEP: float = 3.0
+	## [2026-12-04 렉] 글자 메시(앞 TextMesh + 테두리)를 글자·크기별로 한 번만 만들고 모든 숫자판이 같이 쓴다.
+	## 테두리 계산(_rim_mesh)이 GDScript 라 숫자 20개를 새로 만들면 약 95ms — 차례가 넘어가 판 배치가 바뀔 때마다 멈칫했다.
+	## 만든 메시는 고치지 않는다(글자가 바뀌면 다른 메시로 갈아 끼운다).
+	static var _mesh_cache: Dictionary = {}
 	var text: String = "":
 		set(value):
 			text = value
 			_rebuild()
 	var _face: MeshInstance3D
 	var _rim: MeshInstance3D
+	var _font: Font
+	var _size: int
+	var _pixel: float
 
 	func _init(font: Font, size: int, pixel: float, face_material: Material, rim_material: Material) -> void:
-		var mesh := TextMesh.new()
-		mesh.font = font
-		mesh.font_size = size
-		mesh.pixel_size = pixel
-		mesh.depth = FACE_DEPTH
-		mesh.curve_step = CURVE_STEP
-		_face = _layer(mesh, face_material, FACE_DEPTH)
+		_font = font
+		_size = size
+		_pixel = pixel
+		_face = _layer(null, face_material, FACE_DEPTH)
 		_rim = _layer(null, rim_material, RIM_DEPTH)
 
 	func _layer(mesh: Mesh, material: Material, depth: float) -> MeshInstance3D:
@@ -73,8 +79,20 @@ class RaisedText extends Node3D:
 		return node
 
 	func _rebuild() -> void:
-		(_face.mesh as TextMesh).text = text
-		_rim.mesh = _rim_mesh(_face.mesh)
+		var key := "%d|%d|%s|%s" % [_font.get_instance_id(), _size, _pixel, text]
+		var pair: Array = _mesh_cache.get(key, [])
+		if pair.is_empty():
+			var mesh := TextMesh.new()
+			mesh.font = _font
+			mesh.font_size = _size
+			mesh.pixel_size = _pixel
+			mesh.depth = FACE_DEPTH
+			mesh.curve_step = CURVE_STEP
+			mesh.text = text
+			pair = [mesh, _rim_mesh(mesh)]
+			_mesh_cache[key] = pair
+		_face.mesh = pair[0]
+		_rim.mesh = pair[1]
 
 	## 앞 글자 앞면 삼각형의 바깥 변(한 삼각형에만 쓰인 변)을 이어 윤곽을 얻고, 바깥 윤곽만 RIM_GROW 만큼 둥글게 넓혀
 	## 앞면 + 옆면을 만든다(구멍은 메운다 — 0·8 의 속도 어두운 판이 받친다). 재질이 양면이라 감기는 방향을 맞추지 않는다.
@@ -167,6 +185,10 @@ var _shape: Dictionary = BoardChaos.rest()
 ## 숫자 섞기 연출: 칸마다 그 숫자가 원래 있던 칸(_hop_from[칸]) · 시작 시각(초, 음수 = 연출 없음).
 var _hop_from: Array[int] = []
 var _hop_started: float = -1.0
+## 지금 칸 그림을 만든 링 크기(NAN = 아직 안 만듦). 같으면 판 배치가 바뀌어도 칸을 다시 만들지 않는다.
+var _art_ring_scale: float = NAN
+## 막힌 칸으로 색을 바꾼 칸 메시에 원래 재질을 적어 둔다(막기가 풀리면 되돌린다).
+const BASE_MATERIAL_META := "board_base_material"
 
 
 func _ready() -> void:
@@ -199,23 +221,55 @@ func show_layout(data: BoardLayout) -> void:
 	_shown_values = values
 	_ring_prints.clear()
 	_primary.clear()
-	# 조각 노드와 거기 꽂힌 다트는 남기고 칸·숫자 그림만 지운다(숫자 섞기가 차례 도중에 와도 다트가 사라지지 않게).
-	for child in _spin.get_children():
-		if child in _groups or child in _bull_groups:
-			for part in child.get_children():
-				if not part.has_meta(PINNED_META):
-					child.remove_child(part)
-					part.queue_free()
-		elif not child.has_meta(PINNED_META) and child.name != VICTIM_NAME:
-			_spin.remove_child(child)
-			child.queue_free()
-	BoardArt.build(_spin, layout.numbers, BoardLayout.RADIUS, GLOW, NUMBER_SCALE, _groups, layout.ring_scale)
+	if is_equal_approx(_art_ring_scale, layout.ring_scale):
+		# [2026-12-04 렉] 칸 모양이 같으면(링 크기 그대로) 칸은 두고 숫자·고정 점수·막힌 칸 색만 바꾼다.
+		# 예전에는 차례가 넘어가 사람마다 다른 판(숫자 섞기·막기·먹물)으로 바뀔 때마다 칸 약 390개를 새로 만들어
+		# 한 번에 110~180ms 멈췄다(칸 70ms + 입체 숫자 95ms). 숫자 메시는 RaisedText._mesh_cache 를 다시 쓴다.
+		_refresh_numbers()
+	else:
+		# 조각 노드와 거기 꽂힌 다트는 남기고 칸·숫자 그림만 지운다(숫자 섞기가 차례 도중에 와도 다트가 사라지지 않게).
+		for child in _spin.get_children():
+			if child in _groups or child in _bull_groups:
+				for part in child.get_children():
+					if not part.has_meta(PINNED_META):
+						child.remove_child(part)
+						part.queue_free()
+			elif not child.has_meta(PINNED_META) and child.name != VICTIM_NAME:
+				_spin.remove_child(child)
+				child.queue_free()
+		BoardArt.build(_spin, layout.numbers, BoardLayout.RADIUS, GLOW, NUMBER_SCALE, _groups, layout.ring_scale)
+		_art_ring_scale = layout.ring_scale
+		_choice_marks.clear()
+		_build_bulls()
 	_selected_sector = -2
-	_choice_marks.clear()
-	_build_bulls()
 	_build_badges()
 	_show_values()
 	show_chaos(_shape)
+
+
+## 칸 그림을 남기고 판 배치에 따라 달라지는 것만 지운다: 숫자·고정 점수 글자, 고른 칸 표시, 막힌 칸 색(원래 재질로 되돌림).
+## 칸 이름(SingleInner_20 …)은 새 숫자로 바꿔 단다(편집기·시험에서 찾기 쉽게).
+func _refresh_numbers() -> void:
+	for marker in _choice_marks:
+		if is_instance_valid(marker):
+			marker.get_parent().remove_child(marker)
+			marker.queue_free()
+	_choice_marks.clear()
+	for fragment in range(_groups.size()):
+		var number: int = layout.numbers[fragment / 2]
+		for part in _groups[fragment].get_children():
+			if part.has_meta(PINNED_META):
+				continue
+			if part is RaisedText:
+				_groups[fragment].remove_child(part)
+				part.queue_free()
+				continue
+			if part.has_meta(BASE_MATERIAL_META):
+				(part as MeshInstance3D).material_override = part.get_meta(BASE_MATERIAL_META)
+				part.remove_meta(BASE_MATERIAL_META)
+			var prefix: String = str(part.name).get_slice("_", 0)
+			if prefix in ["SingleInner", "Triple", "SingleOuter", "Double"]:
+				part.name = "%s_%d" % [prefix, number]
 
 
 ## 경기 끝 벌칙(2026-11-23 사용자 요청): 꼴찌를 판 앞면에 묶는다. Spin 의 자식이라 판이 돌면 함께 돈다.
@@ -433,6 +487,8 @@ func _show_values() -> void:
 		var sector: int = fragment / 2
 		for node in _groups[fragment].get_children():
 			if node is MeshInstance3D and sector in layout.blocked_sectors and not node.has_meta(PINNED_META):
+				if not node.has_meta(BASE_MATERIAL_META):
+					node.set_meta(BASE_MATERIAL_META, (node as MeshInstance3D).material_override)
 				(node as MeshInstance3D).material_override = MeshKit.material("BlockedSector", "3b4141")
 	_legend.visible = layout.ring_multipliers != [1, 2, 3] or layout.region_score(80) != 50 or layout.region_score(81) != 25
 	if _legend.visible:

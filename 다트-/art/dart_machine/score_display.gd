@@ -10,6 +10,11 @@ extends Node2D
 ##   지금 차례인 줄을 LED 전구 테두리(_marquee)로 감싼다 — 전구가 한 칸씩 돌다가(쫓기, CHASE_SECONDS) 두 번 번쩍(BLINK_SECONDS).
 ##   차례가 있는 동안만 MARQUEE_FPS 로 다시 그린다(없으면 예전처럼 바뀔 때만 한 번). 줄 글자(이름 40 · 숫자 62)도 키웠다.
 ##   벽 모니터가 커지며(game/table/score_wall.gd SCALE) 그림도 resolution 배로 촘촘하게 그린다(그리는 좌표는 432×624 그대로).
+## [2026-12-04 오후 렉] "카드 받고 다트 던지는 차례에만 렉" 의 원인이 이 테두리였다. 판 전체를 초당 14번 다시 그리며
+##   전구를 draw_circle(부드러운 가장자리) 118개로 그렸는데, 게임 안에서는 원 하나가 0.3~0.5ms → 한 번에 60ms 이상 →
+##   다트 단계 내내 화면이 초당 7장(라운지·카드 단계는 60장). 지금은 ① 전구만 자식 층(_Bulbs)에 따로 그려 그 층만 다시 그리고
+##   ② 전구는 미리 만든 동그라미 그림(_disk_texture)을 찍는다(draw_texture_rect, 한 번에 1ms 안쪽). 모양·색·움직임은 같다.
+##   매 프레임 다시 그리는 곳에 draw_circle 을 여러 개 쓰지 말 것 → docs/개발_주의사항_렉과_핑.md.
 const Style = preload("res://ui/lounge_style.gd")
 const Shapes = preload("res://ui/darty_shapes.gd")
 const GLASS := Color("15181f")
@@ -38,6 +43,18 @@ var rows: Array[Dictionary] = []
 var _surface: SubViewport
 var _clock := 0.0
 var _tick := 0.0
+## 차례 테두리(전구) 층 — 이 노드의 자식이라 판 위에 같은 좌표로 그려진다.
+var _bulbs: _Bulbs
+## 전구 한 알 그림(흰 동그라미, 가장자리 1px 부드럽게). 색은 그릴 때 곱한다. 모든 점수 화면이 같이 쓴다.
+static var _disk: ImageTexture
+
+
+## 전구 층: 판(글자·숫자·칩)은 그대로 두고 이것만 MARQUEE_FPS 로 다시 그린다.
+class _Bulbs extends Node2D:
+	var display: Node2D
+
+	func _draw() -> void:
+		display._marquee(self)
 
 
 func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float = 1.0) -> void:
@@ -75,19 +92,33 @@ func present(next: Array[Dictionary]) -> void:
 
 func _ready() -> void:
 	set_process(false)
+	_bulbs = _Bulbs.new()
+	_bulbs.name = "MarqueeBulbs"
+	_bulbs.display = self
+	# 작게 줄여 찍는 그림이라 밉맵으로 가장자리를 매끈하게.
+	_bulbs.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(_bulbs)
 
 
-## 차례 테두리가 있는 동안만 조금씩(MARQUEE_FPS) 다시 그린다.
+## 차례 테두리가 있는 동안만 조금씩(MARQUEE_FPS) 다시 그린다 — 전구 층만(판 전체는 rows 가 바뀔 때만).
 func _process(delta: float) -> void:
 	_clock += delta
 	_tick += delta
 	if _tick >= 1.0 / MARQUEE_FPS:
 		_tick = 0.0
-		_redraw()
+		if _bulbs != null:
+			_bulbs.queue_redraw()
+		_update_surface()
 
 
 func _redraw() -> void:
 	queue_redraw()
+	if _bulbs != null:
+		_bulbs.queue_redraw()
+	_update_surface()
+
+
+func _update_surface() -> void:
 	if _surface != null:
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -157,14 +188,27 @@ func _draw_board() -> void:
 		_number(row.score, Vector2(410, top + 30), 62, 120)
 		if i != active and i != active - 1:
 			draw_rect(Rect2(16, top + step - 3, width - 32, 1), Color(LINE, 0.5))
-	if active >= 0:
-		_marquee(Rect2(8, 98.0 + active * step + 4, width - 16, step - 8))
+	# 차례 줄의 LED 전구 테두리는 자식 층(_Bulbs → _marquee)이 이 위에 그린다.
 
 
-## 전광판 테두리: 직사각형 둘레에 LED 전구를 BULB_STEP 간격으로 박고 불을 돌린다.
+## 지금 차례인 줄을 감싸는 직사각형(차례가 없으면 크기 0).
+func _marquee_area() -> Rect2:
+	var active := _active_index()
+	if active < 0:
+		return Rect2()
+	var step := minf(169.0, 518.0 / rows.size())
+	return Rect2(8, 98.0 + active * step + 4, CANVAS.x - 16, step - 8)
+
+
+## 전광판 테두리: 직사각형 둘레에 LED 전구를 BULB_STEP 간격으로 박고 불을 돌린다(canvas = 전구 층).
 ##   쫓기(CHASE_SECONDS) — 세 개 중 하나씩 켜진 무늬가 시계 방향으로 한 칸씩 흐른다(극장 간판 전구처럼).
 ##   번쩍(BLINK_SECONDS) — 전부 켜졌다 꺼졌다 두 번.
-func _marquee(area: Rect2) -> void:
+##   전구 한 알 = 켜짐: 넓은 빛(2.4배·옅게) + 중간 빛(1.5배) + 알맹이 / 꺼짐: 흐린 알맹이. 모두 _disk_texture 한 장에 색을 곱해 찍는다.
+func _marquee(canvas: CanvasItem) -> void:
+	var area := _marquee_area()
+	if area.size.x <= 0.0:
+		return
+	var disk := _disk_texture()
 	var perimeter := 2.0 * (area.size.x + area.size.y)
 	var count := int(perimeter / BULB_STEP)
 	var spacing := perimeter / count
@@ -173,16 +217,36 @@ func _marquee(area: Rect2) -> void:
 	var blink_on := int((cycle - CHASE_SECONDS) / (BLINK_SECONDS / 4.0)) % 2 == 0
 	var chase := int(_clock * MARQUEE_FPS)
 	# 전구 사이를 잇는 어두운 테(전광판 틀).
-	draw_rect(area, Color(OFF, 0.9), false, 3.0)
+	canvas.draw_rect(area, Color(OFF, 0.9), false, 3.0)
 	for i in count:
 		var at := _on_rect(area, i * spacing)
 		var lit := blink_on if blinking else (i + chase) % 3 == 0
 		if lit:
-			draw_circle(at, BULB_RADIUS * 2.4, Color(BULB_GLOW, 0.22), true, -1, true)
-			draw_circle(at, BULB_RADIUS * 1.5, Color(BULB_GLOW, 0.45), true, -1, true)
-			draw_circle(at, BULB_RADIUS, BULB_ON, true, -1, true)
+			_dot(canvas, disk, at, BULB_RADIUS * 2.4, Color(BULB_GLOW, 0.22))
+			_dot(canvas, disk, at, BULB_RADIUS * 1.5, Color(BULB_GLOW, 0.45))
+			_dot(canvas, disk, at, BULB_RADIUS, BULB_ON)
 		else:
-			draw_circle(at, BULB_RADIUS, Color(LIT, 0.22), true, -1, true)
+			_dot(canvas, disk, at, BULB_RADIUS, Color(LIT, 0.22))
+
+
+static func _dot(canvas: CanvasItem, disk: Texture2D, at: Vector2, radius: float, color: Color) -> void:
+	canvas.draw_texture_rect(disk, Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false, color)
+
+
+## 흰 동그라미 그림 한 장(64px · 가장자리 1px 부드럽게 · 밉맵). 처음 한 번만 만든다.
+static func _disk_texture() -> ImageTexture:
+	if _disk != null:
+		return _disk
+	var side := 64
+	var image := Image.create(side, side, false, Image.FORMAT_RGBA8)
+	var center := Vector2.ONE * side * 0.5
+	for y in side:
+		for x in side:
+			var distance := (Vector2(x, y) + Vector2.ONE * 0.5).distance_to(center)
+			image.set_pixel(x, y, Color(1, 1, 1, clampf(side * 0.5 - distance, 0.0, 1.0)))
+	image.generate_mipmaps()
+	_disk = ImageTexture.create_from_image(image)
+	return _disk
 
 
 ## 직사각형 둘레(왼쪽 위에서 시계 방향)를 거리 d 만큼 간 점.
