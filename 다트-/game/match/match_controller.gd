@@ -710,9 +710,12 @@ func _begin_punish() -> void:
 		player.pending_card = -1
 		player.pending_slot = -1
 		player.punish_hits = 0
+		player.punish_heads = 0
+		player.punish_tokens = 0
 		player.speed_scale = 1.0
 		player.darts = 0 if player.peer_id == loser.peer_id else each
-	notice = "벌칙 · 꼴찌 %s 과녁판에 묶였다 — 한 사람 %d발 · 맞을 때마다 토큰 −%d (꼴찌는 A·D 로 판을 돌린다)" % [loser.display_name, each, PlayerWallet.PUNISH_COST]
+	notice = "벌칙 · 꼴찌 %s 과녁판에 묶였다 — 한 사람 %d발 · 머리 +%d · 몸통 +%d 토큰을 가져온다 (꼴찌는 A·D 로 판을 돌린다)" % [
+		loser.display_name, each, PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]
 	add_feed(feed_entry("dizzy", loser, "꼴찌 · 과녁판에 묶였다"))
 	state.turn_index = -1
 	_advance_punish()
@@ -759,32 +762,44 @@ func _advance_punish() -> void:
 		state.turn_index = 0
 		var victim: MatchPlayer = state.find_player(state.punish_target)
 		if victim != null:
-			notice = "벌칙 끝 · %s 가 %d대 맞았다 (토큰 %+d)" % [victim.display_name, victim.punish_hits,
-				PlayerWallet.match_reward(0, true, victim.punish_hits)]
+			notice = "벌칙 끝 · %s 가 %d대 맞았다(머리 %d) · 토큰 %+d" % [victim.display_name, victim.punish_hits,
+				victim.punish_heads, PlayerWallet.match_reward(0, true, victim.punish_tokens)]
 		_set_phase(MatchState.Phase.FINISHED, 0)
 		return
 	_begin_turn()
 
 
-## 벌칙 한 발. 점수는 없다 — 돌아가는 판 위의 몸에 맞았는지만 센다.
+## 벌칙 한 발. 점수는 없다 — 돌아가는 판 위의 몸 어디에 맞았는지만 센다.
 ## 판정은 회전을 되돌린 자리(BoardChaos.locate)로 한다 → 몸은 판과 함께 돌지만 치수는 고정이다.
+## [2026-12-05] 맞힌 부위(punish_part = "head"/"body")를 last_hit 에 남긴다 → 모든 화면이 "MISS" 대신 HEADSHOT!/HIT! 를 띄운다
+##   (예전에는 점수 0 인 발이라 점수 글자가 MISS 로 떴다). 맞힌 사람이 부위별 토큰을 꼴찌에게서 가져온다.
 func _land_punish_dart() -> void:
 	var victim: MatchPlayer = state.find_player(state.punish_target)
 	var thrower: MatchPlayer = state.active_player()
 	var shape: Dictionary = BoardChaos.spun(state.punish_angle)
-	var struck: bool = false
+	var part: String = ""
 	for flight: Dictionary in _pending_hit.get("flights", [_pending_hit]):
 		if bool(flight.get("shutter_hit", false)) or bool(flight.get("infill_hit", false)):
 			continue
 		var aim := Vector2(float(flight.x), float(flight.y))
-		if BoardVictim.hit(BoardChaos.locate(aim, shape, BoardView.BoardArt.BACKING_RATIO)):
-			struck = true
+		var struck: String = BoardVictim.part(BoardChaos.locate(aim, shape, BoardView.BoardArt.BACKING_RATIO))
+		# 한 번에 여러 발(갈래 다트)이 맞으면 머리를 먼저 친다.
+		if struck == "head" or (struck == "body" and part.is_empty()):
+			part = struck
 	_pending_hit.points = 0
-	if struck and victim != null:
+	if not part.is_empty() and victim != null:
+		var tokens: int = PlayerWallet.punish_tokens(part)
+		var where: String = "머리" if part == "head" else "몸통"
 		victim.punish_hits += 1
-		_pending_hit.reason = "%s 명중! 토큰 −%d" % [victim.display_name, PlayerWallet.PUNISH_COST]
+		if part == "head":
+			victim.punish_heads += 1
+		victim.punish_tokens -= tokens
+		if thrower != null and thrower != victim:
+			thrower.punish_tokens += tokens
+		_pending_hit.punish_part = part
+		_pending_hit.reason = "%s %s 명중! 토큰 +%d" % [victim.display_name, where, tokens]
 		if thrower != null:
-			add_feed(feed_entry("dizzy", thrower, "벌칙 명중", victim))
+			add_feed(feed_entry("dizzy", thrower, "벌칙 %s 명중 +%d" % [where, tokens], victim))
 	else:
 		_pending_hit.reason = "벌칙 · 빗나감"
 	state.last_hit = _pending_hit.duplicate()
@@ -1006,6 +1021,8 @@ func restart() -> void:
 		player.score = 0
 		player.speed_scale = 1.0
 		player.punish_hits = 0
+		player.punish_heads = 0
+		player.punish_tokens = 0
 		player.hand.clear()
 	state.punish_target = 0
 	state.punish_angle = 0.0

@@ -15,15 +15,64 @@ extends Node2D
 ##   다트 단계 내내 화면이 초당 7장(라운지·카드 단계는 60장). 지금은 ① 전구만 자식 층(_Bulbs)에 따로 그려 그 층만 다시 그리고
 ##   ② 전구는 미리 만든 동그라미 그림(_disk_texture)을 찍는다(draw_texture_rect, 한 번에 1ms 안쪽). 모양·색·움직임은 같다.
 ##   매 프레임 다시 그리는 곳에 draw_circle 을 여러 개 쓰지 말 것 → docs/개발_주의사항_렉과_핑.md.
+## [2026-12-05 사용자 "다트판 왼쪽 점수판 디자인 수정 · 컬러헌터에서 컬러 조합을 가져와 내 게임에 어울리는 UI 스타일로"]
+##   "빈티지 펍 리그 보드"로 새로 그렸다. 색 = Color Hunter 빈티지 팔레트 #123F36 · #2A6B5C · #C49A45 · #E8DCC4
+##   (방의 초록 징두리 · 황동 장식 · 크림 벽과 같은 계열). 점수 숫자는 머신 남은 다트 창과 같은 호박색 LED(LIT)를 유지한다.
+##   줄마다: 자리 색 세로 띠 · 등수 메달(1등 = 황동으로 채움) · 이름(양피지색) · 꼬리표 알약(차례 = 청록 · 벌칙 = 버건디) ·
+##   오른쪽 황동 테 LED 창 속 7세그먼트 점수. 머리띠 아래 황동 줄 + 다이아 사슬 무늬, 바깥 황동 이중 테, 맨 아래 "DARTY · PUB LEAGUE".
+##   예전 주사선(3px 가로줄)은 뺐다 — 멀리서 보면 줄무늬가 겹쳐 물결(모아레)처럼 어른거렸다.
+##   팔레트를 바꿔 보려면 palette 에 PALETTES 의 다른 이름을 넣는다(사용자 검토용 시안 B·C — 바꾸면 바로 다시 그린다).
+## [2026-12-05 사용자 점검 "A안인데 플레이어 이름 옆에 점 대신 각 플레이어의 아이콘을 넣어줘"]
+##   이름 옆 동그라미(등수 메달) 자리에 그 사람의 자리 표식(●▲■◆, 자리 색)을 크게 그린다 — 머리 위 이름표·왼쪽 위 이름 목록·
+##   코인 받침과 같은 모양(ui/name_plates.gd SeatMark.outline_of)이라 어디서 봐도 같은 사람으로 읽힌다(디자인 규칙 2-4).
+## [2026-12-05 사용자 점검 2 "점수판 도형 안에 숫자를 넣어주고 글씨의 폰트도 좀 신경써야지"]
+##   등수를 표식 도형 **안에** 넣었다(따로 붙던 작은 배지는 뺐다). 도형마다 안쪽 크기가 달라 숫자 크기·자리를 따로 맞춘다
+##   (세모는 무게중심, 마름모는 가운데 — MARK_DIGITS). 1등은 표식 테두리를 황동으로 두르고 위에 작은 황동 왕관을 얹는다.
+##   도형은 에나멜 배지처럼: 어두운 바깥 테 + 안쪽 옅은 테(예전 흰 반짝임 점은 숫자와 겹쳐 뺐다).
+##   글꼴: 한글(제목 · 이름 · 꼬리표) = 게임 UI 글꼴 주아 그대로, 영문 · 숫자 표식(SCORE · PUB LEAGUE · 도형 안 등수) =
+##   lounge_style 의 "logo"(영문 로고 · 숫자용 — 좁고 굵은 Impact 계열). 영문은 자간을 벌려 펍 리그 간판처럼(latin_font).
+##   글자마다 아래로 짙은 그림자(TEXT_SHADOW)를 깔아 멀리서도 판에 새긴 듯 또렷하게 보인다.
 const Style = preload("res://ui/lounge_style.gd")
 const Shapes = preload("res://ui/darty_shapes.gd")
-const GLASS := Color("15181f")
-const GLASS_TOP := Color("1d212b")
+const Plates = preload("res://ui/name_plates.gd")
+## 이름 옆 자리 표식: 반지름(px) · 바깥 테 두께 · 1등 왕관 너비.
+const MARK_RADIUS := 24.0
+const MARK_EDGE := 3.0
+const CROWN_WIDTH := 22.0
+## 도형 안 등수 숫자(모양 0 원 · 1 세모 · 2 네모 · 3 마름모): [글자 크기(px), 가운데에서 글자 가운데까지].
+## 세모 안쪽 원은 작고 무게중심이 아래(반지름 × 0.16)라 작게 · 아래로, 마름모도 안쪽이 좁아 조금 작게.
+const MARK_DIGITS := [[30, Vector2(0, 0)], [20, Vector2(0, 2.5)], [28, Vector2(0, 0)], [25, Vector2(0, 0)]]
+## 도형 안 숫자 색(짙은 잉크 — 밝은 자리 색 위에서 가장 잘 읽힌다).
+const MARK_INK := Color("15110d")
+## logo 글꼴(Impact 계열) 숫자 높이 / 글자 크기 — 도형 안 숫자를 세로 가운데에 놓을 때 쓴다(사진으로 맞춘 값).
+const DIGIT_RATIO := 0.74
+## 이름·꼬리표 왼쪽 끝 · 이름 최대 너비(px) — 표식과 띄우고 오른쪽 LED 창(x 292) 앞에서 멈춘다.
+const NAME_X := 96.0
+const NAME_WIDTH := 188.0
+## 글자 그림자: 아래로 내리는 거리(px) · 진하기. 영문 자간(px).
+const TEXT_SHADOW := Vector2(0, 2)
+const SHADOW_ALPHA := 0.55
+const LATIN_SPACING := 3
+## 시안 팔레트: bg 판 · head 머리띠·LED 창 바탕 · row 차례 줄·차례 알약 · accent 황동(테·메달·줄) · text 이름·제목 · punish 벌칙 알약.
+const PALETTES := {
+	# A(추천) Color Hunter "123F36 · 2A6B5C · C49A45 · E8DCC4" — 펍 초록 · 청록 · 황동 · 양피지.
+	"pub_green": {"bg": Color("123f36"), "head": Color("0c2c26"), "row": Color("2a6b5c"), "accent": Color("c49a45"),
+		"text": Color("e8dcc4"), "punish": Color("810b38")},
+	# B Color Hunter "1E3B2F · 7F8C6A · C8B48A · F5F0E6" — 숲 초록 · 올리브 · 모래 · 크림.
+	"olive_cream": {"bg": Color("1e3b2f"), "head": Color("15291f"), "row": Color("7f8c6a"), "accent": Color("c8b48a"),
+		"text": Color("f5f0e6"), "punish": Color("810b38")},
+	# C Color Hunter "6D0808 · 2D0000 · 757D6F · EEEAD7" — 옥스블러드 · 초콜릿 · 회녹 · 상아.
+	"oxblood": {"bg": Color("2d0000"), "head": Color("1e0000"), "row": Color("6d0808"), "accent": Color("b9a27a"),
+		"text": Color("eeead7"), "punish": Color("757d6f")},
+}
 const LIT := Color("ffb347")
 const OFF := Color("2a1c10")
-const IVORY := Color("efe8d8")
-const BRASS := Color("cfa55b")
-const LINE := Color("8a6d45")
+## 지금 팔레트 이름(PALETTES 열쇠). 모든 점수판이 같이 쓴다.
+static var palette: String = "pub_green"
+## 줄 칸: 첫 줄 위 · 줄 칸 전체 높이 · 한 줄 최대 높이(px, 그리는 좌표 432×624 기준).
+const ROWS_TOP := 108.0
+const ROWS_HEIGHT := 480.0
+const MAX_STEP := 160.0
 const DIGITS := [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
 static var _bar := PackedVector2Array([Vector2(-0.19, 0), Vector2(-0.14, -0.045), Vector2(0.14, -0.045),
 	Vector2(0.19, 0), Vector2(0.14, 0.045), Vector2(-0.14, 0.045)])
@@ -39,7 +88,38 @@ const CHASE_SECONDS := 1.8
 const BLINK_SECONDS := 0.6
 const BULB_ON := Color("fff1b8")
 const BULB_GLOW := Color("ffb347")
+## [2026-12-05 사용자 "점수판이 멀리서 뿌옇고 어지럽다"] 살아 있는 2D 그림판(SubViewport)의 그림에는 밉맵이 없다 →
+##   투척선(약 9m)에서 화면 한 점이 그림 4~5칸을 덮는데 그중 한 칸만 집어 와서, 시점이 조금만 움직여도 글자가 지글거렸다.
+##   이 셰이더는 한 점이 덮는 만큼(최대 4×4)을 고루 집어 평균 낸다 = 밉맵과 같은 효과(가까이서는 한 번만 읽는다).
+##   판 하나에만 쓰는 셰이더라 그래픽 부담은 거의 없다. 조명을 받지 않는 화면(unshaded)은 예전과 같다.
+const CRISP_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back, shadows_disabled;
+uniform sampler2D screen_texture : source_color, filter_linear, repeat_disable;
+uniform vec2 texture_pixels = vec2(648.0, 936.0);
+void fragment() {
+	vec2 step_x = dFdx(UV);
+	vec2 step_y = dFdy(UV);
+	float footprint = max(length(step_x * texture_pixels), length(step_y * texture_pixels));
+	int taps = clamp(int(ceil(footprint)), 1, 4);
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		if (i >= taps) break;
+		for (int j = 0; j < 4; j++) {
+			if (j >= taps) break;
+			vec2 offset = (vec2(float(i), float(j)) + 0.5) / float(taps) - 0.5;
+			sum += texture(screen_texture, UV + step_x * offset.x + step_y * offset.y).rgb;
+		}
+	}
+	ALBEDO = sum / float(taps * taps);
+}
+"""
+## 셰이더를 한 번만 만들어 모든 점수 화면이 나눠 쓴다. 약한 참조로만 들고 있다 — static 으로 직접 들면 게임을 끌 때
+## 렌더러가 먼저 내려가 "Shader RID leaked at exit" 오류가 찍힌다(재질이 사라지면 셰이더도 같이 사라지게).
+static var _crisp: WeakRef
 var rows: Array[Dictionary] = []
+## 화면에 보이는가. 숨긴 점수판(오락실 테마의 라운지 점수판)은 차례 테두리를 돌리지도, 그림판을 다시 그리지도 않는다 — set_shown.
+var shown := true
 var _surface: SubViewport
 var _clock := 0.0
 var _tick := 0.0
@@ -47,6 +127,8 @@ var _tick := 0.0
 var _bulbs: _Bulbs
 ## 전구 한 알 그림(흰 동그라미, 가장자리 1px 부드럽게). 색은 그릴 때 곱한다. 모든 점수 화면이 같이 쓴다.
 static var _disk: ImageTexture
+## 영문 간판 글꼴(logo + 자간). 처음 한 번만 만든다.
+static var _latin: FontVariation
 
 
 ## 전구 층: 판(글자·숫자·칩)은 그대로 두고 이것만 MARQUEE_FPS 로 다시 그린다.
@@ -68,9 +150,7 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float =
 	_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 	parent.add_child(_surface)
 	_surface.add_child(self)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_texture = _surface.get_texture()
+	var material := crisp_material(_surface)
 	var screen := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = dimensions
@@ -82,12 +162,34 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float =
 	parent.add_child(screen)
 
 
+## 2D 그림판 그림을 멀리서도 지글거리지 않게 붙이는 재질(CRISP_SHADER). 남은 다트 창(dart_counter.gd)도 같이 쓴다.
+static func crisp_material(surface: SubViewport) -> ShaderMaterial:
+	var shader: Shader = _crisp.get_ref() if _crisp != null else null
+	if shader == null:
+		shader = Shader.new()
+		shader.code = CRISP_SHADER
+		_crisp = weakref(shader)
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("screen_texture", surface.get_texture())
+	material.set_shader_parameter("texture_pixels", Vector2(surface.size))
+	return material
+
+
 func present(next: Array[Dictionary]) -> void:
 	if rows == next:
 		return
 	rows = next
 	_redraw()
-	set_process(_active_index() >= 0)
+	set_process(shown and _active_index() >= 0)
+
+
+## 점수판을 보이거나 숨길 때 부른다. 다시 보이면 숨어 있던 동안의 점수를 한 번 그리고 차례 테두리를 다시 돌린다.
+func set_shown(next: bool) -> void:
+	shown = next
+	set_process(shown and _active_index() >= 0)
+	if shown:
+		_redraw()
 
 
 func _ready() -> void:
@@ -119,7 +221,7 @@ func _redraw() -> void:
 
 
 func _update_surface() -> void:
-	if _surface != null:
+	if _surface != null and shown:
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -137,57 +239,93 @@ static func score_text(value: float) -> String:
 func _draw() -> void:
 	if not _surface: return
 	_draw_board()
-	_scanlines()
 
 
-## 모니터 주사선: 3px 마다 아주 옅은 어두운 가로줄(가까이서만 보이는 정도).
-func _scanlines() -> void:
-	var size := CANVAS
-	var y := 0.0
-	while y < size.y:
-		draw_rect(Rect2(0, y, size.x, 1), Color(0, 0, 0, 0.11))
-		y += 3.0
+static func colors() -> Dictionary:
+	return PALETTES.get(palette, PALETTES.pub_green)
+
+
+## 줄 하나의 높이(px). 사람이 적으면 줄이 커지되 MAX_STEP 까지만.
+func _row_step() -> float:
+	return minf(MAX_STEP, ROWS_HEIGHT / maxf(1.0, rows.size()))
+
+
+## 점수 글(소수 포함)로 등수를 매긴다(같은 점수 = 같은 등수). 숫자가 아니면 0(등수 없음).
+func _ranks() -> Array[int]:
+	var values: Array[float] = []
+	for row in rows:
+		var text := str(row.get("score", ""))
+		values.append(float(text) if text.is_valid_float() else NAN)
+	var result: Array[int] = []
+	for value in values:
+		if is_nan(value):
+			result.append(0)
+			continue
+		var rank := 1
+		for other in values:
+			if not is_nan(other) and other > value: rank += 1
+		result.append(rank)
+	return result
 
 
 func _draw_board() -> void:
+	var c := colors()
+	var bg: Color = c.bg
+	var head: Color = c.head
+	var accent: Color = c.accent
+	var ink: Color = c.text
 	var width := CANVAS.x
-	draw_rect(Rect2(Vector2.ZERO, CANVAS), GLASS)
-	draw_rect(Rect2(0, 0, width, 76), GLASS_TOP)
-	# 제목: 작은 과녁(초록 고리 · 빨간 점) + "경기 점수" + 오른쪽 호박색 SCORE.
-	_bull(Vector2(34, 40), 15.0)
-	_text("경기 점수", Vector2(60, 55), 42, IVORY, -1, "heading")
-	_text("SCORE", Vector2(300, 52), 26, LIT)
-	# 제목 아래 카드 체크무늬 띠(우리 카드 그림 맨 아래 띠와 같은 무늬).
-	_checker(Rect2(16, 78, width - 32, 12), 6.0, Color(Shapes.SUIT_RED, 0.9))
+	draw_rect(Rect2(Vector2.ZERO, CANVAS), bg)
+	# 머리띠: 작은 과녁 + "경기 점수" + 오른쪽 황동 SCORE. 아래 황동 줄 + 다이아 사슬.
+	draw_rect(Rect2(0, 0, width, 86), head)
+	_bull(Vector2(38, 43), 16.0, c)
+	_text("경기 점수", Vector2(64, 58), 40, ink, -1, "heading")
+	_text_font(latin_font(), "SCORE", Vector2(300, 56), 28, accent)
+	draw_rect(Rect2(14, 86, width - 28, 3), accent)
+	_diamonds(Vector2(22, 97), width - 44, 16.0, Color(accent, 0.7))
+	# 바깥 황동 이중 테(가장 바깥 굵게 · 안쪽 가늘게).
+	draw_rect(Rect2(4, 4, width - 8, CANVAS.y - 8), accent, false, 3.0)
+	draw_rect(Rect2(10, 10, width - 20, CANVAS.y - 20), Color(accent, 0.45), false, 1.0)
+	_text_center_font(latin_font(), "DARTY  ·  PUB LEAGUE", Vector2(width * 0.5, 609), 17, Color(accent, 0.9))
 	if rows.is_empty():
-		_text("경기 대기", Vector2(24, 170), 40, IVORY)
-		_text("과녁을 맞혀 보세요", Vector2(24, 220), 26, Color(IVORY, 0.55))
+		_text("경기 대기", Vector2(30, 190), 40, ink, -1, "heading")
+		_text("과녁을 맞혀 보세요", Vector2(30, 238), 26, Color(ink, 0.6))
 		return
-	var step := minf(169.0, 518.0 / rows.size())
+	var step := _row_step()
 	var active := _active_index()
+	var ranks := _ranks()
 	for i in rows.size():
 		var row := rows[i]
-		var top := 98.0 + i * step
+		var top := ROWS_TOP + i * step
+		var middle := top + step * 0.5
 		var color: Color = row.color
-		# 차례 줄: 바탕을 아주 옅게 밝히고, 아래에서 LED 전구 테두리로 줄 전체(칩 · 이름 · 점수)를 감싼다.
+		# 차례 줄: 바탕을 청록으로 옅게 칠하고, 그 위에 LED 전구 테두리(_marquee — 자식 층)가 줄 전체를 감싼다.
 		if i == active:
-			draw_rect(Rect2(8, top + 4, width - 16, step - 8), Color(LIT, 0.08))
-		# 자리 색 팔각 칩(카드 분류 배지 모양).
-		var chip := Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, Rect2(18, top + 17, 28, 28), 8.0)
-		draw_colored_polygon(chip, color)
-		_text(row.label, Vector2(56, top + 45), 40, BULB_ON if i == active else IVORY, 228, "heading")
+			draw_rect(Rect2(14, top + 4, width - 28, step - 8), Color(c.row, 0.55))
+		# 자리 색 세로 띠(누구 줄인지 — 머리 위 이름표·칩과 같은 자리 색).
+		draw_rect(Rect2(25, top + 16, 6, step - 32), color)
+		# 이름 옆 = 그 사람의 자리 표식(●▲■◆) — 등수 숫자는 도형 안에. 1등은 황동 테 + 왕관.
+		var rank: int = ranks[i] if rows.size() > 1 else 0
+		_seat_mark(int(row.get("seat", i)), Vector2(60, middle), color, c, rank)
 		var tag: String = row.tag
+		var has_tag := not tag.is_empty()
+		_text(row.label, Vector2(NAME_X, middle - 4 if has_tag else middle + 13), 36, ink, NAME_WIDTH, "heading")
 		if tag == "차례" or tag == "벌칙":
-			# 꼬리표 알약: 차례 = 세이지, 벌칙 = 버건디(머신 위험 버튼과 같은 색).
-			var pill := Color(Style.SAGE) if tag == "차례" else Color(Style.BURGUNDY)
-			var pill_rect := Rect2(54, top + 60, 92, 38)
-			draw_colored_polygon(Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, pill_rect, 9.0), pill)
-			_text(("▶ " if tag == "차례" else "☠ ") + tag, Vector2(64, top + 88), 25, IVORY)
-		elif not tag.is_empty():
-			_text(tag, Vector2(56, top + 92), 26, BRASS, 220)
-		_number(row.score, Vector2(410, top + 30), 62, 120)
-		if i != active and i != active - 1:
-			draw_rect(Rect2(16, top + step - 3, width - 32, 1), Color(LINE, 0.5))
+			var pill := Rect2(NAME_X, middle + 6, 96, 32)
+			var fill: Color = c.row.lightened(0.12) if tag == "차례" else c.punish
+			draw_colored_polygon(Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, pill, 8.0), fill)
+			draw_polyline(_closed(Shapes.ShapeBox.outline_of(Shapes.ShapeBox.Shape.CHAMFER, pill, 8.0)), Color(accent, 0.9), 1.5, true)
+			_text_center(("▶ " if tag == "차례" else "☠ ") + tag, Vector2(pill.get_center().x, pill.end.y - 8), 21, ink)
+		elif has_tag:
+			_text(tag, Vector2(NAME_X, middle + 30), 22, accent, NAME_WIDTH)
+		# 오른쪽 LED 창: 어두운 바탕 + 황동 테 + 호박색 7세그먼트.
+		# 오른쪽 끝은 차례 테두리 전구(x 418) 안쪽에서 멈춘다.
+		var window := Rect2(292, top + 16, 110, step - 32)
+		draw_rect(window, head.darkened(0.25))
+		draw_rect(window, accent, false, 2.0)
+		_number(row.score, Vector2(window.end.x - 9, window.position.y + 8), window.size.y - 16, window.size.x - 18)
+		if i < rows.size() - 1 and i != active and i + 1 != active:
+			draw_rect(Rect2(22, top + step - 1, width - 44, 1), Color(accent, 0.35))
 	# 차례 줄의 LED 전구 테두리는 자식 층(_Bulbs → _marquee)이 이 위에 그린다.
 
 
@@ -196,8 +334,8 @@ func _marquee_area() -> Rect2:
 	var active := _active_index()
 	if active < 0:
 		return Rect2()
-	var step := minf(169.0, 518.0 / rows.size())
-	return Rect2(8, 98.0 + active * step + 4, CANVAS.x - 16, step - 8)
+	var step := _row_step()
+	return Rect2(14, ROWS_TOP + active * step + 4, CANVAS.x - 28, step - 8)
 
 
 ## 전광판 테두리: 직사각형 둘레에 LED 전구를 BULB_STEP 간격으로 박고 불을 돌린다(canvas = 전구 층).
@@ -263,25 +401,95 @@ static func _on_rect(area: Rect2, d: float) -> Vector2:
 	return area.position + Vector2(0, h - d)
 
 
-## 작은 과녁 그림(제목 옆).
-func _bull(center: Vector2, radius: float) -> void:
-	draw_circle(center, radius, Shapes.SUIT_GREEN)
-	draw_circle(center, radius * 0.72, IVORY)
-	draw_circle(center, radius * 0.5, Shapes.SUIT_RED)
-	draw_circle(center, radius * 0.2, IVORY)
+## 작은 과녁 그림(제목 옆): 황동 · 양피지 · 판 색 · 벌칙 색 과녁.
+func _bull(center: Vector2, radius: float, c: Dictionary) -> void:
+	draw_circle(center, radius, c.accent)
+	draw_circle(center, radius * 0.74, c.text)
+	draw_circle(center, radius * 0.5, c.row)
+	draw_circle(center, radius * 0.22, c.punish)
 
 
-## 두 줄 체크무늬 띠.
-func _checker(area: Rect2, cell: float, color: Color) -> void:
-	var count := int(area.size.x / cell)
-	for row in range(2):
-		for column in range(count):
-			if (row + column) % 2 == 0:
-				draw_rect(Rect2(area.position.x + column * cell, area.position.y + row * cell, cell, cell), color)
+## 자리 표식 하나(이름표와 같은 모양 · 에나멜 배지처럼): 바깥 테 + 자리 색 + 안쪽 옅은 테 + 도형 안 등수(rank 0 = 숫자 없음).
+## 1등은 바깥 테를 황동으로 두르고 위에 작은 왕관을 얹는다. 판 전체를 다시 그릴 때만 그린다.
+func _seat_mark(seat: int, center: Vector2, color: Color, c: Dictionary, rank: int) -> void:
+	var shape := posmod(seat, PlayerLook.SYMBOLS.size())
+	var first := rank == 1
+	draw_colored_polygon(Plates.SeatMark.outline_of(shape, center, MARK_RADIUS + MARK_EDGE + (1.0 if first else 0.0)),
+		c.accent if first else c.head)
+	draw_colored_polygon(Plates.SeatMark.outline_of(shape, center, MARK_RADIUS), color.lightened(0.12))
+	draw_polyline(_closed(Plates.SeatMark.outline_of(shape, center, MARK_RADIUS - 3.0)), Color(1, 1, 1, 0.3), 1.5, true)
+	if first:
+		_crown(center + Vector2(0, -MARK_RADIUS - MARK_EDGE - 6.0), c)
+	if rank > 0:
+		var digit: Array = MARK_DIGITS[shape]
+		_digit_center(str(rank), center + digit[1], int(digit[0]), MARK_INK)
+
+
+## 1등 왕관(세 봉우리 + 띠). bottom = 왕관 아래 가운데.
+func _crown(bottom: Vector2, c: Dictionary) -> void:
+	var w := CROWN_WIDTH * 0.5
+	var points := PackedVector2Array([bottom + Vector2(-w, 0), bottom + Vector2(-w, -7), bottom + Vector2(-w * 0.5, -3.5),
+		bottom + Vector2(0, -10), bottom + Vector2(w * 0.5, -3.5), bottom + Vector2(w, -7), bottom + Vector2(w, 0)])
+	draw_colored_polygon(_grow(points, bottom + Vector2(0, -4), 1.8), c.head)
+	draw_colored_polygon(points, c.accent)
+
+
+## 다각형을 기준점에서 바깥으로 px 만큼 키운다(왕관 테두리용 — 볼록에 가까운 작은 모양에만 쓴다).
+static func _grow(points: PackedVector2Array, from: Vector2, px: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for point in points:
+		result.append(point + (point - from).normalized() * px)
+	return result
+
+
+## 숫자 한 글자를 at(글자 가운데)에 맞춰 그린다 — 숫자 높이(글자 크기 × DIGIT_RATIO)로 세로 가운데를 맞춘다.
+func _digit_center(value: String, at: Vector2, pixels: int, tint: Color) -> void:
+	var font := Style.font("logo")
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	draw_string(font, at + Vector2(-width * 0.5, pixels * DIGIT_RATIO * 0.5), value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, tint)
+
+
+## 영문 간판 글꼴: lounge_style "logo"(영문 로고 · 숫자) + 자간 LATIN_SPACING.
+static func latin_font() -> Font:
+	if _latin == null:
+		_latin = FontVariation.new()
+		_latin.base_font = Style.font("logo")
+		_latin.spacing_glyph = LATIN_SPACING
+	return _latin
+
+
+## 가로 한 줄 다이아 사슬(머리띠 아래 장식). 판 전체를 다시 그릴 때만 그린다.
+func _diamonds(start: Vector2, length: float, gap: float, color: Color) -> void:
+	var count := int(length / gap)
+	for i in count + 1:
+		var at := start + Vector2(i * gap, 0)
+		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -3.5), at + Vector2(3.5, 0), at + Vector2(0, 3.5), at + Vector2(-3.5, 0)]), color)
+
+
+static func _closed(points: PackedVector2Array) -> PackedVector2Array:
+	var result := points.duplicate()
+	if not result.is_empty(): result.append(result[0])
+	return result
+
+
+func _text_center(value: String, baseline: Vector2, pixels: int, tint: Color, kind: String = "body") -> void:
+	_text_center_font(Style.font(kind), value, baseline, pixels, tint)
+
+
+func _text_center_font(font: Font, value: String, baseline: Vector2, pixels: int, tint: Color) -> void:
+	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	_text_font(font, value, baseline - Vector2(width * 0.5, 0), pixels, tint)
 
 
 func _text(value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1, kind: String = "body") -> void:
-	draw_string(Style.font(kind), baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
+	_text_font(Style.font(kind), value, baseline, pixels, tint, limit)
+
+
+## 글자 + 아래 짙은 그림자(판에 새긴 듯 — 멀리서도 글자 가장자리가 또렷하다).
+func _text_font(font: Font, value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1) -> void:
+	var shade := Color(colors().head.darkened(0.5), SHADOW_ALPHA * tint.a)
+	draw_string(font, baseline + TEXT_SHADOW, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, shade)
+	draw_string(font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
 
 
 func _number(value: String, right: Vector2, height: float, max_width: float) -> void:

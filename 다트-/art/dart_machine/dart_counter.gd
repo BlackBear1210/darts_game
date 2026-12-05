@@ -45,9 +45,8 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2) -> MeshInstance3D:
 	_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 	parent.add_child(_surface)
 	_surface.add_child(self)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_texture = _surface.get_texture()
+	# 멀리서도 숫자가 지글거리지 않게(밉맵 대신 여러 점 평균 — score_display.gd CRISP_SHADER).
+	var material := Display.crisp_material(_surface)
 	var quad := QuadMesh.new()
 	quad.size = dimensions
 	var screen := MeshInstance3D.new()

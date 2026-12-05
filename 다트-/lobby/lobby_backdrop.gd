@@ -110,7 +110,7 @@ func _make_viewport() -> SubViewport:
 	viewport.own_world_3d = true
 	viewport.gui_disable_input = true
 	Preferences.apply_3d_quality(viewport)
-	_last_quality = Preferences.quality
+	_last_quality = Preferences.render_key()
 	add_child(viewport)
 	return viewport
 
@@ -217,9 +217,9 @@ func _process(delta: float) -> void:
 			_build(_packed)
 		elif not _try_build():
 			return
-	if _last_quality != Preferences.quality:
+	if _last_quality != Preferences.render_key():
 		Preferences.apply_3d_quality(_viewport)
-		_last_quality = Preferences.quality
+		_last_quality = Preferences.render_key()
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_time += delta
 	# 내가 맞힌 자리를 잠깐 띄운 뒤 전광판을 대기 글로 되돌린다.

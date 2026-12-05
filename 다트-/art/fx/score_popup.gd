@@ -13,6 +13,8 @@ extends Node3D
 ## 쓰는 법: const ScorePopup = preload("res://art/fx/score_popup.gd") 후 ScorePopup.spawn(부모, 꽂힌 자리, 점수, 과녁 앞 방향)
 ## 2026-11-21: 점수는 소수 그대로 보인다(홀짝 ÷2 = 3.5 → "+3.5" — 예전엔 반올림해서 판정과 글자가 달랐다).
 ##   note = 한마디를 바꿔 끼운다(지뢰 "MINE!", 가로채기·반띵 "-20 TAKEN"). 글꼴이 영문 로고체라 영어로 쓴다.
+## 2026-12-05: tint = 점수 단계 색 대신 쓸 색(투명이면 안 씀) · stars = 점수와 상관없이 별가루를 튀긴다.
+##   벌칙에서 묶인 사람을 맞히면 "+5 HEADSHOT!"(빨강) · "+2 HIT!"(주황)으로 쓴다 — 예전에는 점수 0 이라 "MISS" 가 떴다.
 
 const BurstFx = preload("res://art/fx/burst_fx.gd")
 const LoungeStyle = preload("res://ui/lounge_style.gd")
@@ -49,17 +51,18 @@ var _travel: float = RISE
 
 
 ## 꽂힌 자리(at)에 점수 하나를 띄운다. normal = 과녁 앞쪽(던진 사람 쪽) 방향. bust = 버스트(점수가 차례 시작으로 돌아감).
-static func spawn(parent: Node, at: Vector3, points: float, normal: Vector3, bust := false, note := "", ceiling := INF) -> Node3D:
+static func spawn(parent: Node, at: Vector3, points: float, normal: Vector3, bust := false, note := "", ceiling := INF,
+		tint := Color(0, 0, 0, 0), stars := false) -> Node3D:
 	var popup := (load("res://art/fx/score_popup.gd") as GDScript).new() as Node3D
 	popup.name = "ScorePopup"
 	parent.add_child(popup)
 	popup.global_position = at + normal.normalized() * LIFT_FROM_BOARD + Vector3.UP * START_UP
-	popup.call("_build", points, bust, note)
+	popup.call("_build", points, bust, note, tint)
 	# 머리 여백이 좁으면 점수 글자가 아래로 흘러 천장 안에 남는다.
 	if popup.global_position.y + RISE + 0.48 > ceiling:
 		popup.global_position.y = minf(popup.global_position.y, ceiling - 0.48)
 		popup.set("_travel", -RISE)
-	if points >= 40 and not bust and DisplayServer.get_name() != "headless":
+	if (points >= 40 or stars) and not bust and DisplayServer.get_name() != "headless":
 		BurstFx.spawn(parent, "stars", at + normal.normalized() * 0.05, normal)
 	return popup
 
@@ -70,7 +73,7 @@ static func number_text(points: float) -> String:
 	return ("+" + shown) if points > 0.0 else shown
 
 
-func _build(points: float, bust: bool, note: String = "") -> void:
+func _build(points: float, bust: bool, note: String = "", tint := Color(0, 0, 0, 0)) -> void:
 	var tier: Array = TIERS[TIERS.size() - 1]
 	for row: Array in TIERS:
 		if points >= float(row[0]) or (points > 0.0 and int(row[0]) == 1):
@@ -81,6 +84,8 @@ func _build(points: float, bust: bool, note: String = "") -> void:
 	var text: String = number_text(points)
 	if not note.is_empty():
 		word = note
+	if tint.a > 0.0:
+		color = tint
 	if bust:
 		color = Color("ff4d4d")
 		word = "BUST"

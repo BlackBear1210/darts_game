@@ -21,8 +21,11 @@ var speed_scale: float = 1.0
 var darts: int = 0
 ## 이번 라운드에 다트에 맞은 횟수. MatchController.DART_HITS_TO_FALL(2)번이면 쓰러진다(래그돌) → 0 으로 돌아간다.
 var dart_hits: int = 0
-## 경기 끝 벌칙에서 과녁판에 묶인 채 몸에 맞은 횟수(2026-11-23). 토큰이 이 수만큼 깎인다.
+## 경기 끝 벌칙에서 과녁판에 묶인 채 몸에 맞은 횟수(2026-11-23)와 그중 머리(2026-12-05).
 var punish_hits: int = 0
+var punish_heads: int = 0
+## 벌칙에서 오간 토큰(2026-12-05): 묶인 꼴찌는 맞은 만큼 음수, 맞힌 사람은 가져온 만큼 양수(PlayerWallet.punish_tokens).
+var punish_tokens: int = 0
 var pending_card: int = -1
 ## 꺼내 든 카드의 손패 번호(hand 의 몇 번째). -1 = 안 꺼냄. 같은 종류가 여러 장이어도 부채의 어느 카드인지 알려 준다.
 var pending_slot: int = -1
@@ -87,11 +90,15 @@ static func unpack_effects(packed: Dictionary) -> Dictionary:
 
 
 func to_snapshot() -> Dictionary:
-	return {"peer_id": peer_id, "name": display_name, "seat": seat, "score": score, "bot": is_bot,
+	var data := {"peer_id": peer_id, "name": display_name, "seat": seat, "score": score, "bot": is_bot,
 		"board_values": layout.to_snapshot(), "bonus": bonus, "multiplier": multiplier, "hand": hand,
 		"speed_scale": speed_scale, "pending_card": pending_card, "pending_slot": pending_slot,
 		"card_effects": pack_effects(card_effects),
 		"darts": darts, "dart_hits": dart_hits, "punish_hits": punish_hits}
+	# 벌칙 때만 생기는 값은 0 이면 싣지 않는다(docs/개발_주의사항_렉과_핑.md — 기본값은 빼고 보낸다).
+	if punish_heads != 0: data.punish_heads = punish_heads
+	if punish_tokens != 0: data.punish_tokens = punish_tokens
+	return data
 
 
 static func from_snapshot(data: Dictionary) -> MatchPlayer:
@@ -114,4 +121,6 @@ static func from_snapshot(data: Dictionary) -> MatchPlayer:
 	player.darts = int(data.get("darts", 0))
 	player.dart_hits = int(data.get("dart_hits", 0))
 	player.punish_hits = int(data.get("punish_hits", 0))
+	player.punish_heads = int(data.get("punish_heads", 0))
+	player.punish_tokens = int(data.get("punish_tokens", 0))
 	return player

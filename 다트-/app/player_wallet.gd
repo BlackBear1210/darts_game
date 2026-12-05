@@ -7,10 +7,12 @@ extends RefCounted
 
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 
-## 순위 보상(1위부터). 꼴찌는 이 표를 쓰지 않고 벌칙에서 맞은 횟수로 깎는다.
+## 순위 보상(1위부터). 꼴찌는 이 표를 쓰지 않고 벌칙에서 맞은 만큼 깎인다.
 const REWARD_BY_RANK: Array[int] = [10, 5, 0]
-## 꼴찌가 벌칙에서 한 대 맞을 때마다 깎이는 토큰.
-const PUNISH_COST: int = 3
+## 벌칙 한 발의 토큰(2026-12-05 사용자 "머리 맞추면 토큰을 더 많이, 몸통은 적게").
+## 맞힌 사람이 묶인 꼴찌에게서 이만큼 가져온다(꼴찌 −, 맞힌 사람 +). 예전에는 부위와 상관없이 꼴찌만 한 대에 −3 이었다.
+const PUNISH_HEAD: int = 5
+const PUNISH_BODY: int = 2
 
 ## 꾸미기 물건 값. 칸 키 → 번호별 값(art/characters/player_outfit.gd SLOTS 와 같은 순서).
 ## 번호 0("없음" 또는 기본)은 늘 공짜다. 새 물건은 SLOTS 와 같이 **맨 뒤에** 붙인다.
@@ -86,12 +88,20 @@ static func buy(key: String, index: int) -> bool:
 	return true
 
 
+## 벌칙 한 발이 옮기는 토큰 수. part = BoardVictim.part 결과("head" · "body" · "").
+static func punish_tokens(part: String) -> int:
+	if part == "head":
+		return PUNISH_HEAD
+	return PUNISH_BODY if part == "body" else 0
+
+
 ## 경기 한 판의 토큰 변화. rank 는 1부터, is_loser 는 벌칙에 묶인 꼴찌인가,
-## punish_hits 는 그 벌칙에서 몸에 맞은 횟수다. 꼴찌는 순위 보상 대신 맞은 만큼만 깎인다(한 대도 안 맞으면 0).
-static func match_reward(rank: int, is_loser: bool, punish_hits: int) -> int:
+## punish_tokens 는 그 벌칙에서 오간 토큰(MatchPlayer.punish_tokens — 꼴찌는 맞은 만큼 음수, 맞힌 사람은 양수).
+## 꼴찌는 순위 보상 대신 맞은 만큼만 깎인다(한 대도 안 맞으면 0). 나머지는 순위 보상 + 맞혀서 가져온 토큰.
+static func match_reward(rank: int, is_loser: bool, punish_tokens: int) -> int:
 	if is_loser:
-		return -PUNISH_COST * maxi(punish_hits, 0)
-	return REWARD_BY_RANK[clampi(rank - 1, 0, REWARD_BY_RANK.size() - 1)]
+		return mini(punish_tokens, 0)
+	return REWARD_BY_RANK[clampi(rank - 1, 0, REWARD_BY_RANK.size() - 1)] + maxi(punish_tokens, 0)
 
 
 static func grant(amount: int) -> void:

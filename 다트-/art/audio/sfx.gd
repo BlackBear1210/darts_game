@@ -10,6 +10,10 @@ extends RefCounted
 ##           riffle(덱 섞기 촤라락) · deal(카드 한 장 휙 — 나눠 주기) — 2026-10-31 늦은 밤 카드 충전 라운드 연출(game/table/deck_show.gd)
 ##           shutter(롤 셔터 촤라락…쾅 — 2026-11-08 다트 머신 가림판 카드, art/dart_machine/roll_shutter.gd)
 
+## 2026-12-05 사용자 "소리 설정을 디테일하게": 소리마다 오디오 버스를 골라 설정의 종류별 볼륨을 따른다(ui/player_preferences.gd BUS_*).
+## bus 를 비우면 화면 소리(play) = 화면·메뉴 소리(Interface), 공간 소리(play_at) = 다트·경기 효과음(Game).
+## 라운지 소품·음식 철퍽은 Props, 투척선 부저·남은 시간 째깍은 Game 을 직접 넘긴다.
+const Preferences = preload("res://ui/player_preferences.gd")
 const SAMPLE_RATE := 22050
 ## 소리 종류별 길이(초). 처음 부를 때 GDScript 로 한 표본씩 합성해서 glass 0.07초 · riffle 0.025초처럼
 ## 그 프레임이 멈췄다(2026-12-02 측정 — 다 합치면 약 0.28초). 그래서 app/asset_warmup.gd 가 타이틀에서
@@ -31,26 +35,28 @@ static func stream(kind: String) -> AudioStream:
 
 
 ## 화면 소리(UI·1인칭). 다 재생하면 스스로 지운다.
-static func play(parent: Node, kind: String, volume_db: float = -6.0, pitch: float = 1.0) -> void:
+static func play(parent: Node, kind: String, volume_db: float = -6.0, pitch: float = 1.0, bus: StringName = &"") -> void:
 	if parent == null or not parent.is_inside_tree() or DisplayServer.get_name() == "headless":
 		return
 	var player := AudioStreamPlayer.new()
 	player.stream = stream(kind)
 	player.volume_db = volume_db
 	player.pitch_scale = pitch
+	player.bus = Preferences.bus(Preferences.BUS_UI if bus.is_empty() else bus)
 	parent.add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
 
 
 ## 공간 소리(방 안 위치에서 난다).
-static func play_at(parent: Node, kind: String, at: Vector3, volume_db: float = -4.0, pitch: float = 1.0) -> void:
+static func play_at(parent: Node, kind: String, at: Vector3, volume_db: float = -4.0, pitch: float = 1.0, bus: StringName = &"") -> void:
 	if parent == null or not parent.is_inside_tree() or DisplayServer.get_name() == "headless":
 		return
 	var player := AudioStreamPlayer3D.new()
 	player.stream = stream(kind)
 	player.volume_db = volume_db
 	player.pitch_scale = pitch
+	player.bus = Preferences.bus(Preferences.BUS_GAME if bus.is_empty() else bus)
 	player.max_distance = 22.0
 	parent.add_child(player)
 	player.global_position = at

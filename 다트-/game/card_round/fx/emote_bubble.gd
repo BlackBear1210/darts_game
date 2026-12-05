@@ -4,6 +4,7 @@ extends Node3D
 ## 캐릭터 자식으로 붙이고, 그 캐릭터와 같은 레이어로 그린다 → 내 말풍선은 내 화면에서 안 보인다(내 것은 피자판 쪽 2D 로 보여 준다).
 
 const EmoteArt = preload("res://game/card_round/fx/emote_art.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 
 ## 말풍선 높이(m, 머리 위 상태 글자보다 위), 떠 있는 시간(초), 그림 해상도(px).
 const HEIGHT: float = 2.78
@@ -53,6 +54,7 @@ func _ready() -> void:
 	var sound := AudioStreamPlayer3D.new()
 	sound.stream = EmoteArt.sound(index)
 	sound.unit_size = 6.0
+	sound.bus = Preferences.bus(Preferences.BUS_EMOTE)
 	add_child(sound)
 	sound.play()
 

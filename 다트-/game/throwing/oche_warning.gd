@@ -170,8 +170,7 @@ func show_state(delta: float, floor_level: int, me_over: bool, me_blocking: bool
 	if me_over and not _was_over_me:
 		_badge_hint.text = DEFAULT_HINT
 		_badge_hint.add_theme_color_override("font_color", HINT_COLOR)
-		if Preferences.sfx > 0.0:
-			Sfx.play(self, "buzzer", BUZZER_DB + linear_to_db(maxf(Preferences.sfx, 0.0001)), 1.25)
+		Sfx.play(self, "buzzer", BUZZER_DB, 1.25, Preferences.BUS_GAME)
 	_was_over_me = me_over
 	_badge_shown = lerpf(_badge_shown, 1.0 if me_over else 0.0, rate)
 	_place_badge()

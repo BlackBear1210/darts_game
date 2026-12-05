@@ -58,8 +58,13 @@ func _check_table_scene() -> void:
 	assert(table.board.global_position == TableView.BOARD_CENTER and table.board.scale.is_equal_approx(Vector3.ONE * TableView.BOARD_SCALE))
 	# TableView 가 만든 충돌 몸체에는 보이는 메시가 붙지 않는다(그림은 Pub 담당).
 	var bodies := 0
+	var guard: StaticBody3D = null
 	for child in table.get_children():
 		if child is StaticBody3D:
+			# 2026-12-05: 머신 위에 올라서지 못하게 하는 사람 전용 벽(층 값 4). 머신이 선 바닥 칸만 덮어 레인은 열려 있다 — 따로 본다.
+			if child.name == TableView.MACHINE_GUARD:
+				guard = child
+				continue
 			bodies += 1
 			assert(child.collision_layer != 4, "중앙 진입 제한벽이 남아 있으면 안 된다")
 			assert(child.find_children("*", "MeshInstance3D", true, false).is_empty())
@@ -69,6 +74,11 @@ func _check_table_scene() -> void:
 	# + 다트 머신 몸체 1(2026-11-07 — 과녁 면 0.12m 뒤부터 과녁 벽까지)
 	# + 펍 전용 가구(꾸미기 방 상자, TableView.pub_only_blocks — 오락실 테마에서는 꺼진다. 비스트로 테이블은 2026-11-21 삭제)
 	assert(bodies == 28 + TableView.decor_blocks().size() + TableView.pub_only_blocks().size(), "충돌 몸체 수 %d" % bodies)
+	assert(guard != null and guard.collision_layer == TableView.PLAYER_ONLY_LAYER, "머신 올라서기 막는 벽은 사람 전용 층")
+	assert(guard.find_children("*", "MeshInstance3D", true, false).is_empty())
+	# 벽 앞면이 머신 앞 발판(KICK_FRONT)보다 앞으로 나오면 레인(투척선 쪽)을 막는다.
+	var guard_box := (guard.get_child(0) as CollisionShape3D).shape as BoxShape3D
+	assert(guard.position.z + guard_box.size.z * 0.5 <= TableView.BOARD_CENTER.z + TableView.DartMachine.Pedestal.KICK_FRONT + 0.05, "머신 벽이 레인으로 나왔다")
 	# 고정 몸체 안에 움직이는 캐리지와 전자 가림판이 있다.
 	assert(table.machine.find_child("HorizontalCarriage", true, false) != null)
 	assert(table.machine.find_child("ContinuousCatchPan", true, false) is MeshInstance3D)

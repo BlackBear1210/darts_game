@@ -2,7 +2,17 @@ extends RefCounted
 ## 개인 표시 설정은 방 규칙과 분리한다. 화면 효과를 꺼도 점수·스턴 판정은 바뀌지 않는다.
 static var master: float = 0.8
 static var music: float = 0.5
+## 소품·장난 효과음(병 깨짐·통통 튐·음식 철퍽 — 라운지 소품). 예전 이름 "상호작용 효과음"이라 저장 키는 sfx 그대로다.
 static var sfx: float = 0.7
+## [2026-12-05 사용자 "소리 설정을 디테일하게"] 종류별 볼륨(0~1). 소리마다 곱하지 않고 오디오 버스(아래 BUS_*) 볼륨으로 건다.
+## 경기 효과음 = 다트 휙·꽂힘·카드·토큰·과녁 소리 · 화면 소리 = 메뉴·조준점·남은 시간 째깍 · 감정표현 = 이모트 소리.
+static var game_sfx: float = 0.8
+static var ui_sfx: float = 0.7
+static var emote_volume: float = 0.8
+## 창이 뒤로 가면(다른 창을 보면) 소리를 끈다.
+static var mute_unfocused: bool = false
+## 지금 게임 창이 앞에 있는가(app/main.gd 가 창 알림으로 바꾼다). 저장하지 않는다.
+static var window_focused: bool = true
 static var ui_scale: float = 1.0
 static var sensitivity: float = 1.0
 static var reticle_shape: int = 0
@@ -11,6 +21,9 @@ static var visual_effects: bool = true
 static var reduced_motion: bool = false
 static var fullscreen: bool = false
 static var quality: int = 1
+## 계단선 방지를 TAA(여러 장면을 겹쳐 깜빡임을 없앰)로 할지. 기본은 꺼짐 = SMAA(한 장면 안에서만 — 움직여도 번지지 않음).
+## 2026-12-05 사용자 "다트판·좌우 안내판이 뿌옇게 보여서 어지럽다" — 아래 apply_3d_quality 설명.
+static var smooth_aa: bool = false
 ## 상호작용·착석 키(F 또는 R). 2026-10-31: Q·E 는 카드 넘기기 전용이라 E 에서 F 로 옮기고 마시기는 좌클릭이 됐다.
 static var interact_key: int = KEY_F
 ## 음성 채팅(2026-11-01). network/voice_chat.gd 가 읽는다.
@@ -38,7 +51,7 @@ static var look: Dictionary = {}
 ## 아래 가운데 키 안내 칩·카드 쓰는 법 한 줄을 보일지(2026-11-21 사용자 요청 — 배그처럼 N 키로 숨기기). 저장된다.
 static var show_key_hints: bool = true
 static var loaded: bool = false
-const KEYS: Array[String] = ["master", "music", "sfx", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "interact_key",
+const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "interact_key",
 	"voice_enabled", "voice_mode", "voice_key", "voice_gain", "voice_sensitivity", "voice_volume", "input_device", "output_device"]
 
 static func load_saved() -> void:
@@ -49,12 +62,17 @@ static func load_saved() -> void:
 		master = clampf(float(file.get_value("audio", "master", 0.8)), 0, 1)
 		music = clampf(float(file.get_value("audio", "music", 0.5)), 0, 1)
 		sfx = clampf(float(file.get_value("audio", "sfx", 0.7)), 0, 1)
+		game_sfx = clampf(float(file.get_value("audio", "game_sfx", 0.8)), 0, 1)
+		ui_sfx = clampf(float(file.get_value("audio", "ui_sfx", 0.7)), 0, 1)
+		emote_volume = clampf(float(file.get_value("audio", "emote", 0.8)), 0, 1)
+		mute_unfocused = bool(file.get_value("audio", "mute_unfocused", false))
 		ui_scale = clampf(float(file.get_value("display", "ui_scale", 1.0)), 0.8, 1.3)
 		sensitivity = clampf(float(file.get_value("display", "sensitivity", 1.0)), 0.3, 2.0)
 		visual_effects = bool(file.get_value("display", "visual_effects", true))
 		reduced_motion = bool(file.get_value("display", "reduced_motion", false))
 		fullscreen = bool(file.get_value("display", "fullscreen", false))
 		quality = clampi(int(file.get_value("display", "quality", 1)), 0, 2)
+		smooth_aa = bool(file.get_value("display", "smooth_aa", false))
 		reticle_shape = clampi(int(file.get_value("display", "reticle_shape", 0)), 0, 1)
 		reticle_color = Color.from_string(str(file.get_value("display", "reticle_color", "ffe6ae")), Color("ffe6ae"))
 		reticle_color.a = 1.0
@@ -76,36 +94,74 @@ static func load_saved() -> void:
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
 	apply()
 
-## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검, 사용자 결정 "TAA 켜기").
-## 계단선 방지가 꺼져 있어 가는 물체·다트판 철사·바닥 이음선이 카메라가 조금만 움직여도 깜빡였다.
-## 내장 그래픽(AMD Radeon, 1920x1080, 기본 화질)에서 잰 GPU 시간·다트판 깜빡임(크게 바뀐 픽셀):
-##   없음 13.0ms 0.54% · FXAA/SMAA +1~2ms 0.35% · TAA +4ms 0.01% · MSAA 2배 +10ms · FSR2 +12ms.
-## 픽셀보다 가는 철사의 깜빡임은 여러 프레임을 겹치는 TAA 만 잡는다 → 기본·높음 = TAA, 가벼움 = FXAA(빠르기 우선).
-## '높음'은 성능 좋은 컴퓨터용(2026-11-30 사용자 결정 "배포하면 좋은 컴퓨터도 있다") — TAA 에 MSAA 4배를 더한다.
-## 내장 그래픽에는 무겁다(가벼움·기본을 쓰면 된다).
-## 줄여 그린 화면(가벼움 65%·기본 85%)은 단순히 늘리면 TAA 와 겹쳐 뿌옇다(사용자 "글자가 뿌옇다") → 선명하게 늘리는 FSR1(+1.9ms).
-## FSR2 는 TAA 와 함께 못 쓰고 무겁다(+12ms).
-const USE_TAA: Array[bool] = [false, true, true]
-const SCREEN_AA: Array[Viewport.ScreenSpaceAA] = [Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_DISABLED, Viewport.SCREEN_SPACE_AA_DISABLED]
+## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검 → 2026-12-05 다시 고침).
+## 2026-11-30: 계단선 방지가 꺼져 있어 가는 물체·다트판 철사가 깜빡였다 → 기본·높음 = TAA 로 했다.
+## 2026-12-05 사용자 "다트판·좌우 안내판(점수판·칠판)이 뿌옇게 보여서 어지럽다 · 잘 안 보인다":
+##   TAA 는 지난 장면들을 겹쳐 그린다 → 조준하며 마우스를 움직이는 동안 글자·숫자가 옆으로 번진다(투척선 1인칭에서 사진으로 확인).
+##   거기에 기본 화질은 85% 로 줄여 그린 뒤 늘려서(FSR1) 먼 글자가 더 흐렸다.
+##   → 기본 = 100% + SMAA(한 장면 안에서만 계단을 다듬는다 — 움직여도 번지지 않는다), 높음 = 100% + SMAA + MSAA 4배.
+##   이 노트북(MX450, 1600×900)에서 GPU 시간: 85%+TAA 8.8ms · 100%+SMAA 8.8ms · 100%+SMAA+MSAA4 9.1ms(차이 없음).
+##   가는 선이 조금 깜빡이는 게 더 싫으면 설정의 "부드럽게(TAA)"를 켠다(smooth_aa — 기본·높음만, 움직일 때 번짐이 돌아온다).
+## 가벼움은 그대로 65% + FXAA(빠르기 우선). 줄여 그린 화면은 FSR1 로 선명하게 늘린다(+1.9ms).
+const SCREEN_AA: Array[Viewport.ScreenSpaceAA] = [Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_SMAA, Viewport.SCREEN_SPACE_AA_SMAA]
 const MSAA: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_4X]
-const RENDER_SCALE: Array[float] = [0.65, 0.85, 1.0]
+const RENDER_SCALE: Array[float] = [0.65, 1.0, 1.0]
 
 ## 메뉴의 3D 배경과 옷장도 경기에서 고른 렌더 해상도를 따른다. 2D 글자는 원 해상도로 남는다.
-## turning_preview: 옷장 미리보기처럼 캐릭터가 빙글 도는 작은 화면 — TAA 잔상이 남지 않게 TAA 대신 SMAA 를 쓴다.
+## turning_preview: 옷장 미리보기처럼 캐릭터가 빙글 도는 작은 화면 — TAA 잔상이 남지 않게 늘 SMAA 를 쓴다.
 static func apply_3d_quality(viewport: Viewport, turning_preview: bool = false) -> void:
 	viewport.scaling_3d_scale = RENDER_SCALE[quality]
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if RENDER_SCALE[quality] < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.msaa_3d = MSAA[quality]
-	viewport.use_taa = USE_TAA[quality] and not turning_preview
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if USE_TAA[quality] and turning_preview else SCREEN_AA[quality]
+	var taa: bool = smooth_aa and quality > 0 and not turning_preview
+	viewport.use_taa = taa
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if taa else SCREEN_AA[quality]
+
+
+## 화질 설정이 바뀌었는지 보는 값(화질 · TAA). 화면들이 지난 값과 다를 때만 apply_3d_quality 를 다시 부른다.
+static func render_key() -> int:
+	return quality * 2 + int(smooth_aa)
 
 
 static func apply() -> void:
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master, 0.0001)))
-	AudioServer.set_bus_mute(0, master <= 0)
+	apply_audio()
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 	apply_devices()
+
+## 소리 종류별 오디오 버스(모두 Master 로 보낸다). 효과음 재생기(art/audio/sfx.gd)·주크박스·감정표현이 bus 로 고른다.
+const BUS_MUSIC: StringName = &"Music"
+const BUS_GAME: StringName = &"Game"
+const BUS_PROPS: StringName = &"Props"
+const BUS_UI: StringName = &"Interface"
+const BUS_EMOTE: StringName = &"Emote"
+
+
+## 볼륨을 버스에 건다. 소리를 낼 때마다 곱하지 않으므로 슬라이더를 움직이면 이미 나고 있는 소리도 바로 바뀐다.
+static func apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(master, 0.0001)))
+	AudioServer.set_bus_mute(0, master <= 0 or (mute_unfocused and not window_focused))
+	for pair: Array in [[BUS_MUSIC, music], [BUS_GAME, game_sfx], [BUS_PROPS, sfx], [BUS_UI, ui_sfx], [BUS_EMOTE, emote_volume]]:
+		var index: int = ensure_bus(pair[0])
+		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(float(pair[1]), 0.0001)))
+		AudioServer.set_bus_mute(index, float(pair[1]) <= 0.0)
+
+
+## 재생기에 걸 버스 이름. 아직 없으면(설정을 읽기 전 · 시험 도구) Master 로 낸다 — 없는 이름을 걸면 Godot 가 경고를 찍는다.
+static func bus(bus_name: StringName) -> StringName:
+	return bus_name if AudioServer.get_bus_index(bus_name) >= 0 else &"Master"
+
+
+## 버스가 없으면 맨 뒤에 만들어 Master 로 보낸다. 버스 번호를 돌려준다.
+static func ensure_bus(bus_name: StringName) -> int:
+	var index: int = AudioServer.get_bus_index(bus_name)
+	if index < 0:
+		AudioServer.add_bus()
+		index = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(index, bus_name)
+		AudioServer.set_bus_send(index, &"Master")
+	return index
+
 
 ## 마이크·스피커 장치. 저장한 장치가 빠져 있으면(헤드셋을 뺐을 때) 기본 장치로 돌아간다.
 static func apply_devices() -> void:
@@ -127,12 +183,17 @@ static func save() -> void:
 	file.set_value("audio", "master", master)
 	file.set_value("audio", "music", music)
 	file.set_value("audio", "sfx", sfx)
+	file.set_value("audio", "game_sfx", game_sfx)
+	file.set_value("audio", "ui_sfx", ui_sfx)
+	file.set_value("audio", "emote", emote_volume)
+	file.set_value("audio", "mute_unfocused", mute_unfocused)
 	file.set_value("display", "ui_scale", ui_scale)
 	file.set_value("display", "sensitivity", sensitivity)
 	file.set_value("display", "visual_effects", visual_effects)
 	file.set_value("display", "reduced_motion", reduced_motion)
 	file.set_value("display", "fullscreen", fullscreen)
 	file.set_value("display", "quality", quality)
+	file.set_value("display", "smooth_aa", smooth_aa)
 	file.set_value("display", "reticle_shape", reticle_shape)
 	file.set_value("display", "reticle_color", reticle_color.to_html(false))
 	file.set_value("display", "key_hints", show_key_hints)

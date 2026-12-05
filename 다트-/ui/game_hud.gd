@@ -194,9 +194,9 @@ func _process(_delta: float) -> void:
 	if state.punish_target != 0 and state.phase in MatchController.DART_PHASES:
 		var tied: MatchPlayer = state.find_player(state.punish_target)
 		if state.punish_target == id:
-			seat_text = "벌칙 · 과녁판에 묶였어요 — A · D 로 판 돌리는 방향 바꾸기 · 한 대 맞을 때마다 토큰 −%d" % PlayerWallet.PUNISH_COST
+			seat_text = "벌칙 · 과녁판에 묶였어요 — A · D 로 판 돌리는 방향 바꾸기 · 머리 맞으면 토큰 −%d · 몸통 −%d" % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]
 		else:
-			seat_text = "벌칙 · %s 가 과녁판에 묶여 돌고 있어요" % (tied.display_name if tied != null else "꼴찌")
+			seat_text = "벌칙 · %s 가 과녁판에 묶여 돌고 있어요 — 머리 +%d · 몸통 +%d 토큰" % [tied.display_name if tied != null else "꼴찌", PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]
 	var throw_status: String = "투척 가능: 왼쪽 버튼을 누르고 놓으세요"
 	if state.phase == MatchState.Phase.FINISHED:
 		throw_status = "경기 종료"
@@ -252,8 +252,8 @@ func ranking_text() -> String:
 	for row: Dictionary in state.ranking():
 		var player: MatchPlayer = row.player
 		var punished: bool = player.peer_id == state.punish_target
-		var tokens: int = PlayerWallet.match_reward(int(row.rank), punished, player.punish_hits)
-		var tail: String = "벌칙 %d대 · 토큰 %+d" % [player.punish_hits, tokens] if punished else "토큰 %+d" % tokens
+		var tokens: int = PlayerWallet.match_reward(int(row.rank), punished, player.punish_tokens)
+		var tail: String = "벌칙 %d대(머리 %d) · 토큰 %+d" % [player.punish_hits, player.punish_heads, tokens] if punished else "토큰 %+d" % tokens
 		lines.append("%d위  %s  %.1f점  ·  %s" % [int(row.rank), player.display_name, player.score, tail])
 	lines.append("")
 	lines.append("내 토큰 %d개 (이번 판 %+d)" % [PlayerWallet.tokens, game.token_change])

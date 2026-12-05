@@ -9,6 +9,7 @@ extends Control
 
 const Style = preload("res://ui/lounge_style.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 const EffectIcons = preload("res://ui/effect_icons.gd")
 
 ## 이 초 이하면 급하다(빨강 · 맥박), 이 초부터 째깍 소리.
@@ -63,7 +64,7 @@ func show_state(round_number: int, total_rounds: int, phase: String, seconds: fl
 	var whole: int = ceili(_left)
 	if whole <= TICK_SECONDS and whole > 0 and whole != _last_tick:
 		_last_tick = whole
-		Sfx.play(self, "tick", -10.0, 1.0 + (TICK_SECONDS - whole) * 0.08)
+		Sfx.play(self, "tick", -10.0, 1.0 + (TICK_SECONDS - whole) * 0.08, Preferences.BUS_GAME)
 	queue_redraw()
 
 

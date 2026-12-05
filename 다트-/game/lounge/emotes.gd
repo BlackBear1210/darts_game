@@ -10,6 +10,7 @@ const EmoteWheel = preload("res://game/card_round/ui/emote_wheel.gd")
 const EmoteBubble = preload("res://game/card_round/fx/emote_bubble.gd")
 const EmoteArt = preload("res://game/card_round/fx/emote_art.gd")
 const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 
 ## 한 사람이 감정을 다시 보낼 수 있는 간격(초). 도배 방지.
 const EMOTE_GAP: float = 1.0
@@ -175,6 +176,7 @@ func show_emote(peer: int, index: int) -> void:
 		var sound := AudioStreamPlayer.new()
 		sound.stream = EmoteArt.sound(index)
 		sound.volume_db = -6.0
+		sound.bus = Preferences.bus(Preferences.BUS_EMOTE)
 		add_child(sound)
 		sound.finished.connect(sound.queue_free)
 		sound.play()

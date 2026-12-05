@@ -34,21 +34,31 @@ func _body_shape() -> void:
 	assert(not BoardVictim.hit(Vector2(0.9, 0.0)), "벌린 팔 쪽(몸통 밖)은 빗나감")
 	assert(not BoardVictim.hit(Vector2(0.0, BoardVictim.HEAD_Y + BoardVictim.HEAD_RADIUS + 0.05)), "머리 위는 빗나감")
 	assert(not BoardVictim.hit(Vector2.INF), "판에 안 꽂힌 발은 빗나감")
+	# 2026-12-05: 부위 — 머리 원 · 몸통 사각형(다리 포함) · 빗나감.
+	assert(BoardVictim.part(Vector2(0.0, BoardVictim.HEAD_Y)) == "head", "머리 한가운데 = head")
+	assert(BoardVictim.part(Vector2(0.0, 0.0)) == "body", "가슴 = body")
+	assert(BoardVictim.part(Vector2(0.0, BoardVictim.FEET_Y + 0.01)) == "body", "발밑 = body")
+	assert(BoardVictim.part(Vector2(0.9, 0.0)) == "", "몸통 밖 = 빗나감")
 	# 몸은 과녁 뒤판(BoardArt.BACKING_RATIO) 안에 들어가야 던질 수 있다.
 	assert(BoardVictim.HEAD_Y + BoardVictim.HEAD_RADIUS < BoardView.BoardArt.BACKING_RATIO, "머리가 뒤판 밖으로 나가면 맞힐 수 없다")
 	assert(absf(BoardVictim.FEET_Y) < BoardView.BoardArt.BACKING_RATIO, "발도 뒤판 안")
 
 
-## 사용자 확정 규칙: 1등 +10 · 2등 +5 · 3등 0 · 꼴찌는 벌칙에서 맞은 횟수 × 3 차감(빚도 가능).
+## 사용자 확정 규칙: 1등 +10 · 2등 +5 · 3등 0.
+## 벌칙(2026-12-05 사용자 "머리 맞추면 토큰을 더 많이, 몸통은 적게"): 묶인 꼴찌를 맞히면 머리 5 · 몸통 2 를 꼴찌에게서 가져온다(빚도 가능).
 func _token_rules() -> void:
+	assert(PlayerWallet.punish_tokens("head") == 5 and PlayerWallet.punish_tokens("body") == 2, "머리 5 · 몸통 2")
+	assert(PlayerWallet.punish_tokens("") == 0, "빗나가면 0")
+	assert(PlayerWallet.punish_tokens("head") > PlayerWallet.punish_tokens("body"), "머리가 몸통보다 많다")
 	assert(PlayerWallet.match_reward(1, false, 0) == 10, "1등 +10")
 	assert(PlayerWallet.match_reward(2, false, 0) == 5, "2등 +5")
 	assert(PlayerWallet.match_reward(3, false, 0) == 0, "3등 0")
 	assert(PlayerWallet.match_reward(4, false, 0) == 0, "벌칙을 안 받은 4등은 0")
 	assert(PlayerWallet.match_reward(4, true, 0) == 0, "한 대도 안 맞으면 깎이지 않는다")
-	assert(PlayerWallet.match_reward(4, true, 1) == -3, "한 대 = −3")
-	assert(PlayerWallet.match_reward(4, true, 6) == -18, "여섯 대 = −18")
-	assert(PlayerWallet.match_reward(2, true, 2) == -6, "3인·2인 경기의 꼴찌도 같은 규칙")
+	assert(PlayerWallet.match_reward(4, true, -5) == -5, "머리 한 대 = −5")
+	assert(PlayerWallet.match_reward(4, true, -12) == -12, "머리 둘 + 몸통 하나 = −12")
+	assert(PlayerWallet.match_reward(2, false, 7) == 12, "2등이 머리·몸통을 맞혔으면 5 + 7")
+	assert(PlayerWallet.match_reward(4, true, 3) == 0, "꼴찌 몫이 양수로 와도 보상은 없다")
 
 
 ## 값표는 꾸미기 칸 목록과 길이가 같아야 한다(물건을 늘릴 때 둘 다 고치게).
@@ -129,19 +139,39 @@ func _punish_flow() -> void:
 	for player in controller.state.players:
 		if player.peer_id != loser.peer_id:
 			assert(player.darts == 2, "4인 = 한 사람 2발")
-	# 셋이 2발씩: 첫 발은 가슴(명중), 둘째 발은 판 밖(빗나감).
+	# 셋이 2발씩: 첫 사람 첫 발은 머리, 나머지 첫 발은 가슴(명중), 둘째 발은 판 밖(빗나감).
 	var thrown: int = 0
+	var first: MatchPlayer = controller.state.active_player()
 	while controller.state.phase != MatchState.Phase.FINISHED and thrown < 20:
 		assert(controller.state.active_player().peer_id != loser.peer_id, "벌칙 중 묶인 사람 차례가 오면 안 된다")
 		var aim := Vector2(0.0, 0.0) if thrown % 2 == 0 else Vector2(3.0, 3.0)
+		if thrown == 0:
+			aim = Vector2(0.0, BoardVictim.HEAD_Y)
 		_land(controller, aim)
+		if thrown == 0:
+			assert(str(controller.state.last_hit.get("punish_part", "")) == "head", "머리 맞은 발은 last_hit 에 head 로 남는다(MISS 대신 HEADSHOT!)")
+		elif thrown % 2 == 0:
+			assert(str(controller.state.last_hit.get("punish_part", "")) == "body", "가슴 맞은 발은 body")
+		else:
+			assert(not controller.state.last_hit.has("punish_part"), "빗나간 발은 부위가 없다(MISS)")
 		thrown += 1
 		await process_frame
 	assert(controller.state.phase == MatchState.Phase.FINISHED, "한 바퀴를 다 돌면 경기가 끝난다")
 	assert(thrown == 6, "총 6발이어야 한다(3명 × 2발) · 실제 %d발" % thrown)
-	assert(loser.punish_hits == 3, "가슴에 꽂힌 3발만 센다 · 실제 %d" % loser.punish_hits)
+	assert(loser.punish_hits == 3, "몸에 꽂힌 3발만 센다 · 실제 %d" % loser.punish_hits)
+	assert(loser.punish_heads == 1, "그중 머리 1발 · 실제 %d" % loser.punish_heads)
 	assert(controller.state.punish_target == loser.peer_id, "결과 화면이 읽도록 묶였던 사람은 남긴다")
-	assert(PlayerWallet.match_reward(4, true, loser.punish_hits) == -9, "3대 맞았으니 −9")
+	assert(loser.punish_tokens == -9, "머리 5 + 몸통 2 + 몸통 2 = −9 · 실제 %d" % loser.punish_tokens)
+	assert(PlayerWallet.match_reward(4, true, loser.punish_tokens) == -9, "꼴찌 −9")
+	assert(first.punish_tokens == 5, "머리를 맞힌 사람이 5 를 가져온다 · 실제 %d" % first.punish_tokens)
+	var gained: int = 0
+	for player in controller.state.players:
+		if player.peer_id != loser.peer_id:
+			gained += player.punish_tokens
+	assert(gained == 9, "꼴찌가 잃은 만큼 나머지가 가져온다 · 실제 %d" % gained)
+	# 스냅샷으로 오가도 그대로(다른 화면의 결과표).
+	var copy: MatchPlayer = MatchPlayer.from_snapshot(loser.to_snapshot())
+	assert(copy.punish_tokens == -9 and copy.punish_heads == 1, "스냅샷에 벌칙 토큰·머리 수가 실린다")
 	controller.queue_free()
 	await process_frame
 

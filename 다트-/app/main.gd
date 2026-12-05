@@ -38,6 +38,13 @@ var _loading_covered: bool = false
 var _warmup_started: bool = false
 
 
+## 창이 앞에 있는지(2026-12-05 설정 "창이 뒤에 있으면 소리 끄기"). 켜 두지 않았으면 소리는 그대로다.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		Preferences.window_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
+		Preferences.apply_audio()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	# 2026-11-29: 글꼴을 따로 안 정한 HUD·로비·맵 안 3D 글자도 주아(본문 글꼴)로 보이게 한다.

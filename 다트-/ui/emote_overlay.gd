@@ -16,6 +16,7 @@ func _ready() -> void:
 	set_process(false)
 	_sound = AudioStreamPlayer.new()
 	_sound.volume_db = -20.0
+	_sound.bus = preload("res://ui/player_preferences.gd").bus(&"Emote")
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = 8000

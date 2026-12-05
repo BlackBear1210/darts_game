@@ -1226,8 +1226,8 @@ func _process(delta: float) -> void:
 			_screen_fx.drowsy = Preferences.visual_effects and bool(local.identity.card_effects.get("drowsy", false))
 			_screen_fx.penalty = (3 if amount > 1.4 else int(local.identity.card_effects.get("hit_penalty", 0))) if Preferences.visual_effects else 0
 			if Preferences.visual_effects and not Preferences.reduced_motion: camera.rotation.z += sin(Time.get_ticks_msec() / 800.0) * _screen_fx.sway * 0.035
-		if _last_quality != Preferences.quality:
-			_last_quality = Preferences.quality
+		if _last_quality != Preferences.render_key():
+			_last_quality = Preferences.render_key()
 			Preferences.apply_3d_quality(get_viewport())
 		for actor: PlayerView in actors.values():
 			var identity: RoomPlayer = session.room.find_player(actor.identity.peer_id)
@@ -1445,7 +1445,7 @@ func _claim_tokens() -> void:
 		var player: MatchPlayer = row.player
 		if player.peer_id != controller.local_peer_id:
 			continue
-		token_change = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_hits)
+		token_change = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_tokens)
 		PlayerWallet.grant(token_change)
 		_send_tokens("match")
 		return
@@ -1489,7 +1489,7 @@ func _settle_bot_tokens(state: MatchState) -> void:
 		if actor == null or not actor.identity.is_bot:
 			continue
 		var before: int = int(token_counts.get(player.peer_id, _bot_start_tokens(player.peer_id)))
-		var change: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_hits)
+		var change: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_tokens)
 		token_counts[player.peer_id] = clampi(before + change, -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
 		reasons[player.peer_id] = "match"
 	if not reasons.is_empty():
@@ -1536,6 +1536,7 @@ func _apply_tokens(data: Dictionary) -> void:
 
 ## 과녁(또는 벽)에 꽂힌 한 발의 점수를 그 자리에 3D 글자로 띄운다. 판정은 방장이 이미 끝냈다(MatchState.last_hit = 결과).
 ## 몸에 막힌 발(별이 뜬다)·다트 없음/시간 초과 기록(request_id ≤ 0, 꽂힌 자리 없음)은 띄우지 않는다.
+## 벌칙에서 묶인 사람을 맞힌 발(punish_part)은 점수 0 이지만 "MISS" 대신 가져온 토큰을 띄운다(2026-12-05 사용자 "사람 맞추면 hit가 아니라 miss가 뜸").
 func _show_score_popup(hit: Dictionary) -> void:
 	var key := "%s:%s:%s" % [controller.state.match_id, hit.get("request_id", 0), hit.get("peer_id", 0)]
 	if not _score_popups_ready:
@@ -1551,6 +1552,12 @@ func _show_score_popup(hit: Dictionary) -> void:
 		if int(flight.get("victim", 0)) != 0 or not str(flight.get("npc_victim", "")).is_empty():
 			return
 	if DisplayServer.get_name() == "headless" or table == null or table.board == null:
+		return
+	var punish_part: String = str(hit.get("punish_part", ""))
+	if not punish_part.is_empty():
+		var head: bool = punish_part == "head"
+		ScorePopup.spawn(self, hit.target, float(PlayerWallet.punish_tokens(punish_part)), table.board.global_basis.z, false,
+			"HEADSHOT!" if head else "HIT!", TableView.CEILING_HEIGHT, Color("ff4d6d") if head else Color("ff9a3d"), head)
 		return
 	var bust: bool = str(hit.get("reason", "")).begins_with("버스트")
 	# 지뢰를 밟았거나(지뢰 심기) 점수를 뺏겼으면(가로채기·반띵) 한마디를 바꿔 "MISS"로 보이지 않게 한다(2026-11-21).

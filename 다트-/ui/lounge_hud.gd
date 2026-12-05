@@ -903,7 +903,7 @@ func _update_prompt() -> void:
 		pairs = [["✦", "잠깐 어질어질…"]]
 	# 벌칙으로 과녁판에 묶인 동안에는 A·D 가 판을 돌리는 방향이다(2026-11-23).
 	if game.strapped_id == game.controller.local_peer_id:
-		pairs = [["A / D", "판 돌리는 방향 바꾸기"], ["✦", "맞을 때마다 토큰 −%d" % PlayerWallet.PUNISH_COST]]
+		pairs = [["A / D", "판 돌리는 방향 바꾸기"], ["✦", "머리 −%d · 몸통 −%d 토큰" % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]]]
 	# 행동 후보는 실행 가능한 순서다. 충전 중에는 고정 문구와 충전 막대만 갱신한다.
 	if game.throw_input.charging and not stunned:
 		pairs = [["놓기", "다트 발사"], ["우클릭", "취소"]]
@@ -980,7 +980,7 @@ func _update_result() -> void:
 	var countdown: bool = game.controller.room_settings.win_mode == 2
 	players.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.score < b.score if countdown else a.score > b.score)
 	var key := PackedStringArray()
-	for player in players: key.append("%s|%.1f|%d" % [player.display_name, player.score, player.punish_hits])
+	for player in players: key.append("%s|%.1f|%d|%d" % [player.display_name, player.score, player.punish_hits, player.punish_tokens])
 	key.append("%d|%d" % [PlayerWallet.tokens, game.token_change])
 	var joined := ",".join(key)
 	if joined == _result_key: return
@@ -994,10 +994,10 @@ func _update_result() -> void:
 		var line: HBoxContainer = ScoreList.row(player, rank == 1, player.peer_id == game.controller.local_peer_id, "%d위" % rank, 44.0)
 		# 토큰(2026-11-23): 점수 오른쪽에 이번 판 변화. 벌칙에 묶였던 사람은 맞은 횟수도 같이 적는다.
 		var punished: bool = player.peer_id == state.punish_target
-		var change: int = PlayerWallet.match_reward(rank, punished, player.punish_hits)
+		var change: int = PlayerWallet.match_reward(rank, punished, player.punish_tokens)
 		var text: String = "%+d토큰" % change
 		if punished:
-			text = "벌칙 %d대  %+d토큰" % [player.punish_hits, change]
+			text = "벌칙 %d대(머리 %d)  %+d토큰" % [player.punish_hits, player.punish_heads, change]
 		var tag := Style.hud_label(line, text, 19, Style.PINK if change < 0 else Style.MINT)
 		tag.custom_minimum_size.x = 150
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

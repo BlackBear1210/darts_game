@@ -9,6 +9,9 @@ const Preferences = preload("res://ui/player_preferences.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const VoiceChat = preload("res://network/voice_chat.gd")
+const Sfx = preload("res://art/audio/sfx.gd")
+## 소리 막대를 끄는 동안 들려주는 견본 소리 간격(ms) — 막대를 끌면 값이 한 칸마다 바뀌므로 너무 자주 나지 않게.
+const PREVIEW_GAP_MS: int = 180
 var session: NetworkSession
 ## 경기 화면(개발자 탭의 카드 시험대·경기 조작이 쓴다). 로비에서 열면 null 이다.
 var game: GameView
@@ -22,6 +25,8 @@ var _draft: RoomSettings
 var _note: Label
 ## 음성 채팅 마이크 테스트 막대(개인 설정 탭에 있을 때만).
 var _meter: VoiceMeter
+## 마지막으로 견본 소리를 낸 시각(ms).
+var _preview_at: int = -PREVIEW_GAP_MS
 
 
 ## 마이크 테스트 막대: 지금 마이크 크기(채움) + 음성 감지 문턱(금색 세로줄). 말하기 조건을 넘으면 청록, 아니면 회색.
@@ -191,16 +196,16 @@ func _personal() -> void:
 	wallet.add_child(amount)
 	Style.label(amount, "가진 토큰 %d개" % PlayerWallet.tokens, 30, Style.BURGUNDY if PlayerWallet.tokens < 0 else Style.CARD_INK)
 	Style.coin(amount, 30)
-	var wallet_note := Style.label(wallet, "경기 순위로 번다 · 1등 +10 · 2등 +5 · 3등 0 · 꼴찌는 벌칙에서 맞은 횟수 × %d 차감(빚도 가능). 라운지 꾸미기 방에서 모자·안경·옷 같은 물건을 산다. 테이블 위 코인 더미로 서로의 토큰이 보인다." % PlayerWallet.PUNISH_COST, 16, Color(Style.CARD_INK, 0.75))
+	var wallet_note := Style.label(wallet, "경기 순위로 번다 · 1등 +10 · 2등 +5 · 3등 0 · 경기 끝 벌칙에서 과녁판에 묶인 꼴찌를 맞히면 머리 +%d · 몸통 +%d 를 꼴찌에게서 가져온다(빚도 가능). 라운지 꾸미기 방에서 모자·안경·옷 같은 물건을 산다. 테이블 위 코인 더미로 서로의 토큰이 보인다." % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY], 16, Color(Style.CARD_INK, 0.75))
 	wallet_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	Style.section(_body, "사운드", Style.PINK)
-	Style.row(_body, "전체 볼륨 %", _slider(Preferences.master * 100, 0, 100, 5, func(v: float) -> void: Preferences.master = v / 100; Preferences.apply()))
-	Style.row(_body, "주크박스 음악 %", _slider(Preferences.music * 100, 0, 100, 5, func(v: float) -> void: Preferences.music = v / 100))
-	Style.row(_body, "상호작용 효과음 %", _slider(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void: Preferences.sfx = v / 100))
+	_sound_section()
 	_voice_section()
 	Style.section(_body, "그래픽 · UI", Style.MINT)
 	Style.row(_body, "전체 화면", Style.toggle(Preferences.fullscreen, func(v: bool) -> void: Preferences.fullscreen = v))
 	Style.row(_body, "그래픽 품질", Style.select(["가벼움", "기본", "높음"], Preferences.quality, func(v: int) -> void: Preferences.quality = v))
+	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.
+	Style.row(_body, "계단선 방지", Style.select(["선명하게", "부드럽게"], int(Preferences.smooth_aa), func(v: int) -> void: Preferences.smooth_aa = v == 1))
+	Style.label(_body, "선명하게 = 움직여도 글자·과녁이 번지지 않아요. 부드럽게 = 가는 선이 덜 깜빡이지만 고개를 돌릴 때 살짝 번져요(가벼움 화질에선 안 써요).", 16, Style.MUTED)
 	Style.row(_body, "경기 HUD 크기 %", Style.number(Preferences.ui_scale * 100, 80, 130, 10, func(v: float) -> void: Preferences.ui_scale = v / 100))
 	Style.row(_body, "카드 시각 효과", Style.toggle(Preferences.visual_effects, func(v: bool) -> void: Preferences.visual_effects = v))
 	Style.row(_body, "움직임 줄이기", Style.toggle(Preferences.reduced_motion, func(v: bool) -> void: Preferences.reduced_motion = v))
@@ -217,6 +222,45 @@ func _personal() -> void:
 			_note.text = "개발자 모드를 %s. 설정을 닫았다 다시 열면 개발자 탭이 보여요." % ("켰어요" if v else "껐어요")))
 		Style.label(_body, "방장이면 설정에 「개발자」 탭이 생겨요 — 카드 시험대와 경기 조작. 경기 중 F1 봇 화면 · F2 다음 봇 · F3 턴 종료 · F4 선택 봇 차례.", 16, Style.MUTED)
 	Style.label(_body, "WASD 이동 · Enter 참여 · A/D 훔쳐보기 · S 의자 회전 · 병·캡슐 들고 좌클릭 = 마시기·열기\n다트 턴 중 Q·E / 1–7 카드 꺼내기 · F 사용 · T 감정표현\nTab 플레이어 목록 · 사람마다 목소리 볼륨(Tab 지목 카드를 들었을 땐 Tab = 대상 바꾸기)", 17, Style.MUTED)
+
+## 사운드(2026-12-05 사용자 "소리 설정 - 디테일하게 할 수 있게 여러 항목 추가").
+## 종류마다 오디오 버스 하나(Preferences.BUS_*) — 막대를 움직이면 이미 나고 있는 소리도 바로 바뀌고, 그 종류의 견본 소리가 난다.
+func _sound_section() -> void:
+	Style.section(_body, "사운드", Style.PINK)
+	Style.row(_body, "전체 볼륨 %", _slider(Preferences.master * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.master = v / 100
+		_sound_changed(Preferences.BUS_UI, "coin")))
+	Style.row(_body, "음악 · 주크박스 %", _slider(Preferences.music * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.music = v / 100
+		_sound_changed(&"", "")))
+	Style.row(_body, "다트 · 경기 효과음 %", _slider(Preferences.game_sfx * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.game_sfx = v / 100
+		_sound_changed(Preferences.BUS_GAME, "thunk")))
+	Style.row(_body, "소품 · 장난 효과음 %", _slider(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.sfx = v / 100
+		_sound_changed(Preferences.BUS_PROPS, "bounce")))
+	Style.row(_body, "화면 · 메뉴 소리 %", _slider(Preferences.ui_sfx * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.ui_sfx = v / 100
+		_sound_changed(Preferences.BUS_UI, "deal")))
+	Style.row(_body, "감정표현 소리 %", _slider(Preferences.emote_volume * 100, 0, 100, 5, func(v: float) -> void:
+		Preferences.emote_volume = v / 100
+		_sound_changed(Preferences.BUS_EMOTE, "pop_up")))
+	Style.row(_body, "창이 뒤에 있으면 소리 끄기", Style.toggle(Preferences.mute_unfocused, func(v: bool) -> void:
+		Preferences.mute_unfocused = v
+		Preferences.apply_audio()))
+	Style.label(_body, "다트 · 경기 = 다트 휙·꽂힘·카드·토큰·투척선 부저·남은 시간 째깍
+소품 · 장난 = 병·공·음식 던지기와 화면에 묻는 소리 · 화면 · 메뉴 = 타이틀 카드·조준 다트
+다른 사람 목소리는 아래 음성 채팅에서.", 16, Style.MUTED)
+
+
+## 소리 막대가 움직였다: 버스 볼륨을 바로 걸고, 그 종류의 견본 소리를 짧게 낸다(너무 잦지 않게 PREVIEW_GAP_MS).
+func _sound_changed(bus: StringName, sample: String) -> void:
+	Preferences.apply_audio()
+	if sample.is_empty() or Time.get_ticks_msec() - _preview_at < PREVIEW_GAP_MS:
+		return
+	_preview_at = Time.get_ticks_msec()
+	Sfx.play(self, sample, -8.0, 1.0, bus)
+
 
 ## 음성 채팅(2026-11-01): 방식·키·장치·감도 + 마이크 테스트. 사람마다 볼륨은 경기 중 Tab 목록에서.
 func _voice_section() -> void:

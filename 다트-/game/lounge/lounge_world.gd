@@ -213,6 +213,22 @@ var _sent_state: Array = []
 var _sent_at: float = -100.0
 var _projectiles: Array[Dictionary] = []
 var _elapsed: float = 0.0
+## [2026-12-05 사용자 "투척(술·음식·큐대·당구공) 물건이 날아가는 모션이 살짝 뚝뚝 끊김"] 날아가는 소품을 매끄럽게 보인다.
+##   원인 ① 방장: 물리는 초당 60번 걷는데 화면은 그 사이에도 그린다 → 걸음이 없는 프레임은 멈춰 보였다.
+##        → 지난 걸음 자리(projectile.prev) ~ 지금 자리를 그 프레임의 비율(get_physics_interpolation_fraction)로 섞는다.
+##   원인 ② 손님: 방장이 0.1초마다 보내는 자리만 받아 따라갔다(0.1초마다 한 칸씩 툭툭). 회전 각도도 0.1초마다 바뀌었다.
+##        → 방장이 자리와 함께 속도(fly)를 보내고, 손님은 받은 뒤 흐른 시간만큼 포물선으로 이어 그린다(_predict_flight).
+##           새 꾸러미가 오면 예측과의 차이(_fly_error)를 짧게 녹인다 · 회전은 각 화면이 날아가는 속도로 돌린다(_shown_spin).
+##        튕김·멈춤·맞음처럼 속도가 꺾이면 0.1초를 기다리지 않고 그 걸음에 바로 보낸다(_step_projectiles).
+##   몸·카메라는 건드리지 않는다(전체 물리 보간을 켜지 않음 — 1인칭 손·카메라 흔들림 시험을 깨지 않게).
+var _fly_error: Dictionary = {}
+## 지난 프레임에 날고 있던 소품(index → true). 날기 시작한 순간을 알아내는 데 쓴다.
+var _fly_seen: Dictionary = {}
+var _shown_spin: Dictionary = {}
+## 손님이 받은 자리에서 앞으로 이어 그리는 최대 시간(초). 꾸러미가 늦어도 이보다 멀리 혼자 날아가지 않는다.
+const FLY_PREDICT_LIMIT: float = 0.35
+## 예측과 실제의 차이를 녹이는 빠르기(클수록 빨리 맞춘다 · 18 ≈ 0.1초에 84%).
+const FLY_ERROR_FADE: float = 18.0
 var _last_deal: int = -1
 var _theme_id: int = -1
 var _theme_root: Node3D
@@ -257,9 +273,11 @@ func configure(owner: GameView) -> void:
 		_audio = AudioStreamPlayer3D.new()
 		_audio.position = JUKEBOX + Vector3.UP
 		_audio.max_distance = 25
+		_audio.bus = Preferences.bus(Preferences.BUS_MUSIC)
 		_audio.stream = _demo_loop()
 		add_child(_audio)
 		_sfx = preload("res://art/showcase/synth_audio.gd").new()
+		_sfx.bus = Preferences.bus(Preferences.BUS_PROPS)
 		add_child(_sfx)
 
 func now() -> float:
@@ -733,7 +751,9 @@ func _launch(index: int, from: Vector3, velocity: Vector3, owner: int, powered: 
 	var thrower: PlayerView = game.actors.get(owner)
 	if thrower != null: exclude.append(thrower.get_rid())
 	_projectiles.append({"index": index, "owner": owner, "velocity": velocity, "until": now() + 5.0, "origin": from,
-		"peak": from.y, "powered": powered, "bounces": 0, "exclude": exclude, "scored": false})
+		"peak": from.y, "powered": powered, "bounces": 0, "exclude": exclude, "scored": false, "prev": from})
+	# 손님 화면이 바로 날기 시작하게 다음 물리 걸음에 보낸다(0.1초를 기다리지 않는다).
+	_elapsed = maxf(_elapsed, 0.1)
 
 # ─────────────────────────────── 물리(방장) ───────────────────────────────
 
@@ -801,13 +821,17 @@ func _physics_process(delta: float) -> void:
 func _step_projectiles(delta: float) -> void:
 	if _projectiles.is_empty(): return
 	var space := game.get_world_3d().direct_space_state
+	# 중력만 받은 속도 — 걸음이 끝나고 이와 다르면(튕김·멈춤·맞음) 바로 보낸다.
+	var falling: Dictionary = {}
 	for projectile in _projectiles.duplicate():
 		var index: int = projectile.index
 		var object: Dictionary = objects[index]
 		var from: Vector3 = object.position
+		projectile.prev = from
 		var velocity: Vector3 = projectile.velocity
 		velocity += Vector3.DOWN * GRAVITY * delta
 		projectile.velocity = velocity
+		falling[index] = velocity
 		var to: Vector3 = from + velocity * delta
 		var exclude: Array[RID] = projectile.exclude
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 3, exclude))
@@ -834,6 +858,33 @@ func _step_projectiles(delta: float) -> void:
 		var victim := hit.collider as PlayerView
 		if victim != null: _hit_player(projectile, victim, hit.position)
 		else: _hit_world(projectile, hit.position, hit.normal)
+	var flying: Dictionary = {}
+	for projectile in _projectiles: flying[int(projectile.index)] = projectile.velocity
+	for index: int in falling:
+		if not flying.has(index) or flying[index] != falling[index]:
+			_elapsed = maxf(_elapsed, 0.1)
+			break
+
+
+## 날아가는 소품 하나(index)의 방장 쪽 기록(없으면 빈 사전).
+func _projectile_of(index: int) -> Dictionary:
+	for projectile in _projectiles:
+		if int(projectile.index) == index: return projectile
+	return {}
+
+
+## 손님 화면: 방장이 보낸 자리 + 속도로 받은 뒤 흐른 시간만큼 포물선을 이어 그린다.
+## 시간은 프레임 delta 를 더한 _time 으로 잰다 — now()(ms 단위 벽시계)로 재면 144Hz 화면에서 프레임마다 ±1ms 가 튀어 속도가 흔들렸다.
+## 벽·사람에 먼저 닿으면 그 앞에서 기다린다(곧 방장의 튕김 꾸러미가 온다) · 바닥 아래로는 가지 않는다.
+func _predict_flight(object: Dictionary) -> Vector3:
+	var start: Vector3 = object.position
+	var t: float = clampf(_time - float(object.get("fly_at", _time)), 0.0, FLY_PREDICT_LIMIT)
+	var spot: Vector3 = start + (object.fly as Vector3) * t + Vector3.DOWN * (0.5 * GRAVITY * t * t)
+	spot.y = maxf(spot.y, 0.05)
+	if t > 0.0 and start.distance_squared_to(spot) > 0.0001:
+		var hit := game.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(start, spot, 3))
+		if not hit.is_empty(): spot = hit.position + hit.normal * 0.03
+	return spot
 
 func _hit_world(projectile: Dictionary, at: Vector3, normal: Vector3) -> void:
 	var index: int = projectile.index
@@ -1286,8 +1337,9 @@ func _play_fx(data: Dictionary) -> void:
 			if not _wobble_base.has(target): _wobble_base[target] = target.rotation
 			_wobbles[target] = _time
 	var sound: String = str(data.get("sound", ""))
-	if not sound.is_empty() and Preferences.sfx > 0.0:
-		Sfx.play_at(self, sound, at, linear_to_db(maxf(0.0001, Preferences.sfx * session.room.settings.object_volume)) - 2.0, randf_range(0.92, 1.08))
+	# 볼륨은 "소품·장난 효과음" 버스(Preferences.BUS_PROPS)가 건다 — 여기서는 방장이 정한 물건 소리 크기만 곱한다(2026-12-05).
+	if not sound.is_empty() and session.room.settings.object_volume > 0.0:
+		Sfx.play_at(self, sound, at, linear_to_db(maxf(0.0001, session.room.settings.object_volume)) - 2.0, randf_range(0.92, 1.08), Preferences.BUS_PROPS)
 
 # ─────────────────────────────── 네트워크 ───────────────────────────────
 
@@ -1338,6 +1390,9 @@ func public_state() -> Dictionary:
 		# 기본값과 같은 항목은 뺀다(DEFAULT_FIELDS — 받는 쪽이 되돌린다).
 		for field: String in DEFAULT_FIELDS:
 			if copy.has(field) and copy[field] == DEFAULT_FIELDS[field]: copy.erase(field)
+		# 날아가는 중이면 지금 속도도 보낸다 → 손님 화면이 다음 꾸러미까지 포물선으로 이어 그린다(2026-12-05).
+		var projectile: Dictionary = _projectile_of(public_objects.size())
+		if not projectile.is_empty(): copy.fly = projectile.velocity
 		public_objects.append(copy)
 	var data := {"match_id": game.controller.state.match_id, "objects": public_objects, "music": music, "intoxication": intoxication,
 		"stun": {}, "effects": {}, "arcade": _arcade.to_public()}
@@ -1368,10 +1423,16 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 	# 방장은 바뀌는 값만 보낸다(FIXED_FIELDS 는 내 쪽에 이미 있다) → 통째로 바꾸지 않고 덮어쓴다.
 	# 방장이 지운 값(마시는 중·내려놓을 자리)도 따라 지워야 하므로 먼저 비운다.
 	var incoming: Array = data.objects
+	# 날던 소품은 바꾸기 전 예측 자리를 기억해 둔다 → 새 자리와의 차이를 _fly_error 에 더해 화면에서 툭 끊기지 않게 녹인다.
+	# (새 꾸러미의 자리부터 다시 그리면 그 프레임만 앞으로 못 나가 멈칫했다 — 2026-12-05 측정)
+	var predicted: Dictionary = {}
+	for index in range(mini(objects.size(), incoming.size())):
+		if objects[index].has("fly"): predicted[index] = _predict_flight(objects[index])
 	for index in range(mini(objects.size(), incoming.size())):
 		var object: Dictionary = objects[index]
 		object.erase("drank")
 		object.erase("set_down")
+		object.erase("fly")
 		# 빠진 항목 = 기본값(보내는 쪽이 DEFAULT_FIELDS 와 같아서 뺐다).
 		for field: String in DEFAULT_FIELDS: object[field] = DEFAULT_FIELDS[field]
 		for key: String in incoming[index]:
@@ -1380,6 +1441,13 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		object.broken = time + float(object.broken) if float(object.get("broken", 0.0)) > 0.0 else 0.0
 		object.rest_at = time - float(object.get("rest_at", 0.0))
 		if object.has("drank"): object.drank = time - float(object.drank)
+		# 날아가는 소품: 받은 시각부터 포물선을 이어 그린다(_predict_flight).
+		if object.has("fly"):
+			object.fly_at = _time
+			if predicted.has(index):
+				var error: Vector3 = (_fly_error.get(index, Vector3.ZERO) as Vector3) + (predicted[index] as Vector3) - (object.position as Vector3)
+				_fly_error[index] = error if error.length() < 1.5 else Vector3.ZERO
+		else: object.erase("fly_at")
 	music = data.music
 	intoxication = data.intoxication
 	for id in data.stun: stun_until[int(id)] = time + float(data.stun[id])
@@ -1449,14 +1517,47 @@ func _process(delta: float) -> void:
 				visual.transform = _held_transform(actor, progress)
 			continue
 		var target: Vector3 = object.position
-		visual.position = target if visual.position.distance_to(target) > 1.5 else visual.position.lerp(target, minf(1.0, delta * 20.0))
 		var spin: float = float(object.get("spin", 0.0))
+		# 날아가는 중(2026-12-05 끊김 수정 — 위 _fly_error 설명): 방장은 물리 걸음 사이를 섞고, 손님은 포물선을 이어 그린다.
+		var speed: float = -1.0
+		if session.is_host():
+			var projectile: Dictionary = _projectile_of(index)
+			if not projectile.is_empty():
+				target = (projectile.get("prev", target) as Vector3).lerp(object.position, Engine.get_physics_interpolation_fraction())
+				speed = (projectile.velocity as Vector3).length()
+		elif object.has("fly"):
+			target = _predict_flight(object)
+			speed = (object.fly as Vector3).length()
+		if speed >= 0.0:
+			# 날기 시작했다(손에서 놓음) → 지금 보이는 자리와의 차이를 기억해 두고 녹인다. 새 꾸러미가 올 때는 _receive_event 가 더한다.
+			# 손에서 막 떠난 순간은 0.8m 안쪽만 이어 준다(1인칭으로 숨겨 들고 있던 소품은 예전 자리가 남아 있어 그쪽에서 끌려오면 안 된다).
+			if not _fly_seen.has(index):
+				var gap: Vector3 = visual.position - target
+				_fly_error[index] = gap if gap.length() < 0.8 else Vector3.ZERO
+				_fly_seen[index] = true
+			var error: Vector3 = (_fly_error.get(index, Vector3.ZERO) as Vector3) * exp(-delta * FLY_ERROR_FADE)
+			_fly_error[index] = error
+			visual.position = target + error
+			_shown_spin[index] = float(_shown_spin.get(index, spin)) + delta * minf(speed, 14.0) * 1.6
+			spin = _shown_spin[index]
+		else:
+			if _fly_seen.has(index):
+				_fly_seen.erase(index)
+				_fly_error.erase(index)
+			visual.position = target if visual.position.distance_to(target) > 1.5 else visual.position.lerp(target, minf(1.0, delta * 20.0))
+			# 내려앉으면 방장이 정한 각도로 살며시 맞춘다(따로 돌리던 각도에서 툭 바뀌지 않게).
+			if _shown_spin.has(index):
+				var settle: float = lerp_angle(float(_shown_spin[index]), spin, minf(1.0, delta * 12.0))
+				if absf(angle_difference(settle, spin)) < 0.01: _shown_spin.erase(index)
+				else:
+					_shown_spin[index] = settle
+					spin = settle
 		if bool(object.get("lying", false)):
 			visual.rotation = Vector3(0, float(object.slot) * 1.3, PI / 2)
 		elif object.kind == "cue" and object.position == object.home:
 			visual.rotation = Vector3(0, 0, 0.12)
 		else:
-			visual.rotation = Vector3(spin, 0, 0) if is_flying(index) or spin > 0.0 else Vector3.ZERO
+			visual.rotation = Vector3(spin, 0, 0) if speed >= 0.0 or spin > 0.0 or _shown_spin.has(index) else Vector3.ZERO
 	# 장난 효과: 왕머리.
 	for peer_id in game.actors:
 		var view: PlayerView = game.actors[peer_id]
@@ -1472,7 +1573,8 @@ func _process(delta: float) -> void:
 		var audible: bool = music.playing and str(music.video).is_empty()
 		if audible and not _audio.playing: _audio.play()
 		if not audible and _audio.playing: _audio.stop()
-		_audio.volume_db = linear_to_db(maxf(0.0001, float(music.volume) * Preferences.music))
+		# 내 음악 볼륨은 Music 버스가 건다(설정에서 움직이면 바로 바뀐다) — 여기서는 주크박스 자체 볼륨만.
+		_audio.volume_db = linear_to_db(maxf(0.0001, float(music.volume)))
 	if bridge != null:
 		bridge.state = music.duplicate()
 		bridge.state.volume = float(music.volume) * Preferences.music * Preferences.master
@@ -1609,9 +1711,9 @@ func intoxication_amount(peer_id: int) -> float:
 	return minf(1, float(intoxication.get(peer_id, 0)) / 5.0) * session.room.settings.intoxication if session.room.settings.alcohol else 0.0
 
 func play_click() -> void:
-	if _sfx == null or Preferences.sfx <= 0: return
+	if _sfx == null or session.room.settings.object_volume <= 0: return
 	_sfx.cue("hit")
-	_sfx.volume_db = linear_to_db(maxf(0.0001, Preferences.sfx * session.room.settings.object_volume)) - 12
+	_sfx.volume_db = linear_to_db(maxf(0.0001, session.room.settings.object_volume)) - 12
 
 func _demo_loop() -> AudioStreamWAV:
 	# 링크를 고르기 전 들을 수 있는 자체 생성 4초 루프. 외부 음원을 포함하지 않는다.

@@ -18,11 +18,19 @@ const CHARACTER_HEIGHT: float = 1.85
 
 ## 판 위 한 점(회전을 되돌린 정규화 좌표)이 묶인 몸에 맞았는지.
 static func hit(print_point: Vector2) -> bool:
+	return not part(print_point).is_empty()
+
+
+## 맞은 부위(2026-12-05 사용자 "머리 맞추면 토큰을 더 많이, 몸통은 적게"): "head" · "body"(다리 포함) · ""(빗나감).
+## 머리 원과 몸통 사각형은 겹치지 않는다(머리 아래끝 0.50 > 몸통 윗면 0.45) — 그래도 머리를 먼저 본다.
+static func part(print_point: Vector2) -> String:
 	if not print_point.is_finite():
-		return false
+		return ""
 	if print_point.distance_to(Vector2(0.0, HEAD_Y)) <= HEAD_RADIUS:
-		return true
-	return absf(print_point.x) <= BODY_HALF_X and print_point.y >= FEET_Y and print_point.y <= BODY_TOP_Y
+		return "head"
+	if absf(print_point.x) <= BODY_HALF_X and print_point.y >= FEET_Y and print_point.y <= BODY_TOP_Y:
+		return "body"
+	return ""
 
 
 ## 몸이 판에서 차지하는 세로 길이(정규화) = 발끝에서 머리 꼭대기까지.

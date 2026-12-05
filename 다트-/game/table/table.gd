@@ -162,6 +162,10 @@ const DartMachine = preload("res://art/dart_machine/dart_machine.gd")
 const MACHINE_WIDTH: float = DartMachine.HALF_WIDTH * 2.0
 const MACHINE_HEIGHT: float = DartMachine.HEIGHT
 const MACHINE_FACE_GAP: float = -DartMachine.FACE_Z
+## 사람(PlayerView 충돌 마스크 1|4)만 부딪히는 충돌 층 값. 다트·소품·이름표 광선(층 1·2)은 지나간다.
+const PLAYER_ONLY_LAYER: int = 4
+## 머신 위에 올라서지 못하게 하는 사람 전용 벽의 노드 이름(머신이 선 바닥 칸만 덮는다 — 레인·투척선은 막지 않는다).
+const MACHINE_GUARD: StringName = &"MachineClimbGuard"
 
 @onready var board: BoardView = $DartMachine/Board
 var is_ready: bool = true
@@ -172,6 +176,14 @@ var spread_batching: bool = false
 @onready var machine: DartMachine = $DartMachine
 ## 과녁 벽의 사람별 점수판(game/table/score_wall.gd). 방 그림(Pub)과 따로 세워 테마를 바꿔도 남는다.
 var scores: ScoreWall
+## [2026-12-05 사용자 "벽 한쪽에 점수판 추가"] 라운지 뒤 벽(창 두 개 사이 칸)의 두 번째 점수판.
+## 카드 테이블·바·라운지 어디서든 과녁 쪽을 보지 않고도 점수·차례를 본다. 펍 테마에서만 보인다(오락실은 그 벽에 간판·기계).
+## 그 칸에 있던 작은 벽 선반(PubOnly/IndieDecor/BackWallShelf)은 _prepare_pub 가 뺀다.
+var lounge_scores: ScoreWall
+## 라운지 점수판: 화면 가운데 x · 높이 · 배율(과녁 벽 것의 약 절반 넓이 — 창 사이 칸 1.6m 안에 들어간다).
+const LOUNGE_SCORES_X: float = -0.3
+const LOUNGE_SCORES_Y: float = 2.3
+const LOUNGE_SCORES_SCALE: float = 0.64
 ## 지금 깔아 둔 자리 번호(0~3). 방 인원수에 맞춰 GameView.sync_room 이 정한다(기본 = 4자리 전부).
 ## 방 그림을 다시 만들면(_prepare_pub) 이 값으로 다시 숨긴다.
 var _shown_seats: Array[int] = [0, 1, 2, 3]
@@ -334,16 +346,34 @@ func _ready() -> void:
 	collision.shape = lower
 	cabinet.add_child(collision)
 	_box(base + Vector3(0, 2.86, -0.91), Vector3(MACHINE_WIDTH, 3.40, 0.40))
+	# [2026-12-05 사용자 "다트판 기계 몸통에 플레이어가 못 올라가게"] 점프(1.3m)로 데크(0.95m)·앞 턱에 올라서서 과녁 앞을 막을 수 있었다.
+	# 머신이 서 있는 바닥 칸 전체를 바닥부터 천장까지 사람만 부딪히는 벽(층 3 = 값 PLAYER_ONLY_LAYER)으로 덮는다.
+	# 다트·소품 판정(광선 층 1·2)은 이 벽을 보지 않는다 → 과녁·머신 앞면 판정은 그대로다.
+	var footprint_z: float = (DartMachine.Pedestal.BACK + DartMachine.Pedestal.KICK_FRONT) * 0.5
+	var footprint_depth: float = DartMachine.Pedestal.KICK_FRONT - DartMachine.Pedestal.BACK
+	# 이름을 붙여 둔다 — 예전 "중앙 진입 제한벽"(같은 층, 2026-11-12 삭제)과 구분하는 시험(tests/test_game_look.gd)이 이 이름을 본다.
+	_box(base + Vector3(0, CEILING_HEIGHT * 0.5, footprint_z), Vector3(MACHINE_WIDTH + 0.04, CEILING_HEIGHT, footprint_depth + 0.04), PLAYER_ONLY_LAYER).name = MACHINE_GUARD
 	_prepare_pub()
 	# 사람별 점수판은 Pub 밖에 둔다 — 테마를 바꿔 방 그림을 다시 만들어도(rebuild_pub) 그대로 남는다.
 	scores = ScoreWall.new()
 	scores.name = "ScoreWall"
 	scores.wall_z = DART_HALL.position.y + half_wall
 	add_child(scores)
+	lounge_scores = ScoreWall.new()
+	lounge_scores.name = "LoungeScoreWall"
+	lounge_scores.board_scale = LOUNGE_SCORES_SCALE
+	lounge_scores.resolution = 1.0
+	lounge_scores.anchor = Vector3(LOUNGE_SCORES_X, LOUNGE_SCORES_Y, LOUNGE.end.y - half_wall - 0.19 * LOUNGE_SCORES_SCALE)
+	lounge_scores.facing = PI
+	add_child(lounge_scores)
 
 
 ## 두 방의 월넛 캐비닛은 조명 색으로 구분한다.
 func set_machine_skin(arcade: bool) -> void:
+	if lounge_scores != null:
+		lounge_scores.visible = not arcade
+		# 숨긴 동안은 그림판도 멈춘다(보이지 않는 점수판을 다트 차례마다 초당 14번 다시 그리지 않게).
+		lounge_scores.face.set_shown(not arcade)
 	if machine != null and machine.arcade != arcade:
 		machine.build(arcade)
 		# 머신을 다시 지으면 메시가 새로 생긴다 → 그림자 걸러내기(_prepare_pub)를 이 가지에만 다시 한다.
@@ -354,6 +384,8 @@ func set_machine_skin(arcade: bool) -> void:
 func show_scores(players: Array, active_id: int, punish_id: int) -> void:
 	if scores != null:
 		scores.show_players(players, active_id, punish_id)
+	if lounge_scores != null:
+		lounge_scores.show_players(players, active_id, punish_id)
 
 
 ## 생성기가 칠판에 써 둔 분필 글씨를 바꾼다(지금은 _prepare_pub 가 비우는 데만 쓴다). 방이 없으면 아무것도 안 한다.
@@ -449,6 +481,11 @@ func _prepare_pub() -> void:
 	if str(pub.get_meta("layout_signature", "")) != layout_signature():
 		push_warning("방 그림(pub_game.tscn)이 TableView 상수와 다릅니다. art/pub/pub_builder.gd 를 다시 실행하세요.")
 	_apply_seats(pub)
+	# 라운지 뒤 벽 점수판 자리의 작은 벽 선반을 뺀다(묶기 전에 — 묶은 뒤에는 하나만 뺄 수 없다).
+	var shelf := pub.get_node_or_null("PubOnly/IndieDecor/BackWallShelf")
+	if shelf != null:
+		shelf.get_parent().remove_child(shelf)
+		shelf.free()
 	# 점수는 사람별 점수판(ScoreWall)이 맡는다 → 생성기가 써 둔 분필 글씨를 지워 같은 자리에 둘이 겹치지 않게 한다.
 	set_chalk_scores("")
 	# 화면 없는 시험(--headless)에서는 그리지 않으므로 묶는 시간만 아낀다.
@@ -525,12 +562,14 @@ func _wall_z(z: float, x_from: float, x_to: float, wall_y: float, wall_height: f
 		Vector3(absf(x_to - x_from) + WALL_THICKNESS, wall_height, WALL_THICKNESS))
 
 
-func _box(at: Vector3, size: Vector3, layer: int = 1) -> void:
+func _box(at: Vector3, size: Vector3, layer: int = 1) -> StaticBody3D:
 	var collision := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
 	collision.shape = box
-	_body(at, layer).add_child(collision)
+	var body := _body(at, layer)
+	body.add_child(collision)
+	return body
 
 
 ## 바닥에 선 원기둥 충돌(base = 바닥 중심).

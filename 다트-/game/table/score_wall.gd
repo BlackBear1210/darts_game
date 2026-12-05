@@ -37,12 +37,23 @@ void fragment() {
 "
 var wall_z := 0.0
 var face := Display.new()
+## [2026-12-05 사용자 "벽 한쪽에 점수판 추가"] 같은 모니터를 다른 벽에도 건다(TableView.lounge_scores — 라운지 뒤 벽).
+## anchor = 화면 가운데 자리(비우면 과녁 벽 왼쪽 기본 자리) · facing = 화면이 보는 쪽 회전(y, 라디안) ·
+## board_scale = 노드 배율 · resolution = 화면 그림 배율. _ready 전에 정한다.
+var anchor := Vector3.INF
+var facing := 0.0
+var board_scale := SCALE
+var resolution := RESOLUTION
 
 
 func _ready() -> void:
 	# 노드 배율로 통째로 키운다. 벽 받침 팔(뒤로 0.18m)도 커지므로 앞으로 빼는 거리도 같이 곱한다.
-	scale = Vector3.ONE * SCALE
-	position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * SCALE, CENTER_Y, wall_z + 0.19 * SCALE)
+	scale = Vector3.ONE * board_scale
+	if anchor.is_finite():
+		position = anchor
+		rotation.y = facing
+	else:
+		position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * board_scale, CENTER_Y, wall_z + 0.19 * board_scale)
 	var half := SIZE * 0.5
 	var case_metal := Kit.material("MonitorCase", "454a52", 0.45)
 	var bezel_metal := Kit.material("MonitorBezel", "22252a", 0.35)
@@ -80,7 +91,7 @@ func _ready() -> void:
 	Kit.rounded_box(self, "JunctionBox", Vector3(0.18, 0.07, 0.09), Vector3(cable_x, top + 0.035, -0.03), bezel_metal, 0.012, 1)
 	Kit.cylinder(self, "Conduit", 0.022, 1.0, Vector3(cable_x, top + 0.57, -0.05), case_metal, 8)
 	Kit.cylinder(self, "ConduitClamp", 0.03, 0.03, Vector3(cable_x, top + 0.4, -0.05), brass, 8)
-	face.mount(self, Vector3(0, 0, 0.033), SIZE, RESOLUTION)
+	face.mount(self, Vector3(0, 0, 0.033), SIZE, resolution)
 	# 유리: 화면 위 아주 옅은 반사막(램프·조명이 유리에 비친다).
 	var glass := MeshInstance3D.new()
 	glass.name = "MonitorGlass"

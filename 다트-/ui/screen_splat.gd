@@ -355,8 +355,7 @@ func splat(look: String, side: int, seed_value: int) -> void:
 		(_splats[0].node as Node).queue_free()
 		_splats.remove_at(0)
 	# 철퍽 소리(내 화면에서만 — 맞은 소리 thunk 는 방장 fx 가 이미 모두에게 낸다).
-	if Preferences.sfx > 0.0:
-		Sfx.play(self, "pop" if int(spec.shape) != LIQUID else "swish", linear_to_db(maxf(0.0001, Preferences.sfx)) - 4.0, rng.randf_range(0.7, 0.85))
+	Sfx.play(self, "pop" if int(spec.shape) != LIQUID else "swish", -4.0, rng.randf_range(0.7, 0.85), Preferences.BUS_PROPS)
 
 
 ## 띠 하나(band −1 = 왼쪽 · +1 = 오른쪽). 화면 크기가 바뀌어도 띠가 따라가게 앵커로 붙인다.

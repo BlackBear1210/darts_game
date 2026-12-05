@@ -1,3 +1,17 @@
+# 2026-12-05 · 흐림 · 점수판 새 디자인 · 벌칙 명중 · 소리 버스 · 던진 물건 (사용자 점검 두 번 반영 후 dev_1 푸시)
+
+- **화질 기본은 TAA 가 아니다.** 기본 = 100% + SMAA, 높음 = + MSAA 4배, 가벼움 = 65% + FXAA. TAA 는 설정 "부드럽게"(`Preferences.smooth_aa`)일 때만. 화질 바뀜을 알아채려면 `Preferences.quality` 가 아니라 `Preferences.render_key()` 를 비교할 것.
+- **살아 있는 2D 그림판(SubViewport)을 3D 면에 붙일 때는 `ScoreDisplay.crisp_material(surface)` 를 쓴다** — SubViewport 그림엔 밉맵이 없어 멀리서 지글거린다. 셰이더의 `texture_pixels` 는 그림판 크기에 맞춘다.
+- 점수판 색은 `score_display.gd` 의 `palette`(pub_green · olive_cream · oxblood) 한 줄. 새 색이 필요하면 `PALETTES` 에 한 벌 더하고 키(bg · head · row · accent · text · punish)를 다 채울 것.
+- 점수판은 두 개다(과녁 벽 `scores` · 라운지 뒤 벽 `lounge_scores`). 점수를 바꿀 때는 `TableView.show_scores` 한 곳으로. 숨길 때는 `visible` 만 끄지 말고 `face.set_shown(false)` — 숨긴 판도 전구 테두리를 다시 그린다. 점수판 줄의 플레이어 아이콘(●▲■◆)은 `ui/name_plates.gd` `SeatMark.outline_of` 를 그대로 쓴다 — 이름표 모양을 바꾸면 점수판도 같이 바뀐다(줄 dict 의 `seat` 로 고름). 등수 숫자는 도형 안(`MARK_DIGITS` 가 도형별 크기 · 자리). 점수판 영문 · 숫자는 `Style.font("logo")`(Impact 계열), 한글은 주아 — 글자는 `_text_font` 로 그려야 그림자가 같이 깔린다.
+- 벌칙 토큰: `PlayerWallet.punish_tokens(part)`(머리 5 · 몸통 2) · `MatchPlayer.punish_tokens`(꼴찌 −, 맞힌 사람 +). 예전 `punish_hits` 는 맞은 횟수 표시용으로만 남았다. 정산은 `match_reward(rank, is_loser, punish_tokens)`.
+- 점수 팝업에 다른 글 · 색을 쓰려면 `ScorePopup.spawn(..., note, ceiling, tint, stars)`.
+- **소리를 새로 낼 때 버스를 고른다**: `Sfx.play`(기본 화면) · `Sfx.play_at`(기본 경기) 마지막 인자에 `Preferences.BUS_*`. 직접 `AudioStreamPlayer` 를 만들면 `bus = Preferences.bus(Preferences.BUS_…)`. 볼륨에 `Preferences.sfx` 같은 설정값을 곱하지 말 것(버스가 이미 건다 — 두 번 줄어든다).
+- **사람 전용 충돌 층 = 값 4**(`TableView.PLAYER_ONLY_LAYER`, 사람 마스크 5). 레인을 막는 벽은 여전히 금지(test_game_look). 머신 올라서기 막는 벽 `MachineClimbGuard` 만 예외로 시험이 따로 본다.
+- 던진 물건 그리기: 방장 = 물리 걸음 사이 섞기(`prev` + fraction), 손님 = `fly` 속도로 포물선 외삽 + `_fly_error` 녹이기. 소품 중력은 `LoungeWorld.GRAVITY` 한 상수를 방장 물리와 손님 예측(`_predict_flight`)이 같이 쓴다 — 따로 두지 말 것. 규칙: `docs/개발_주의사항_렉과_핑.md` 9번. [파일별 기록](2026-12-05_흐림_점수판_벌칙명중_소리_던진물건.md)
+
+---
+
 # 2026-12-03 · 경기 HUD 를 시안대로 바꿈
 
 - 오른쪽 위 효과 아이콘은 `card_effects["effect_icons"]`(방장 `MatchCards._effect_icons`)를 그린다. **새 카드가 효과(`rules.effects`)를 남기면 저절로 아이콘이 생긴다** — 카드 그림 가운데 원을 오리므로(`EffectIcons.ART_UV`) 카드 그림 구도가 바뀌면 이 값을 맞출 것.
