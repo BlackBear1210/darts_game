@@ -32,6 +32,11 @@ extends Node2D
 ##   글꼴: 한글(제목 · 이름 · 꼬리표) = 게임 UI 글꼴 주아 그대로, 영문 · 숫자 표식(SCORE · PUB LEAGUE · 도형 안 등수) =
 ##   lounge_style 의 "logo"(영문 로고 · 숫자용 — 좁고 굵은 Impact 계열). 영문은 자간을 벌려 펍 리그 간판처럼(latin_font).
 ##   글자마다 아래로 짙은 그림자(TEXT_SHADOW)를 깔아 멀리서도 판에 새긴 듯 또렷하게 보인다.
+## [2026-12-11 사용자 "노란 네모 박스 대신 그냥 숫자를 디스플레이에 나타내듯이 · 3자리와 2자리 숫자 크기가 달라진다 ·
+##   전자 계기판인데 배경이 초록이라 안 어울린다 · 점수판 배경과 오른쪽 칠판 배경을 같은 색으로, 더 어둡게"]
+##   ① 황동 테 LED 창(노란 네모)을 걷고 숫자를 판 위에 바로 그린다(draw_cells). 판 전체가 같은 칸 수(SCORE_CELLS 이상,
+##     가장 긴 점수에 맞춤)를 오른쪽부터 채우므로 7 · 45 · 120 이 모두 같은 크기다. 빈 칸·꺼진 마디는 아주 옅게 보인다(진짜 계기판처럼).
+##   ② 팔레트 "slate"(먹빛 슬레이트)를 기본으로. 투척 안내 칠판(art/pub/chalk_guide.gd SLATE)과 같은 바탕색이다.
 const Style = preload("res://ui/lounge_style.gd")
 const Shapes = preload("res://ui/darty_shapes.gd")
 const Plates = preload("res://ui/name_plates.gd")
@@ -46,7 +51,7 @@ const MARK_DIGITS := [[30, Vector2(0, 0)], [20, Vector2(0, 2.5)], [28, Vector2(0
 const MARK_INK := Color("15110d")
 ## logo 글꼴(Impact 계열) 숫자 높이 / 글자 크기 — 도형 안 숫자를 세로 가운데에 놓을 때 쓴다(사진으로 맞춘 값).
 const DIGIT_RATIO := 0.74
-## 이름·꼬리표 왼쪽 끝 · 이름 최대 너비(px) — 표식과 띄우고 오른쪽 LED 창(x 292) 앞에서 멈춘다.
+## 이름·꼬리표 왼쪽 끝 · 이름 최대 너비(px) — 표식과 띄우고 오른쪽 점수 칸(SCORE_LEFT) 앞에서 멈춘다.
 const NAME_X := 96.0
 const NAME_WIDTH := 188.0
 ## 글자 그림자: 아래로 내리는 거리(px) · 진하기. 영문 자간(px).
@@ -55,7 +60,10 @@ const SHADOW_ALPHA := 0.55
 const LATIN_SPACING := 3
 ## 시안 팔레트: bg 판 · head 머리띠·LED 창 바탕 · row 차례 줄·차례 알약 · accent 황동(테·메달·줄) · text 이름·제목 · punish 벌칙 알약.
 const PALETTES := {
-	# A(추천) Color Hunter "123F36 · 2A6B5C · C49A45 · E8DCC4" — 펍 초록 · 청록 · 황동 · 양피지.
+	# 2026-12-11 기본: 먹빛 슬레이트 — 칠판과 같은 바탕(art/pub/chalk_guide.gd SLATE). 차례 줄은 한 톤 밝은 슬레이트.
+	"slate": {"bg": Color("0c1011"), "head": Color("080b0c"), "row": Color("232c2e"), "accent": Color("c49a45"),
+		"text": Color("e8dcc4"), "punish": Color("810b38")},
+	# A(2026-12-05 추천) Color Hunter "123F36 · 2A6B5C · C49A45 · E8DCC4" — 펍 초록 · 청록 · 황동 · 양피지.
 	"pub_green": {"bg": Color("123f36"), "head": Color("0c2c26"), "row": Color("2a6b5c"), "accent": Color("c49a45"),
 		"text": Color("e8dcc4"), "punish": Color("810b38")},
 	# B Color Hunter "1E3B2F · 7F8C6A · C8B48A · F5F0E6" — 숲 초록 · 올리브 · 모래 · 크림.
@@ -68,7 +76,15 @@ const PALETTES := {
 const LIT := Color("ffb347")
 const OFF := Color("2a1c10")
 ## 지금 팔레트 이름(PALETTES 열쇠). 모든 점수판이 같이 쓴다.
-static var palette: String = "pub_green"
+static var palette: String = "slate"
+## 점수 숫자 칸: 최소 칸 수(3 = 999 까지 같은 크기) · 오른쪽 끝 x · 왼쪽 한계 x(이름 칸 끝 NAME_X + NAME_WIDTH 뒤) ·
+## 숫자 높이 상한(줄 높이 대비) · 꺼진 마디 진하기(바탕 → 켜진 색 섞는 비율) · 켜진 마디 번짐 진하기.
+const SCORE_CELLS := 3
+const SCORE_RIGHT := 398.0
+const SCORE_LEFT := 290.0
+const SCORE_HEIGHT_RATIO := 0.56
+const GHOST_MIX := 0.045
+const SEGMENT_GLOW := 0.22
 ## 줄 칸: 첫 줄 위 · 줄 칸 전체 높이 · 한 줄 최대 높이(px, 그리는 좌표 432×624 기준).
 const ROWS_TOP := 108.0
 const ROWS_HEIGHT := 480.0
@@ -76,6 +92,9 @@ const MAX_STEP := 160.0
 const DIGITS := [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]
 static var _bar := PackedVector2Array([Vector2(-0.19, 0), Vector2(-0.14, -0.045), Vector2(0.14, -0.045),
 	Vector2(0.19, 0), Vector2(0.14, 0.045), Vector2(-0.14, 0.045)])
+## 켜진 마디 뒤 번짐(마디보다 조금 크게 · 옅게 — 진짜 LED 처럼 빛이 살짝 퍼진다).
+static var _glow_bar := PackedVector2Array([Vector2(-0.215, 0), Vector2(-0.155, -0.075), Vector2(0.155, -0.075),
+	Vector2(0.215, 0), Vector2(0.155, 0.075), Vector2(-0.155, 0.075)])
 const CENTERS := [Vector2(0.25,0.06), Vector2(0.47,0.28), Vector2(0.47,0.72), Vector2(0.25,0.94),
 	Vector2(0.03,0.72), Vector2(0.03,0.28), Vector2(0.25,0.50)]
 ## 그리는 좌표 크기(px). 실제 그림 크기 = 이것 × resolution.
@@ -242,7 +261,7 @@ func _draw() -> void:
 
 
 static func colors() -> Dictionary:
-	return PALETTES.get(palette, PALETTES.pub_green)
+	return PALETTES.get(palette, PALETTES.slate)
 
 
 ## 줄 하나의 높이(px). 사람이 적으면 줄이 커지되 MAX_STEP 까지만.
@@ -294,6 +313,12 @@ func _draw_board() -> void:
 	var step := _row_step()
 	var active := _active_index()
 	var ranks := _ranks()
+	# 판 전체 숫자 칸 수·높이: 가장 긴 점수에 맞춰 한 번 정한다 → 모든 줄의 숫자가 같은 크기.
+	var cells := SCORE_CELLS
+	for row in rows:
+		cells = maxi(cells, cell_count(str(row.get("score", ""))))
+	var digit_height := minf(step * SCORE_HEIGHT_RATIO, (SCORE_RIGHT - SCORE_LEFT) / cells_width(cells))
+	var ghost := bg.lerp(LIT, GHOST_MIX)
 	for i in rows.size():
 		var row := rows[i]
 		var top := ROWS_TOP + i * step
@@ -318,12 +343,9 @@ func _draw_board() -> void:
 			_text_center(("▶ " if tag == "차례" else "☠ ") + tag, Vector2(pill.get_center().x, pill.end.y - 8), 21, ink)
 		elif has_tag:
 			_text(tag, Vector2(NAME_X, middle + 30), 22, accent, NAME_WIDTH)
-		# 오른쪽 LED 창: 어두운 바탕 + 황동 테 + 호박색 7세그먼트.
+		# 오른쪽 점수: 판 위에 바로 그리는 호박색 7세그먼트(칸 수 고정 — 자리 수가 달라도 같은 크기).
 		# 오른쪽 끝은 차례 테두리 전구(x 418) 안쪽에서 멈춘다.
-		var window := Rect2(292, top + 16, 110, step - 32)
-		draw_rect(window, head.darkened(0.25))
-		draw_rect(window, accent, false, 2.0)
-		_number(row.score, Vector2(window.end.x - 9, window.position.y + 8), window.size.y - 16, window.size.x - 18)
+		draw_cells(self, str(row.score), Vector2(SCORE_RIGHT, middle - digit_height * 0.5), digit_height, cells, LIT, ghost)
 		if i < rows.size() - 1 and i != active and i + 1 != active:
 			draw_rect(Rect2(22, top + step - 1, width - 44, 1), Color(accent, 0.35))
 	# 차례 줄의 LED 전구 테두리는 자식 층(_Bulbs → _marquee)이 이 위에 그린다.
@@ -492,8 +514,50 @@ func _text_font(font: Font, value: String, baseline: Vector2, pixels: int, tint:
 	draw_string(font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
 
 
-func _number(value: String, right: Vector2, height: float, max_width: float) -> void:
-	draw_digits(self, value, right, height, max_width, LIT, OFF)
+## 점수 글이 차지하는 칸 수(소수점은 칸을 차지하지 않는다 — 앞 칸 오른쪽 아래 점).
+static func cell_count(value: String) -> int:
+	var count := 0
+	for ch in value:
+		if ch != ".": count += 1
+	return count
+
+
+## cells 칸이 보이는 너비 / 숫자 높이(칸 간격 0.67 · 마지막 칸 글자 너비 0.53).
+static func cells_width(cells: int) -> float:
+	return 0.67 * cells - 0.14
+
+
+## 칸 수를 정해 둔 7세그먼트(전자 계기판): 오른쪽 위 right 에서 왼쪽으로 cells 칸을 두고 value 를 오른쪽부터 채운다.
+## 높이 height 는 자리 수와 상관없이 그대로다. 빈 칸과 꺼진 마디 = ghost(바탕에 아주 옅게) · 켜진 마디 = 옅은 번짐 위에 lit.
+## 소수점은 앞 칸 오른쪽 아래 틈에 점 하나. 숫자가 아닌 글자(음수 부호 등)는 가운데 가로 막대.
+## 판 전체를 다시 그릴 때만 부른다(차례 테두리처럼 매 프레임 그리는 곳에서 쓰지 않는다).
+static func draw_cells(canvas: CanvasItem, value: String, right: Vector2, height: float, cells: int, lit: Color, ghost: Color) -> void:
+	var masks: Array[int] = []
+	var dots: Array[bool] = []
+	for ch in value:
+		if ch == ".":
+			if not dots.is_empty():
+				dots[dots.size() - 1] = true
+			continue
+		masks.append(DIGITS[int(ch)] if ch.is_valid_int() else 0x40)
+		dots.append(false)
+	while masks.size() < cells:
+		masks.push_front(0)
+		dots.push_front(false)
+	var pitch := 0.67 * height
+	var origin := right + Vector2(-((masks.size() - 1) * 0.67 + 0.515) * height, 0)
+	for k in masks.size():
+		var at := origin + Vector2(k * pitch, 0)
+		for i in 7:
+			var on := (masks[k] & (1 << i)) != 0
+			var angle := PI / 2 if i in [1, 2, 4, 5] else 0.0
+			canvas.draw_set_transform(at + CENTERS[i] * height, angle, Vector2.ONE * height)
+			if on:
+				canvas.draw_colored_polygon(_glow_bar, Color(lit, SEGMENT_GLOW))
+			canvas.draw_colored_polygon(_bar, lit if on else ghost)
+		canvas.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		if dots[k]:
+			canvas.draw_circle(at + Vector2(0.585, 0.93) * height, 0.055 * height, lit, true, -1, true)
 
 
 ## 7세그먼트 숫자를 canvas 에 그린다. right = 오른쪽 위 모서리. 소수점은 좁은 한 칸, 음수 부호는 가운데 가로 막대 하나를 쓴다.

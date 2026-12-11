@@ -60,8 +60,10 @@ static func rope() -> StandardMaterial3D:
 static func felt() -> StandardMaterial3D:
 	return MeshKit.material("TableFelt", "326757")
 
+## 칠판면 색 = 투척 안내 칠판 바탕(art/pub/chalk_guide.gd SLATE)과 같은 먹빛 슬레이트(2026-12-11).
+## 생성 장면(pub_game.tscn)에는 예전 색이 구워져 있지만, 그 위를 chalk_guide 의 칠판 그림이 덮어 보이지 않는다.
 static func chalk_board() -> StandardMaterial3D:
-	return MeshKit.material("ChalkBoard", "1f2b27")
+	return MeshKit.material("ChalkBoard", "1b1f22")
 
 
 ## 스툴 한 개(좌석·놋쇠 테·다리 4개). 좌석 윗면 높이 0.57m. accent 는 좌석 색.

@@ -9,32 +9,30 @@ extends Node3D
 ##   → 모니터 전체를 SCALE 배로 키웠다(설계 치수는 그대로 두고 노드 배율만). 오른쪽 끝은 다트 머신 옆판(RIGHT_EDGE)에 붙인 채
 ##   왼쪽(예전 네온 과녁 자리 — art/pub/room/room_board_sides.gd 에서 지움)으로 자란다. 화면 그림도 SCALE 만큼 촘촘하게(RESOLUTION).
 ##   차례 테두리(LED 전구가 도는 직사각형)는 화면 그림(art/dart_machine/score_display.gd _marquee)이 그린다.
+## [2026-12-11 사용자 "점수판 위 아래에 빨강 노랑 초록 점 없애자" · 팀 의견 "점수판이랑 칠판이 너무 안 어울린다"]
+##   색 점(위 램프 3개 · LIVE 빨간 램프 · 아래 누름 버튼 3개)을 없애고, 건메탈 기계 모니터(볼트 베젤 · 조작부 · 경고 띠 · 환기구 ·
+##   받침 팔 · 배선관)를 통째로 걷었다. 지금 = 칠판 틀 · 다트 머신 캐비닛과 같은 월넛 틀 + 위 가운데 황동 명판 하나
+##   (월넛 틀과 건메탈 틀을 나란히 찍어 보고 사용자가 월넛으로 확정). 칠판과 한 벽의 짝으로 읽힌다.
+##   화면 바탕색은 칠판과 같은 먹빛 슬레이트(score_display.gd 팔레트 "slate" · chalk_guide.gd SLATE — 화면에서 같은 색으로 보이게 맞춘 값).
+const RoundKit = preload("res://art/pub/round_kit.gd")
 const Kit = preload("res://art/mesh_kit.gd")
 const Display = preload("res://art/dart_machine/score_display.gd")
 const Style = preload("res://ui/lounge_style.gd")
 const SIZE := Vector2(1.46, 2.11)
-## 케이스가 화면 밖으로 나온 폭(m): 옆 · 위 명판 · 아래 조작부. 옆 폭은 예전 두루마리 봉 끝(±0.795)과 같다(오른쪽 = 다트 머신 옆판).
+## 월넛 틀 굵기(네 변 같음, 노드 좌표 — 배율 1.3 에서 약 8.5cm = 칠판 틀 8cm 와 같은 굵기).
+## 예전 두루마리 봉 끝(±0.795)과 같은 폭이라 오른쪽 끝이 다트 머신 옆판에 붙는다.
 const SIDE := 0.065
-const HEADER := 0.13
-const CHIN := 0.24
-const DEPTH := 0.12
+## 화면이 벽에서 떨어진 거리(노드 좌표 — 실제 거리 = × 배율). 월넛 틀 뒤판은 여기까지(벽) 닿는다.
+const WALL_GAP := 0.19
+## 월넛 틀 색 = 칠판 틀(art/pub/room/room_kit.gd _walnut "WoodWalnut")과 같은 재질 이름·색.
+## 이름이 같아 오락실 테마 색 바꾸기(game/lounge/lounge_world.gd ARCADE_PALETTE)도 칠판 틀과 똑같이 받는다.
+const WALNUT := "5b3d2b"
 ## 키우는 배율 · 케이스 오른쪽 바깥 끝 x(m, 다트 머신 옆판 바로 왼쪽 — 예전 자리 −2.14 + 0.795 와 같다) · 화면 가운데 높이(m).
 const SCALE := 1.3
 const RIGHT_EDGE := -1.345
 const CENTER_Y := 2.6
 ## 화면 그림 해상도 배율(예전 432×624 px 기준). 커진 만큼 글자가 흐려지지 않게.
 const RESOLUTION := 1.5
-## 경고 띠(노랑·검정 사선) — 화면 UI 의 경고 띠(darty_shapes)와 같은 무늬를 3D 로.
-const HAZARD_SHADER := "shader_type spatial;
-uniform vec4 base_color : source_color = vec4(0.93, 0.71, 0.22, 1.0);
-uniform vec4 stripe_color : source_color = vec4(0.07, 0.07, 0.08, 1.0);
-uniform vec2 stripes = vec2(25.0, 0.57);
-void fragment() {
-	float band = step(0.5, fract(UV.x * stripes.x + UV.y * stripes.y));
-	ALBEDO = mix(base_color.rgb, stripe_color.rgb, band);
-	ROUGHNESS = 0.55;
-}
-"
 var wall_z := 0.0
 var face := Display.new()
 ## [2026-12-05 사용자 "벽 한쪽에 점수판 추가"] 같은 모니터를 다른 벽에도 건다(TableView.lounge_scores — 라운지 뒤 벽).
@@ -47,52 +45,17 @@ var resolution := RESOLUTION
 
 
 func _ready() -> void:
-	# 노드 배율로 통째로 키운다. 벽 받침 팔(뒤로 0.18m)도 커지므로 앞으로 빼는 거리도 같이 곱한다.
+	# 노드 배율로 통째로 키운다. 월넛 틀 뒤판(벽까지)도 커지므로 벽에서 띄우는 거리(WALL_GAP)도 같이 곱한다.
 	scale = Vector3.ONE * board_scale
 	if anchor.is_finite():
 		position = anchor
 		rotation.y = facing
 	else:
-		position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * board_scale, CENTER_Y, wall_z + 0.19 * board_scale)
+		position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * board_scale, CENTER_Y, wall_z + WALL_GAP * board_scale)
 	var half := SIZE * 0.5
-	var case_metal := Kit.material("MonitorCase", "454a52", 0.45)
-	var bezel_metal := Kit.material("MonitorBezel", "22252a", 0.35)
-	var brass := Kit.material("MonitorBrass", "c9a25a", 0.6)
-	var slot := Kit.material("MonitorSlot", "0b0c0e")
-	# 케이스: 화면보다 옆 SIDE · 위 HEADER · 아래 CHIN 만큼 큰 건메탈 상자. 앞면 z = 0.03(화면 바로 뒤).
-	var outer := Vector2(SIZE.x + SIDE * 2.0, SIZE.y + HEADER + CHIN)
-	var case_y := (HEADER - CHIN) * 0.5
-	Kit.rounded_box(self, "MonitorCase", Vector3(outer.x, outer.y, DEPTH), Vector3(0, case_y, 0.03 - DEPTH * 0.5), case_metal, 0.03, 2)
-	var top := half.y + HEADER
-	var bottom := -half.y - CHIN
-	# 베젤: 화면 둘레 각진 테(화면이 4cm 들어가 보인다) + 안쪽 황동 선.
-	var rim := 0.05
-	for side: float in [-1.0, 1.0]:
-		Kit.box(self, "Bezel", Vector3(SIZE.x + rim * 2.0, rim, 0.04), Vector3(0, side * (half.y + rim * 0.5), 0.05), bezel_metal)
-		Kit.box(self, "Bezel", Vector3(rim, SIZE.y, 0.04), Vector3(side * (half.x + rim * 0.5), 0, 0.05), bezel_metal)
-		Kit.box(self, "BezelLip", Vector3(SIZE.x + 0.012, 0.006, 0.006), Vector3(0, side * (half.y + 0.003), 0.071), brass)
-		Kit.box(self, "BezelLip", Vector3(0.006, SIZE.y, 0.006), Vector3(side * (half.x + 0.003), 0, 0.071), brass)
-	# 볼트: 베젤 네 모서리 + 케이스 네 모서리(육각 머리).
-	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		_bolt(Vector3(corner.x * (half.x + rim * 0.5), corner.y * (half.y + rim * 0.5), 0.07), 0.016, brass)
-		_bolt(Vector3(corner.x * (outer.x * 0.5 - 0.035), (top - 0.035) if corner.y > 0 else (bottom + 0.035), 0.03), 0.014, brass)
-	_build_header(half, brass, slot)
-	_build_chin(half, bottom, brass, slot, bezel_metal)
-	# 옆 환기구: 케이스 양옆에 가로 홈 7줄.
-	for side: float in [-1.0, 1.0]:
-		for i in range(7):
-			Kit.box(self, "Vent", Vector3(0.006, 0.014, DEPTH * 0.6), Vector3(side * outer.x * 0.5, 0.62 - i * 0.055, 0.03 - DEPTH * 0.5), slot)
-	# 벽 받침 팔(케이스 뒤 → 벽) 두 개와 벽 판.
-	for y: float in [0.62, -0.62]:
-		Kit.box(self, "WallArm", Vector3(0.09, 0.09, 0.1), Vector3(0, y, -0.135), bezel_metal)
-		Kit.box(self, "WallPlate", Vector3(0.24, 0.2, 0.015), Vector3(0, y, -0.18), case_metal)
-	# 배선관: 케이스 위 접속함에서 천장 쪽으로(방 천장 4.8m 안쪽에서 끝난다).
-	var cable_x := outer.x * 0.5 - 0.2
-	Kit.rounded_box(self, "JunctionBox", Vector3(0.18, 0.07, 0.09), Vector3(cable_x, top + 0.035, -0.03), bezel_metal, 0.012, 1)
-	Kit.cylinder(self, "Conduit", 0.022, 1.0, Vector3(cable_x, top + 0.57, -0.05), case_metal, 8)
-	Kit.cylinder(self, "ConduitClamp", 0.03, 0.03, Vector3(cable_x, top + 0.4, -0.05), brass, 8)
+	_build_wood(half)
 	face.mount(self, Vector3(0, 0, 0.033), SIZE, resolution)
-	# 유리: 화면 위 아주 옅은 반사막(램프·조명이 유리에 비친다).
+	# 유리: 화면 위 아주 옅은 반사막(방 조명이 유리에 비친다).
 	var glass := MeshInstance3D.new()
 	glass.name = "MonitorGlass"
 	var quad := QuadMesh.new()
@@ -109,74 +72,30 @@ func _ready() -> void:
 	add_child(glass)
 
 
-## 위 명판: 가운데 황동판 "DARTY SCOREBOARD", 왼쪽 전원·대기 램프 3개, 오른쪽 빨간 LIVE 램프.
-func _build_header(half: Vector2, brass: Material, slot: Material) -> void:
-	var y := half.y + 0.05 + (HEADER - 0.05) * 0.5
-	Kit.rounded_box(self, "NamePlate", Vector3(0.66, 0.062, 0.012), Vector3(0, y, 0.036), brass, 0.008, 1)
-	var plate := Kit.label(self, "NamePlateText", "DARTY  SCOREBOARD", Vector3(0, y, 0.0435), 64, Color("2a2218"), 0.0008)
+## [2026-12-11] 월넛 틀: 칠판 틀(art/pub/room/room_board.gd ChalkFrame)·다트 머신 캐비닛과 같은 나무.
+##   틀 굵기는 네 변 모두 SIDE(배율 1.3 에서 약 8.5cm — 칠판 틀 8cm 와 같은 굵기) · 위 변 가운데에 황동 명판 하나.
+##   뒤판이 벽(z −WALL_GAP)까지 닿는 나무 상자라 받침 팔·배선관·환기구가 필요 없다.
+func _build_wood(half: Vector2) -> void:
+	var walnut := RoundKit.clay("WoodWalnut", WALNUT, 0.55)
+	var brass := Kit.material("MonitorBrass", "c9a25a", 0.6)
+	var outer := SIZE + Vector2.ONE * SIDE * 2.0
+	# 뒤판: 화면 바로 뒤(z 0.028)부터 벽까지.
+	var face_z := 0.028
+	Kit.rounded_box(self, "FrameBack", Vector3(outer.x, outer.y, face_z + WALL_GAP), Vector3(0, 0, (face_z - WALL_GAP) * 0.5), walnut, 0.02, 1)
+	# 앞 틀 네 변: 화면보다 앞으로 나와 화면이 틀 안에 들어앉아 보인다(칠판처럼).
+	var rail_depth := 0.032
+	var rail_z := face_z + rail_depth * 0.5
+	for side: float in [-1.0, 1.0]:
+		Kit.rounded_box(self, "FrameRail", Vector3(outer.x, SIDE, rail_depth), Vector3(0, side * (half.y + SIDE * 0.5), rail_z), walnut, 0.012, 1)
+		Kit.rounded_box(self, "FrameRail", Vector3(SIDE, SIZE.y, rail_depth), Vector3(side * (half.x + SIDE * 0.5), 0, rail_z), walnut, 0.012, 1)
+	# 위 변 가운데 황동 명판(틀에 박은 판).
+	var front := face_z + rail_depth
+	var y := half.y + SIDE * 0.5
+	Kit.rounded_box(self, "NamePlate", Vector3(0.6, SIDE * 0.78, 0.008), Vector3(0, y, front + 0.002), brass, 0.006, 1)
+	var plate := Kit.label(self, "NamePlateText", "DARTY  SCOREBOARD", Vector3(0, y, front + 0.0065), 54, Color("2a2218"), 0.0008)
 	plate.font = Style.font("logo")
 	plate.double_sided = false
 	plate.shaded = true
-	var lamps := [["LampPower", "57d37a"], ["LampReady", "ffb347"], ["LampSignal", "ffb347"]]
-	for i in lamps.size():
-		var x: float = -half.x + 0.03 + i * 0.05
-		Kit.cylinder(self, "LampRing", 0.017, 0.012, Vector3(x, y, 0.034), slot, 10).rotation.x = PI / 2.0
-		var lamp := Kit.sphere(self, lamps[i][0], 0.012, Vector3(x, y, 0.04), Kit.material("Monitor" + lamps[i][0], lamps[i][1], 0.0, 2.4 if i == 0 else 1.2))
-		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var live_x := half.x - 0.13
-	Kit.rounded_box(self, "LivePlate", Vector3(0.2, 0.05, 0.01), Vector3(live_x, y, 0.035), slot, 0.008, 1)
-	var live_lamp := Kit.sphere(self, "LiveLamp", 0.012, Vector3(live_x - 0.065, y, 0.041), Kit.material("MonitorLive", "ff4b3e", 0.0, 2.6))
-	live_lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var live := Kit.label(self, "LiveText", "LIVE", Vector3(live_x + 0.02, y, 0.041), 48, Color("ff6a5a"), 0.0008)
-	live.font = Style.font("logo")
-	live.shaded = false
-	live.double_sided = false
-
-
-## 아래 조작부: 왼쪽 스피커 그릴, 가운데 누름 버튼 3개(빨강·호박·초록), 오른쪽 다이얼 2개, 맨 아래 경고 띠.
-func _build_chin(half: Vector2, bottom: float, brass: Material, slot: Material, dark: Material) -> void:
-	var y := -half.y - 0.05 - (CHIN - 0.05) * 0.5 + 0.015
-	Kit.rounded_box(self, "SpeakerGrille", Vector3(0.5, 0.12, 0.008), Vector3(-0.43, y, 0.034), dark, 0.01, 1)
-	for i in range(6):
-		Kit.box(self, "GrilleSlot", Vector3(0.44, 0.009, 0.004), Vector3(-0.43, y + 0.045 - i * 0.018, 0.039), slot)
-	var buttons := ["d1493c", "e8a33a", "5fae6c"]
-	for i in buttons.size():
-		var x: float = -0.06 + i * 0.1
-		Kit.cylinder(self, "ButtonCollar", 0.034, 0.012, Vector3(x, y, 0.035), brass, 12).rotation.x = PI / 2.0
-		var button := Kit.cylinder(self, "PushButton", 0.025, 0.026, Vector3(x, y, 0.045), Kit.material("MonitorButton%d" % i, buttons[i], 0.0, 0.25), 12)
-		button.rotation.x = PI / 2.0
-	var tick_angles := [-0.7, 0.9]
-	for i in range(2):
-		var x: float = 0.36 + i * 0.17
-		var knob := Kit.cylinder(self, "Dial", 0.04, 0.034, Vector3(x, y, 0.047), dark, 10)
-		knob.rotation.x = PI / 2.0
-		Kit.cylinder(self, "DialCap", 0.022, 0.006, Vector3(x, y, 0.066), brass, 10).rotation.x = PI / 2.0
-		# 눈금 표시선(다이얼마다 다른 각도).
-		var angle: float = tick_angles[i]
-		var tick := Kit.box(self, "DialTick", Vector3(0.006, 0.03, 0.004), Vector3(x - sin(angle) * 0.012, y + cos(angle) * 0.012, 0.07),
-			Kit.material("MonitorTick", "efe8d8"))
-		tick.rotation.z = angle
-	# 경고 띠: 조작부 맨 아래 노랑·검정 사선(QuadMesh UV 0~1 이라 셰이더 무늬가 늘어나지 않는다).
-	var stripe := MeshInstance3D.new()
-	stripe.name = "HazardStripe"
-	var quad := QuadMesh.new()
-	quad.size = Vector2(SIZE.x + SIDE * 2.0 - 0.1, 0.034)
-	stripe.mesh = quad
-	var shader := Shader.new()
-	shader.code = HAZARD_SHADER
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("stripes", Vector2(quad.size.x / 0.06, quad.size.y / 0.06))
-	stripe.material_override = material
-	stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	stripe.position = Vector3(0, bottom + 0.032, 0.0315)
-	add_child(stripe)
-
-
-## 육각 볼트 머리(앞을 본다).
-func _bolt(at: Vector3, radius: float, brass: Material) -> void:
-	var bolt := Kit.cylinder(self, "Bolt", radius, 0.01, at, brass, 6)
-	bolt.rotation.x = PI / 2.0
 
 
 func show_players(players: Array, active_id: int, punish_id: int) -> void:

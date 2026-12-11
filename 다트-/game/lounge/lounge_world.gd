@@ -427,6 +427,9 @@ func apply_theme() -> void:
 	_wobble_base.clear()
 	var pub: Node = game.table.get_node("Pub")
 	_recolor(pub, next == 1)
+	# 벽 점수판의 월넛 틀(2026-12-11 — 칠판 틀과 같은 재질 이름)은 방 그림 밖에 있다 → 칠판 틀과 같은 색을 받게 따로 칠한다.
+	if game.table.scores != null:
+		_recolor(game.table.scores, next == 1)
 	_set_glow(pub, next == 1)
 	# 다트 머신은 방 그림(Pub) 밖에 있어 위 색 바꾸기가 닿지 않는다 → 스킨을 직접 바꾼다(2026-11-07).
 	# 펍 = 월넛·청록 가죽·황동 / 오락실 = 크림 에나멜·남색·시안/마젠타 테두리(디자인 요청서 5장).

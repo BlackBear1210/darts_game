@@ -23,7 +23,9 @@ const Style = preload("res://ui/lounge_style.gd")
 ## 칠판면 크기(m) — 생성기가 정해 저장한다. 그림 촘촘함(px/m).
 @export var board_size := Vector2(1.5, 2.2)
 const PX_PER_M := 420.0
-const SLATE := Color("1f2b27")
+## [2026-12-11 사용자 "점수판 배경과 오른쪽 칠판 배경을 같은 색으로, 더 어둡게"] 짙은 청록(1f2b27) → 먹빛 슬레이트.
+##   벽 점수판 바탕(art/dart_machine/score_display.gd 팔레트 "slate" bg)과 같은 색이다. 둘 중 하나를 바꾸면 같이 바꾼다.
+const SLATE := Color("1b1f22")
 ## 분필 색: 형광 노랑(글씨) · 형광 파랑 · 흰색.
 const CHALK_YELLOW := Color("eaff3c")
 const CHALK_BLUE := Color("5ee8ff")
