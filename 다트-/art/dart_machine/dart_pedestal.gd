@@ -108,15 +108,19 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 	for i in range(-3, 4):
 		Kit.box(tray, "GripRib", Vector3(1.59, 0.008, 0.009), Vector3(0, 0.022, i * 0.044), frame)
 	_build_readout(trim, frame, metal)
-	Kit.rounded_box(self, "MarqueeFrame", Vector3(2.16, 0.168, 0.085), Vector3(0, 4.343, -0.471), trim, 0.035)
-	var brand := Kit.label(self, "Marquee", "DARTY", Vector3(0, 4.344, -0.420), 64, Color("ffe6ad"), 0.00135)
+	# [2026-12-09 사용자 "머신 DARTY 글이 위가 잘렸다"] 예전 명판(가운데 4.343m · 글자 면 z −0.420)은 위 LED 머리(15° 숙임)의
+	# 아래 앞 모서리(4.338m · z −0.333)보다 높고 뒤에 있어서 글자 윗부분이 통째로 머리 몸통에 가려졌다.
+	# 지금은 명판 윗변을 그 모서리 아래(4.33m)로 내리고 앞면을 모서리와 같은 깊이(z −0.335)로 당겨, 아래에서 올려다봐도
+	# 가리는 것이 없다. 글자도 조금 키웠다(0.00135 → 0.0016). 작업등은 명판 바로 아래로 옮겼다.
+	Kit.rounded_box(self, "MarqueeFrame", Vector3(2.16, 0.15, 0.17), Vector3(0, 4.255, -0.42), trim, 0.035)
+	var brand := Kit.label(self, "Marquee", "DARTY", Vector3(0, 4.255, -0.331), 64, Color("ffe6ad"), 0.0016)
 	brand.shaded = false
 	# 기존 명판 바로 위에 돌출된 별도 모듈을 단다. 상단은 펍 천장(4.8m) 아래다.
 	var cap := Kit.rounded_box(self, "ScoreHeader", Vector3(2.37, 0.419, 0.23), Vector3(0, 4.57, -0.39), metal, 0.035, 3)
 	cap.rotation.x = deg_to_rad(HEADER_TILT_DEGREES)
 	Kit.rounded_box(cap, "Gasket", Vector3(2.30, 0.397, 0.035), Vector3(0, 0, 0.119), trim, 0.02, 2)
 	header.mount(cap, Vector3(0, 0, 0.14), Vector2(2.24, 0.373))
-	Kit.rounded_box(self, "TaskLight", Vector3(1.15, 0.035, 0.056), Vector3(0, 4.239, -0.446), lamp, 0.016)
+	Kit.rounded_box(self, "TaskLight", Vector3(1.15, 0.035, 0.056), Vector3(0, 4.16, -0.40), lamp, 0.016)
 
 
 func set_travel(offset_x: float) -> void:

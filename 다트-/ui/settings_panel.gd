@@ -323,7 +323,7 @@ func _room() -> void:
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	Style.secondary(_body, "프리셋 설명 접기 / 펼치기", func() -> void: description.visible = not description.visible)
 	Style.section(_body, "승리 · 라운드 · 시간", Style.GOLD)
-	Style.row(_body, "승리 조건", Style.select(["라운드 종료 · 최고 점수", "목표 점수 먼저 도달", "카운트다운 · 정확히 0"], _draft.win_mode, func(v: int) -> void: _draft.win_mode = v))
+	Style.row(_body, "승리 조건", Style.select(RoomSettings.WIN_NAMES, _draft.win_mode, func(v: int) -> void: _draft.win_mode = v))
 	Style.row(_body, "목표 / 시작 점수", Style.number(_draft.target_score, 50, 1000, 10, func(v: float) -> void: _draft.target_score = int(v)))
 	Style.row(_body, "최대 라운드", Style.number(_draft.rounds, 1, 20, 1, func(v: float) -> void: _draft.rounds = int(v)))
 	Style.row(_body, "다트 턴 · 초", Style.number(_draft.dart_seconds, 5, 120, 5, func(v: float) -> void: _draft.dart_seconds = v))

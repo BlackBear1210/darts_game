@@ -10,8 +10,10 @@ extends Node3D
 ## [자료] 보이기만 한다. 개수는 GameView 가 방장에게 받은 "tokens" 이벤트(사람별 개수 + 이유)로 넣는다(set_count).
 ## 화면이 없는 서버·검사에서는 만들지 않는다.
 ## [2026-11-29 주인 표시] 사용자 "테이블의 코인이 누구 것인지 모르겠다". 더미마다
-##   ① 자리 색 테를 두른 코인 받침(펠트 위 둥근 매트, 가운데에 자리 기호 ● ▲ ■ ◆)
+##   ① 자리 색 테를 두른 코인 받침(펠트 위 둥근 매트)
 ##   ② 개수 위에 자리 색 이름표("▲ 불스아이킬러")를 둔다. 이름표·테 색은 그 사람 이름표·다트 깃 색(PlayerLook.COLORS)과 같다.
+## [2026-12-09] 사용자 "받침 가운데 도형은 필요 없다 — 위 이름표에 도형이 나오고 자리마다 놓여 있으니까" → 받침에 눕혀 찍던
+##   자리 기호(TokenCoasterMark)를 뺐다. 누구 것인지는 이름표(도형 + 이름)와 자리 색 테가 알려 준다.
 
 const Sfx = preload("res://art/audio/sfx.gd")
 const Style = preload("res://ui/lounge_style.gd")
@@ -189,14 +191,14 @@ func _new_pile(seat: int) -> Pile:
 	pile.owner_tag.position = Vector3(LABEL_SPOT.x, NAME_HEIGHT, LABEL_SPOT.y)
 	pile.owner_tag.text = PlayerLook.SYMBOLS[seat % PlayerLook.SYMBOLS.size()]
 	pile.root.add_child(pile.owner_tag)
-	_build_coaster(pile.root, seat, color)
+	_build_coaster(pile.root, color)
 	_piles[seat] = pile
 	return pile
 
 
-## 코인 받침: 자리 색 테 원판 위에 어두운 펠트 원판을 살짝 높게 얹어 테만 고리로 보이게 하고,
-## 가운데(코인이 안 놓이는 빈 곳)에 자리 기호를 눕혀 찍는다. 그림자는 끈다(펠트에 붙어 있다).
-func _build_coaster(root: Node3D, seat: int, color: Color) -> void:
+## 코인 받침: 자리 색 테 원판 위에 어두운 펠트 원판을 살짝 높게 얹어 테만 고리로 보이게 한다.
+## 그림자는 끈다(펠트에 붙어 있다).
+func _build_coaster(root: Node3D, color: Color) -> void:
 	var rim := MeshInstance3D.new()
 	rim.name = "TokenCoaster"
 	var rim_mesh := CylinderMesh.new()
@@ -228,20 +230,6 @@ func _build_coaster(root: Node3D, seat: int, color: Color) -> void:
 	felt.position = Vector3(0.0, COASTER_HEIGHT * 0.5 + 0.0006, 0.0)
 	felt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rim.add_child(felt)
-	# 자리 기호: 받침 가운데에서 앉은 사람 쪽(+Z)으로 읽히게 눕힌다.
-	var mark := Label3D.new()
-	mark.name = "TokenCoasterMark"
-	mark.text = PlayerLook.SYMBOLS[seat % PlayerLook.SYMBOLS.size()]
-	mark.font = Style.font("heading")
-	mark.font_size = 64
-	mark.pixel_size = 0.0011
-	mark.modulate = Color(color.lightened(0.1), 0.85)
-	mark.outline_size = 0
-	mark.shaded = false
-	mark.double_sided = false
-	mark.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
-	mark.position = Vector3(0.0, COASTER_HEIGHT * 0.5 + 0.0016, 0.0)
-	rim.add_child(mark)
 
 
 ## 자리 기준 좌표계: 테이블 가운데 + 펠트 높이, +Z 가 그 자리 쪽(seat_cards.gd _seat_basis 와 같은 식).

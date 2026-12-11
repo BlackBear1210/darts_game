@@ -569,8 +569,9 @@ func _process(delta: float) -> void:
 	_update_turn_popup(state, width, height, delta)
 	_update_picker(state.find_player(game.controller.local_peer_id))
 	# 오른쪽 위: 방 정보 → 초대 버튼 → 킬로그.
-	_room.text = "%s\n%s  ·  %s  ·  %d/%d명" % [room.settings.room_name, "초대 전용" if room.settings.private_room else "공개 접속",
-		"암호 있음" if room.has_password else "암호 없음", room.players.size(), room.settings.capacity]
+	# 셋째 줄 = 승리 조건(2026-12-09 사용자 "방에 들어가서도 어떤 승리 조건인지 모른다").
+	_room.text = "%s\n%s  ·  %s  ·  %d/%d명\n승리 조건  ·  %s" % [room.settings.room_name, "초대 전용" if room.settings.private_room else "공개 접속",
+		"암호 있음" if room.has_password else "암호 없음", room.players.size(), room.settings.capacity, room.settings.win_summary()]
 	_room.position = Vector2(width - EDGE - _room.size.x, TOP)
 	_copy.visible = waiting and game.session.is_room_host() and not room.settings.solo
 	_copy.position = Vector2(width - EDGE - _copy.size.x, TOP + _room.size.y + 10)

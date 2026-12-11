@@ -33,6 +33,12 @@ const FAN_MIN_WIDTH: float = 1440.0
 const THEME_NAMES: Array[String] = ["따뜻한 펍", "네온 오락실"]
 const THEME_NOTES: Array[String] = ["나무 바·당구대·바텐더", "인형뽑기·가챠·농구 오락기"]
 const PRESET_ICONS: Array[String] = ["casual", "party", "classic"]
+## 승리 조건 카드 그림(번호 = RoomSettings.win_mode): 라운드 최고점 · 목표 점수 먼저 · 카운트다운 0.
+const WIN_ICONS: Array[String] = ["trophy", "flag", "countdown"]
+## 방 만들기 판의 세 칸 폭(px): 놀이 방식·맵 | 승리 조건 | 방 정보. 화면은 늘 1920 기준으로 늘어난다(canvas_items).
+const CREATE_COLUMN_WIDTHS: Array[float] = [480.0, 440.0, 500.0]
+## 목표·시작 점수를 한 번에 바꾸는 폭.
+const SCORE_STEP: int = 50
 
 var settings := RoomSettings.new()
 ## 방 만들기 화면이 처음 골라 두는 놀이 방식. 2026-11-29 사용자 결정: 우리 기본 방은 "파티 · 변수가 가득"(특수 카드·소품·펍).
@@ -53,6 +59,8 @@ var _port_value: Label
 var _popups: Array[Dictionary] = []
 var _pointer: Control
 var _fan: Control
+## 승리 조건 카드의 설명 글(라운드·점수를 바꾸면 숫자만 다시 쓴다).
+var _win_notes: Array[Label] = []
 
 
 ## 화면 가장자리를 어둡게 감싸 글자가 3D 배경 위에서도 읽히게 한다(비네팅 + 아래 그라데이션).
@@ -426,17 +434,16 @@ func _create(solo: bool, reset: bool = true) -> void:
 	settings.apply_beta_lock()
 	_clear("혼자서도, 재밌게" if solo else "오늘의 방 만들기", "입장한 뒤 맵 안의 모니터(방장)에서 세부 규칙을 더 바꿀 수 있어요")
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(1180, 0)
 	_content.add_child(panel)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 18)
 	panel.add_child(body)
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 34)
+	columns.add_theme_constant_override("separation", 30)
 	body.add_child(columns)
 	# 왼쪽: 놀이 방식(프리셋) + 맵 테마 카드.
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 560
+	left.custom_minimum_size.x = CREATE_COLUMN_WIDTHS[0]
 	left.add_theme_constant_override("separation", 12)
 	columns.add_child(left)
 	Style.section(left, "놀이 방식", Style.GOLD)
@@ -445,7 +452,12 @@ func _create(solo: bool, reset: bool = true) -> void:
 		var preset_index := index
 		var preset_card := _option_card(left, presets, PRESET_ICONS[index], RoomSettings.PRESETS[index], RoomSettings.DESCRIPTIONS[index],
 			settings.preset == index, func() -> void:
+				# 놀이 방식을 바꿔도 따로 고른 승리 조건은 그대로 둔다(apply_preset 은 승리 조건을 기본값으로 되돌린다).
+				var win := [settings.win_mode, settings.target_score, settings.rounds]
 				settings.apply_preset(preset_index)
+				settings.win_mode = win[0]
+				settings.target_score = win[1]
+				settings.rounds = win[2]
 				_create(solo, false))
 		# [요청 ⑧ 베타 잠금] 클래식은 어두운 막 + 사슬 + 자물쇠로 덮고 누를 수 없게 한다.
 		if RoomSettings.preset_locked(index): LockCover.cover(preset_card)
@@ -463,9 +475,10 @@ func _create(solo: bool, reset: bool = true) -> void:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		# [요청 ⑧ 베타 잠금] 네온 오락실 맵 — 펍 맵을 먼저 완성한다.
 		if RoomSettings.theme_locked(index): LockCover.cover(card)
+	_win_column(columns, solo)
 	# 오른쪽: 방 정보.
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 520
+	right.custom_minimum_size.x = CREATE_COLUMN_WIDTHS[2]
 	right.add_theme_constant_override("separation", 12)
 	columns.add_child(right)
 	Style.section(right, "방 정보", Style.PINK)
@@ -509,6 +522,41 @@ func _create(solo: bool, reset: bool = true) -> void:
 	_status_label(body)
 
 
+## 가운데 칸: 승리 조건(2026-12-09 사용자 "방을 만들 때 싱글·멀티 모두 승리 조건을 고르게 — 여러 승리 조건이 있다는 걸 알려 주자").
+## 카드 세 장(라운드 최고점 · 목표 점수 먼저 · 카운트다운 0) 아래에 고른 조건의 숫자(라운드 수 · 목표/시작 점수)를 둔다.
+## 목표 점수·카운트다운도 최대 라운드가 지나면 그때 순위로 끝나므로 "최대 라운드"를 같이 보인다.
+func _win_column(columns: Node, solo: bool) -> void:
+	var middle := VBoxContainer.new()
+	middle.custom_minimum_size.x = CREATE_COLUMN_WIDTHS[1]
+	middle.add_theme_constant_override("separation", 12)
+	columns.add_child(middle)
+	Style.section(middle, "승리 조건", Style.GOLD)
+	var group := ButtonGroup.new()
+	_win_notes.clear()
+	for index in range(RoomSettings.WIN_NAMES.size()):
+		var mode := index
+		var card := _option_card(middle, group, WIN_ICONS[index], RoomSettings.WIN_NAMES[index], settings.win_detail(index),
+			settings.win_mode == index, func() -> void:
+				settings.win_mode = mode
+				_create(solo, false))
+		_win_notes.append(card.find_child("Detail", true, false) as Label)
+	Style.section(middle, "점수 · 라운드", Style.MINT)
+	if settings.win_mode != 0:
+		Style.row(middle, "시작 점수" if settings.win_mode == 2 else "목표 점수", _stepper(settings.target_score, 50, 1000, func(v: int) -> void:
+			settings.target_score = v
+			_refresh_win_notes(), SCORE_STEP))
+	Style.row(middle, "라운드 수" if settings.win_mode == 0 else "최대 라운드", _stepper(settings.rounds, 1, 20, func(v: int) -> void:
+		settings.rounds = v
+		_refresh_win_notes()))
+
+
+## 라운드·점수를 바꾸면 승리 조건 카드 설명의 숫자만 다시 쓴다(판 전체를 다시 만들지 않는다 → 누른 버튼이 그대로 남는다).
+func _refresh_win_notes() -> void:
+	for index in range(_win_notes.size()):
+		if is_instance_valid(_win_notes[index]):
+			_win_notes[index].text = settings.win_detail(index)
+
+
 ## 고를 수 있는 카드(같은 묶음에서 하나만 눌린다). 아이콘 + 제목 + 한 줄 설명.
 func _option_card(parent: Node, group: ButtonGroup, icon_id: String, title: String, detail: String, selected: bool, action: Callable) -> Button:
 	var card := Button.new()
@@ -544,12 +592,13 @@ func _option_card(parent: Node, group: ButtonGroup, icon_id: String, title: Stri
 	var heading := Style.label(words, title, 22, ink)
 	heading.add_theme_font_override("font", Style.font("heading"))
 	var note := Style.label(words, detail, 15, Color(ink, 0.75))
+	note.name = "Detail"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return card
 
 
-## − 값 + 고르기(작은 화살표 숫자칸 대신 큰 버튼).
-func _stepper(value: int, low: int, high: int, action: Callable) -> HBoxContainer:
+## − 값 + 고르기(작은 화살표 숫자칸 대신 큰 버튼). step = 한 번 누를 때 바뀌는 폭.
+func _stepper(value: int, low: int, high: int, action: Callable, step: int = 1) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	var shown := Label.new()
@@ -565,12 +614,12 @@ func _stepper(value: int, low: int, high: int, action: Callable) -> HBoxContaine
 	box.add_child(shown)
 	var plus := Style.secondary(box, "+", func() -> void: pass)
 	plus.custom_minimum_size = Vector2(58, 50)
-	var change := func(step: int) -> void:
-		var next := clampi(int(shown.text) + step, low, high)
+	var change := func(delta: int) -> void:
+		var next := clampi(int(shown.text) + delta, low, high)
 		shown.text = str(next)
 		action.call(next)
-	minus.pressed.connect(change.bind(-1))
-	plus.pressed.connect(change.bind(1))
+	minus.pressed.connect(change.bind(-step))
+	plus.pressed.connect(change.bind(step))
 	return box
 
 

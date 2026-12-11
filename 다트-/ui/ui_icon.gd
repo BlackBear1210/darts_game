@@ -191,6 +191,17 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.3, -s * 0.38), c + Vector2(s * 0.3, -s * 0.38), c + Vector2(s * 0.18, s * 0.06), c + Vector2(-s * 0.18, s * 0.06)]), Style.GOLD)
 			draw_rect(Rect2(c.x - s * 0.06, c.y + s * 0.04, s * 0.12, s * 0.2), Style.GOLD)
 			draw_rect(Rect2(c.x - s * 0.24, c.y + s * 0.24, s * 0.48, s * 0.12), ink)
+		"flag":
+			# 승리 조건 "목표 점수 먼저"(2026-12-09): 깃대 + 결승 깃발(체크무늬 두 칸).
+			draw_line(c + Vector2(-s * 0.3, s * 0.42), c + Vector2(-s * 0.3, -s * 0.42), ink, w)
+			var cloth := PackedVector2Array([c + Vector2(-s * 0.3, -s * 0.4), c + Vector2(s * 0.38, -s * 0.28), c + Vector2(-s * 0.3, s * 0.04)])
+			draw_colored_polygon(cloth, ink)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.3, -s * 0.18), c + Vector2(s * 0.04, -s * 0.23), c + Vector2(s * 0.04, -s * 0.1), c + Vector2(-s * 0.3, -s * 0.06)]), Style.PINK)
+		"countdown":
+			# 승리 조건 "카운트다운 0"(2026-12-09): 아래로 내려가는 화살표 + 0.
+			draw_line(c + Vector2(-s * 0.2, -s * 0.4), c + Vector2(-s * 0.2, s * 0.16), ink, w * 1.3)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.38, s * 0.1), c + Vector2(-s * 0.02, s * 0.1), c + Vector2(-s * 0.2, s * 0.4)]), ink)
+			draw_arc(c + Vector2(s * 0.2, s * 0.04), s * 0.17, 0, TAU, 20, ink, w * 1.2, true)
 		_:
 			draw_circle(c, s * 0.3, ink)
 

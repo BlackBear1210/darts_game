@@ -16,6 +16,9 @@ const DESCRIPTIONS: Array[String] = [
 	"일반 카드로 가볍게 놀아요. 음주와 취기 연출은 꺼져 있어요.",
 	"펍에서 모든 카드와 소품으로 서로 방해해요. 취기는 약하게 시작하며 조절할 수 있어요.",
 	"카드 없이 다트 실력을 겨뤄요. 정해진 라운드의 누적 점수로 승부해요."]
+## 승리 조건 이름(번호 = win_mode). 방 만들기 카드 · 방장 모니터 설정 · 라운지 방 정보가 같은 이름을 쓴다.
+## [2026-12-09 사용자] "방에 들어가서야 승리 조건을 알게 된다 · 여러 승리 조건이 있다는 걸 처음부터 보여 주자" → 방 만들기에서 고른다.
+const WIN_NAMES: Array[String] = ["라운드 최고점", "목표 점수 먼저", "카운트다운 0"]
 
 @export var social_lobby: bool = false
 @export var solo: bool = false
@@ -67,6 +70,26 @@ func apply_preset(index: int) -> void:
 	rounds = 5
 	card_weights.clear()
 	disabled_cards.clear()
+
+## 승리 조건 설명 한 줄(방 만들기 카드). 목표 점수·카운트다운도 최대 라운드가 끝나면 그때 순위로 끝난다(match_controller).
+func win_detail(mode: int) -> String:
+	match mode:
+		1:
+			return "%d점에 먼저 닿는 사람이 그 자리에서 이겨요." % target_score
+		2:
+			return "%d점에서 깎아 내려 딱 0점을 먼저 맞히면 승리. 0 아래로 넘치면 버스트!" % target_score
+	return "%d라운드가 끝났을 때 점수가 가장 높은 사람이 이겨요." % rounds
+
+
+## 지금 승리 조건을 짧게(라운지 방 정보 줄). 예: "5라운드 최고점" · "300점 먼저 · 최대 5라운드".
+func win_summary() -> String:
+	match win_mode:
+		1:
+			return "%d점 먼저 · 최대 %d라운드" % [target_score, rounds]
+		2:
+			return "%d → 0 딱 맞히기 · 최대 %d라운드" % [target_score, rounds]
+	return "%d라운드 최고점" % rounds
+
 
 ## [요청 ⑧] 이 놀이 방식(프리셋 번호)이 베타 잠금인가.
 static func preset_locked(index: int) -> bool:

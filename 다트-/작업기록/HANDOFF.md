@@ -1,3 +1,20 @@
+# 2026-12-09 · 방 만들기 승리 조건 · 머신 명판 · 토큰 받침 (2026-12-11 커밋 · 푸시)
+
+- **승리 조건 이름 · 설명 · 요약은 `RoomSettings` 한 곳.**
+  - `WIN_NAMES`: 카드 · 방장 모니터 목록
+  - `win_detail(mode)`: 방 만들기 카드 설명
+  - `win_summary()`: 라운지 방 정보 셋째 줄
+  - 새 승리 조건을 더하면 이 셋과 `front_door.gd` 의 `WIN_ICONS` 를 같이 늘린다.
+- **방 만들기에서 놀이 방식 카드(`apply_preset`)는 승리 조건을 기본값으로 되돌린다.** 그래서 `_create` 가 win_mode · target_score · rounds 를 지켜 두었다가 되돌린다. 프리셋에 새 값을 넣을 때도 이 줄을 볼 것.
+- 방 만들기 3칸 폭 = `CREATE_COLUMN_WIDTHS`(480 · 440 · 500). 1920×1080 에서 멀티가 가장 길다. 칸을 더하면 화면 아래로 넘치는지 촬영으로 볼 것.
+- `_stepper(value, low, high, action, step := 1)`: 점수는 `SCORE_STEP`(50)씩.
+- 카운트다운 시작 점수 = `settings.target_score`(경기 시작 때 모두 그 점수). 목표 점수 · 카운트다운도 `config.rounds` 가 지나면 끝난다.
+- 머신 명판 `MarqueeFrame` · `Marquee` · `TaskLight` 높이는 위 LED 머리(`ScoreHeader`, 15° 숙임) 아래 앞 모서리(4.338m · z −0.333)보다 아래 · 앞이어야 안 가려진다. 머리 각도를 바꾸면 다시 볼 것.
+- 토큰 받침(`token_stacks._build_coaster`)에는 이제 도형이 없다. 누구 자리인지는 테 색 · 이름표("▲ 이름")가 알린다.
+- UI 색 시안 값은 저장소 밖 `C:\Users\Public\darty_lab_1209\tools\palettes.py`. 팀이 한 안을 고르면 `ui/lounge_style.gd` · `ui/darty_logo.gd` · `ui/darty_shapes.gd` 의 상수 값만 바꾼다. [파일별 기록](2026-12-09_머신명판_토큰받침_승리조건_UI색상시안.md)
+
+---
+
 # 2026-12-05 · 흐림 · 점수판 새 디자인 · 벌칙 명중 · 소리 버스 · 던진 물건 (사용자 점검 두 번 반영 후 dev_1 푸시)
 
 - **화질 기본은 TAA 가 아니다.** 기본 = 100% + SMAA, 높음 = + MSAA 4배, 가벼움 = 65% + FXAA. TAA 는 설정 "부드럽게"(`Preferences.smooth_aa`)일 때만. 화질 바뀜을 알아채려면 `Preferences.quality` 가 아니라 `Preferences.render_key()` 를 비교할 것.
