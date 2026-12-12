@@ -192,7 +192,13 @@ func _make_piece(piece: Array) -> PhysicalBone3D:
 	return body
 
 
+## [2026-12-12 태클] 이 높이(발밑에서 m)보다 아래를 맞으면 다리가 앞으로 쓸리며 윗몸은 뒤로 넘어간다(start 가 회전 방향을 뒤집는다).
+## 예전에는 어디를 맞든 머리가 미는 쪽으로 도는 회전이라, 다리를 쓸어도 몸이 앞으로 비틀비틀 걸어가다 넘어졌다.
+const SWEEP_HEIGHT: float = 0.5
+
+
 ## 쓰러지기 시작. push = 맞은 방향과 세기(m/s) — 온몸이 그 속도로 날아가며 줄이 끊긴다. at = 맞은 자리(가까운 조각이 더 세게 밀린다).
+## 무릎 아래(SWEEP_HEIGHT 아래)를 맞으면 회전 방향을 뒤집는다.
 func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	_blend = 0.0
 	_age = 0.0
@@ -201,13 +207,14 @@ func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	simulating = true
 	active = true
 	_simulator.physical_bones_start_simulation()
+	var spin: float = -1.0 if at.is_finite() and at.y - _rig.global_position.y < SWEEP_HEIGHT else 1.0
 	for body in _bodies:
 		var near: float = 1.0
 		if at.is_finite():
 			near = clampf(1.6 - body.global_position.distance_to(at), 0.6, 1.5)
 		body.linear_velocity = push * near
 		# 조금씩 다른 회전을 줘서 나무토막처럼 통째로 넘어가지 않게 한다.
-		body.angular_velocity = Vector3(push.z, 0, -push.x) * 0.6 * near
+		body.angular_velocity = Vector3(push.z, 0, -push.x) * 0.6 * near * spin
 	set_physics_process(true)
 
 

@@ -1183,7 +1183,8 @@ func _process(delta: float) -> void:
 	if wardrobe_open() and _wardrobe_blocked(local):
 		wardrobe.close()
 	_face_table_on_sit(local)
-	camera.position = local.eye_position()
+	# 태클 중이면 엎드려 미끄러지는 머리 자리로 내려간다(2026-12-12, PlayerView.tackle_view_offset).
+	camera.position = local.eye_position() + local.tackle_view_offset()
 	# 엿보기(앉아서 A·D): 몸이 기운 쪽으로 화면도 기운다(레식 기울이기). 마시는 중이면 고개가 뒤로 젖혀진다.
 	camera.h_offset = 0.0
 	camera.rotation = Vector3(_pitch + local.drink_pose_tilt() * PlayerView.DRINK_LOOK_UP, _yaw, local.peek_roll())
@@ -1888,7 +1889,8 @@ func _catch_floating_dart(dart: Node3D, at: Vector3) -> void:
 
 ## [방장] 쓰러뜨린다(다트 두 번 · NPC 반격 · 싸대기). 그동안 조작을 막고, 모든 화면에 "player_fall" 을 보낸다.
 ## push = 날아가는 방향과 세기. 0 이면 바라보는 반대쪽(뒤)으로 넘어진다.
-func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO) -> void:
+## hit_height = 맞은 높이(발밑에서 m) — 그 근처 몸 조각이 더 세게 밀린다(태클: 허리 · 정강이). 0 이면 예전처럼 가슴(1.1m).
+func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO, hit_height: float = 0.0) -> void:
 	if not multiplayer.is_server():
 		return
 	var actor := actors.get(peer_id) as PlayerView
@@ -1901,6 +1903,8 @@ func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO) -> void:
 	if lounge != null:
 		lounge._drop_held(peer_id)
 	var data := {"match_id": controller.state.match_id, "peer_id": peer_id, "push": push}
+	if hit_height > 0.0:
+		data["height"] = hit_height
 	_play_fall(data)
 	if session != null:
 		session.receive_game_event.rpc("player_fall", data)
@@ -1910,7 +1914,7 @@ func _play_fall(data: Dictionary) -> void:
 	var actor := actors.get(int(data.get("peer_id", 0))) as PlayerView
 	if actor == null:
 		return
-	actor.fall(data.get("push", Vector3.ZERO))
+	actor.fall(data.get("push", Vector3.ZERO), float(data.get("height", 0.0)))
 	if DisplayServer.get_name() != "headless":
 		Sfx.play_at(self, "thunk", actor.global_position + Vector3.UP * 0.8, 0.0, 0.7)
 

@@ -133,12 +133,11 @@ const Ragdoll = preload("res://art/characters/ragdoll.gd")
 ## 쓰러져 있는 시간(초). 이 시간이 지나면 일어난다(애니메이션으로 섞여 돌아온다). 방장은 그동안 조작을 막는다.
 const FALL_SECONDS: float = 3.2
 var fallen: bool = false
-## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 동안 모델을 앞으로 숙인다(보이기만 — 몸이 미끄러져 가는 것은 방장 넉백).
-## TACKLE_LEAN = 가장 깊이 숙인 각도(라디안, 앞으로 −) · TACKLE_DROP = 그때 몸을 낮추는 양(m).
-const TACKLE_LEAN: float = -0.8
-const TACKLE_DROP: float = 0.15
-var _tackle_left: float = 0.0
-var _tackle_time: float = 0.0
+## [태클 — 2026-12-04 요청 ⑦ · 2026-12-12 다이빙 태클로 다시] 몸짓은 CharacterMotion.tackle(art/characters/tackle_motion.gd)이 정하고,
+## 여기서는 그 겉 값(눕히는 각도 · 가슴 자리)을 모델 노드에 넣는다. 보이기만 — 몸이 미끄러져 가는 것은 방장 넉백.
+## 1인칭이면 카메라도 엎드린 머리 자리로 내려간다(tackle_view_offset → GameView). TACKLE_VIEW_FLOOR = 카메라 최저 높이(m).
+const TACKLE_VIEW_FLOOR: float = 0.32
+var _tackle_placed: bool = false
 var _fall_left: float = 0.0
 var _ragdoll: Node
 ## [꾸미기 — 2026-11-15] 모자·안경·콧수염·시가·시계·옷 색(art/characters/player_outfit.gd). 보이기만 한다.
@@ -253,7 +252,7 @@ func _process(delta: float) -> void:
 	if fallen:
 		_process_fallen(delta)
 		return
-	_lean_tackle(delta)
+	var tackling: bool = _rig.tackle.active()
 	var posture := CharacterMotion.Posture.SEAT if seated else (CharacterMotion.Posture.CROUCH if crouched else CharacterMotion.Posture.STAND)
 	var ground_speed := Vector2(velocity.x, velocity.z).length() / SPEED
 	var airborne := not seated and position.y > 0.05
@@ -283,9 +282,11 @@ func _process(delta: float) -> void:
 		var local: Vector3 = _model.global_basis.orthonormalized().inverse() * flat
 		_rig.move_direction = Vector2(local.x, local.z)
 	# [요청 ⑥] 충전 중이면 내 차례가 아니어도(아무 데나 던지기) 팔을 든다. 다트를 쥐고 다니는 자세도 여기서 넘긴다.
-	_rig.charge = hand_pull
-	_rig.carrying_dart = carrying_dart
-	_rig.animate(delta, ground_speed, posture, airborne, pitch, aiming or hand_pull > 0.0)
+	# 태클 중에는 걷기·조준·다트 쥐기를 끈다(미끄러지는 넉백 속도로 걷기 모션이 돌지 않게).
+	_rig.charge = 0.0 if tackling else hand_pull
+	_rig.carrying_dart = carrying_dart and not tackling
+	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling)
+	_place_tackle_body()
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
 	if tagged != _peek_tagged and identity != null:
@@ -304,7 +305,8 @@ func _process_fallen(delta: float) -> void:
 
 
 ## 쓰러진다. push = 날아가는 방향과 세기(m/s). 이미 쓰러져 있으면 무시한다(겹쳐 맞아도 한 번만).
-func fall(push: Vector3) -> void:
+## hit_height = 맞은 높이(발밑에서 m, 0 = 가슴 1.1m) — 래그돌이 그 근처 조각을 더 세게 민다.
+func fall(push: Vector3, hit_height: float = 0.0) -> void:
 	if fallen or _model == null:
 		return
 	if _ragdoll == null or not is_instance_valid(_ragdoll):
@@ -313,6 +315,9 @@ func fall(push: Vector3) -> void:
 		return
 	fallen = true
 	_fall_left = FALL_SECONDS
+	# 태클하다 맞아 쓰러지면 눕혀 둔 모델을 먼저 바로 세운다(래그돌은 모델 자세에서 시작한다).
+	_rig.tackle.stop()
+	_place_tackle_body()
 	knockback = Vector3.ZERO
 	velocity = Vector3.ZERO
 	aiming = false
@@ -321,7 +326,7 @@ func fall(push: Vector3) -> void:
 	# 1) 애니메이터 끄기 → 2) 래그돌 켜기(순서가 반대면 첫 프레임에 애니메이션이 물리 자세를 덮는다).
 	_rig.set_animator_enabled(false)
 	if _rig._layer.prop_grip != null: _rig._layer.prop_grip.projectile.hide()
-	_ragdoll.start(push, global_position + Vector3.UP * 1.1)
+	_ragdoll.start(push, global_position + Vector3.UP * (hit_height if hit_height > 0.0 else 1.1))
 
 
 ## 일어난다. 방장은 몸(캡슐)을 쓰러진 자리(골반)로 옮긴다 → 다른 화면은 위치 동기화로 따라온다.
@@ -397,27 +402,44 @@ func set_mic(state: int, level: float = 0.0) -> void:
 	_speaker.scale = Vector3.ONE * (1.0 + (clampf(level, 0.0, 1.0) * SPEAKER_PULSE if state == 1 else 0.0))
 
 
-## [2026-12-04 요청 ⑦] 태클 몸짓을 시작한다(CardWorld._play_tackle 이 모든 화면에서 부른다). seconds = 미끄러지는 시간.
-func play_tackle(seconds: float, _hit_at: float = -1.0) -> void:
-	_tackle_time = maxf(seconds, 0.1)
-	_tackle_left = _tackle_time
-	if _rig != null:
-		_rig.stop_emote()
+## [태클] 몸짓을 시작한다(CardWorld._play_tackle 이 모든 화면에서 부른다). seconds = 미끄러지는 시간(도약부터) ·
+## hit_at = 도약부터 닿는 시각(−1 = 헛태클) · windup = 준비(웅크리기) 시간.
+func play_tackle(seconds: float, hit_at: float = -1.0, windup: float = 0.0, missed: bool = false) -> void:
+	if _rig != null and not fallen:
+		_rig.play_tackle(windup, maxf(seconds, 0.1), hit_at, missed or hit_at < 0.0)
 
 
-## 태클 숙이기: 처음 20% 동안 앞으로 확 숙이며 낮아지고, 미끄러지는 동안 버티다가, 마지막 25% 에 몸을 세운다.
-## 모델 발끝을 축으로 돌리므로 머리가 앞으로 나가 몸을 던진 모양이 된다. 끝나면 0 으로 되돌린다.
-func _lean_tackle(delta: float) -> void:
-	if _tackle_left <= 0.0:
-		if _model.rotation.x != 0.0:
+func tackling() -> bool:
+	return _rig != null and _rig.tackle.active()
+
+
+## 태클 겉 값을 모델 노드에 넣는다: 가슴 점(쉬는 자세 높이 CHEST_REST)이 chest 자리로 가게 눕히고 옮긴다. 끝나면 되돌린다.
+func _place_tackle_body() -> void:
+	var motion := _rig.tackle
+	if not motion.active():
+		if _tackle_placed:
+			_tackle_placed = false
 			_model.rotation.x = 0.0
-			_model.position.y = 0.0
+			_model.rotation.z = 0.0
+			_model.position = Vector3.ZERO
 		return
-	_tackle_left = maxf(0.0, _tackle_left - delta)
-	var u: float = 1.0 - _tackle_left / _tackle_time
-	var lean: float = smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.75, 1.0, u))
-	_model.rotation.x = TACKLE_LEAN * lean
-	_model.position.y = -TACKLE_DROP * lean * body_scale
+	_tackle_placed = true
+	var lay := Basis(Vector3.RIGHT, motion.pitch)
+	var chest: Vector2 = motion.chest
+	var offset: Vector3 = Vector3(0.0, chest.y, chest.x) - lay * Vector3(0.0, CharacterMotion.TackleMotion.CHEST_REST, 0.0)
+	_model.rotation.x = motion.pitch
+	_model.rotation.z = motion.roll
+	_model.position = Basis(Vector3.UP, _model.rotation.y) * offset * body_scale
+
+
+## 1인칭 카메라를 태클한 몸의 눈 자리로 옮기는 양(월드, m). 태클 중이 아니면 0. GameView 가 eye_position() 에 더한다.
+func tackle_view_offset() -> Vector3:
+	if not _tackle_placed or _model == null:
+		return Vector3.ZERO
+	var plain: Vector3 = eye_position()
+	var moved: Vector3 = _model.global_transform * Vector3(0.0, EYE_HEIGHT, -0.08)
+	moved.y = maxf(moved.y, global_position.y + TACKLE_VIEW_FLOOR)
+	return moved - plain
 
 
 ## 던지기 몸짓을 한 번 재생한다(GameView._show_throw 가 부른다).

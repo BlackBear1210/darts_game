@@ -2,16 +2,19 @@ extends "res://art/pub/room/room_kit.gd"
 ## 다트 홀 과녁 쪽: 과녁 벽(청록 판넬·큰 아치·칠판 두 장) · 레인 매트·투척선 · 럼주통.
 ## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = BoardWall · Lane · Barrels.
 ## 다트판 자체는 여기 없다 — 다트 머신(art/dart_machine/dart_machine.gd)이 TableView 실행 때 세운다.
-## 과녁 벽 양옆 칸 꾸밈(다트 꽂이·시계·트로피·깃발 줄)은 room_board_sides.gd.
+## 펍의 과녁 벽 가운데를 묶는 월넛 벽감「다트 무대」(2026-12-12 펍 시안 A)는 room_board_sides.gd(펍 전용 PubOnly/BoardStage).
+## 이 파일의 청록 판넬·큰 아치는 오락실 테마에서 보이고, 펍에서는 무대 뒤판 뒤로 숨는다.
 
 # ─────────────────────────────── 과녁 벽·레인·통 ───────────────────────────────
 
-## [2026-12-04] 투척 안내 칠판: 칠판면 크기(m · 예전 1.0×1.7) · 가운데 x(벽 점수 모니터와 좌우 대칭 — 머신 어깨 1.35 와
-## 벽시계 3.29 사이) · 가운데 높이. 분필 받침대 깊이 · 분필 굵기·길이 · 분필 [이름, 색, 빛].
+## [2026-12-04] 투척 안내 칠판: 칠판면 크기(m · 예전 1.0×1.7) · 가운데 x(벽 점수 모니터와 좌우 대칭) · 가운데 높이.
+## 분필 받침대 깊이 · 분필 굵기·길이 · 분필 [이름, 색, 빛].
+## [2026-12-12 펍 시안 A] 왼쪽 벽 점수판(틀 2.07×2.91m · 가운데 높이 2.6 — game/table/score_wall.gd)과 크기·높이를 맞췄다:
+## 1.5×2.2 → 1.875×2.75(1.25배), 가운데 높이 2.55 → 2.6. 분필 글씨(chalk_guide.gd)는 칠판 폭에 비례해 같이 커진다.
 ## 지우개·분필은 실제보다 1.5배쯤 크다 — 투척선(8.7m)에서도 지우개·분필 세 색으로 읽히게.
-const GUIDE_SIZE := Vector2(1.5, 2.2)
+const GUIDE_SIZE := Vector2(1.875, 2.75)
 const GUIDE_X := 2.38
-const GUIDE_Y := 2.55
+const GUIDE_Y := 2.6
 const TRAY_DEPTH := 0.13
 const CHALK_RADIUS := 0.015
 const CHALK_LENGTH := 0.17
@@ -32,9 +35,11 @@ static func build_board_wall(p: Node3D) -> void:
 	MeshKit.box(p, "FeaturePanel", Vector3(FEATURE_HALF * 2, ceiling, panel_depth), Vector3(center.x, ceiling / 2, face + panel_depth / 2.0), _teal())
 	# 머신 뒤 큰 아치(요청서 콘셉트의 둥근 벽감): 판넬 가장자리(x ±FEATURE_HALF)를 따라 서는 굵은 월넛 틀.
 	# 틀 다리가 판넬 옆 징두리·허리 난간·걸레받이의 잘린 끝을 덮는다. 칠판(바깥 끝 x ±2.61)과는 닿지 않는다.
+	# 2026-12-12: 틀 깊이 0.11 → 0.08 — 펍의 다트 무대 뒤판(앞면 = 벽 + STAGE_PANEL_FRONT 0.095, room_board_sides.gd) 뒤로 숨게.
+	# 허리 난간(가장 나온 곳 0.078)의 잘린 끝은 그대로 덮는다.
 	var top: float = ceiling - COVE_R - 0.4
 	var outer := RoundKit.arch_path(FEATURE_HALF * 2.0, 0.0, top, 1.3, 12)
-	MeshKit.mesh_node(p, "FeatureArch", RoundKit.sweep_mesh("feature_arch", RoundKit.bead_profile(0.13, 0.11),
+	MeshKit.mesh_node(p, "FeatureArch", RoundKit.sweep_mesh("feature_arch", RoundKit.bead_profile(0.13, 0.08),
 		RoundKit.wall_path_rails(outer, Vector3.ZERO, Vector3.RIGHT, Vector3.BACK), false, false), Vector3(center.x, 0, face), _walnut())
 	# 칠판 두 장: 둥근 나무 틀 + 칠판면. 왼쪽 = 실시간 점수판(벽 점수 모니터 game/table/score_wall.gd 가 앞을 덮는다),
 	# 오른쪽 = 투척 안내(2026-12-04 사용자 요청 ④ — 아래 GUIDE_* 로 크게 · 분필 글씨 · 지우개와 분필 3색 받침대).
@@ -134,8 +139,9 @@ static func build_barrels(p: Node3D) -> void:
 			var belly := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(radius * 0.86, 0), Vector2(radius, height * 0.5),
 				Vector2(radius * 0.86, height), Vector2(0, height)]), radius * 0.2, 4)
 			RoundKit.lathe(p, node_name, belly, at, _walnut(), 24)
-	# 투척 구역 안 큰 통 둘(3·4번)은 뚜껑을 덮어 "서서 마시는 탁자"로 쓴다: 맥주잔·잔·치즈/빵.
-	for i: int in [2, 3]:
+	# 큰 통 넷 모두 뚜껑을 덮어 "서서 마시는 탁자"로 쓴다: 맥주잔·잔 + 투척 구역 쪽 둘(3·4번)은 치즈/빵.
+	# (2026-12-12 펍 시안 A: 과녁 벽 쪽 둘(1·2번)도 무대 기둥 바깥 통 탁자가 됐다 — 음식은 없이 잔만.)
+	for i: int in range(TableView.BARRELS.size()):
 		var top: Vector3 = TableView.BARRELS[i] + Vector3(0, TableView.BARREL_HEIGHT, 0)
 		var side: float = -1.0 if TableView.BARRELS[i].x < 0 else 1.0
 		if PubParts.asset(p, "barrel_lid", top, 0.3, Vector3(1.0, 0.5, 1.0), "BarrelTableLid_%d" % (i + 1)) == null:
@@ -143,4 +149,5 @@ static func build_barrels(p: Node3D) -> void:
 		var surface: Vector3 = top + Vector3(0, 0.06, 0)
 		PubParts.asset(p, "mug", surface + Vector3(0.12 * side, 0, -0.1), 2.2 * side, Vector3.ONE * 0.6)
 		PubParts.asset(p, "goblet", surface + Vector3(-0.1 * side, 0, 0.14), 0.0, Vector3.ONE * 0.7)
-		PubParts.asset(p, "cheese" if i == 2 else "bread", surface + Vector3(-0.12 * side, 0, -0.15), 0.6, Vector3.ONE * 0.6)
+		if i >= 2:
+			PubParts.asset(p, "cheese" if i == 2 else "bread", surface + Vector3(-0.12 * side, 0, -0.15), 0.6, Vector3.ONE * 0.6)

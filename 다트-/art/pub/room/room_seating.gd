@@ -33,7 +33,7 @@ const CARD_SPOT_GLOW: float = 0.25
 const DART_CUP_SPOT := Vector2(0.60, 1.00)
 ## 컵 크기: 바닥 반지름 0.042 · 입구 반지름 0.048 · 높이 0.09m(손에 쥐는 맥주 텀블러보다 조금 작은 백랍 컵).
 const DART_CUP_HEIGHT: float = 0.09
-## 컵에 꽂힌 다트 한 개 길이 = 0.16m × 이 배율(하우스 다트 꽂이 room_board_sides.gd 와 같은 모양).
+## 컵에 꽂힌 다트 한 개 길이 = 0.16m × 이 배율(예전 하우스 다트 꽂이와 같은 모양 — 꽂이는 2026-12-12 지움).
 const CUP_DART_SCALE: float = 1.05
 
 # ─────────────────────────────── 카드 테이블·의자 ───────────────────────────────
@@ -203,7 +203,7 @@ static func dart_cup(parent: Node3D, at: Vector3, seat_index: int, seat_color: M
 	# 바닥 그림자 대신 얇은 펠트 받침(컵이 떠 보이지 않게 · 펠트 위 1mm).
 	var pad := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0.0002), Vector2(0.05, 0.0002), Vector2(0.05, 0.001), Vector2(0, 0.001)]), 24)
 	MeshKit.mesh_node(cup, "CupPad", pad, Vector3.ZERO, RoundKit.clay("dart_cup_pad", "2b2420", 0.95))
-	# 다트 한 개(원점 = 촉 끝, 위 = +Y): 하우스 다트 꽂이(room_board_sides.gd _dart_rack)와 같은 촉·몸통·대·깃.
+	# 다트 한 개(원점 = 촉 끝, 위 = +Y): 예전 하우스 다트 꽂이(2026-12-12 지움)와 같은 촉·몸통·대·깃.
 	var tip := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0), Vector2(0.0035, 0.03), Vector2(0, 0.03)]), 8)
 	var barrel := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, 0.03), Vector2(0.007, 0.03), Vector2(0.0095, 0.04),
 		Vector2(0.0095, 0.07), Vector2(0.007, 0.08), Vector2(0, 0.08)]), 12)

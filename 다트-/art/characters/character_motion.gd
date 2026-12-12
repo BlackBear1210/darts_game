@@ -13,6 +13,7 @@ enum Posture { STAND, CROUCH, SEAT }
 const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
 const WalkClip = preload("res://art/characters/walk_clip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
+const TackleMotion = preload("res://art/characters/tackle_motion.gd")
 
 const IDLE := "Idle"
 const WALK := "Walk"
@@ -156,6 +157,8 @@ var walk_clip := WALK
 var move_direction := Vector2(0, -1)
 ## 선택한 Tripo 모션. 한 번 재생하고 기본 동작으로 돌아간다.
 var emote_clip: String = ""
+## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 겉 값(눕히기·가슴 자리)은 PlayerView 가 읽어 모델 노드에 넣는다.
+var tackle: TackleMotion
 
 var _approved_walk_sit: bool = false
 var _walk_stride := 0.0
@@ -213,6 +216,8 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 		_layer.pose_safety = preload("res://art/characters/character_pose_safety.gd").new(rig,model)
 		_layer.prop_grip = preload("res://art/characters/character_prop_grip.gd").new(rig,model)
 		_layer.seat_pose = preload("res://art/characters/character_seat_pose.gd").new(rig, _layer.prop_grip)
+	tackle = TackleMotion.new(rig)
+	_layer.tackle = tackle
 	_setup_seat_pin(rig, path)
 	_setup_reach(rig)
 	_setup_head_top(rig)
@@ -254,6 +259,13 @@ func play_throw() -> void:
 	_throw_time = THROW_START
 
 
+## [2026-12-12] 태클 몸짓을 시작한다(PlayerView.play_tackle). 시각 뜻은 TackleMotion.start 와 같다.
+func play_tackle(windup: float, slide: float, hit_at: float, missed: bool) -> void:
+	stop_emote()
+	_throw_time = -1.0
+	tackle.start(windup, slide, hit_at, missed)
+
+
 func play_emote(index: int) -> bool:
 	if index == MotionEmotes.STOP:
 		stop_emote()
@@ -284,11 +296,17 @@ func set_animator_enabled(on: bool) -> void:
 		clip = ""
 		stop_emote()
 		_throw_time = -1.0
+	else:
+		tackle.stop()
 
 
 ## 매 프레임 호출. speed_ratio = 지금 이동 속도 / 최고 속도, look_pitch = 위아래 시선(라디안, 위 +).
 func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool, look_pitch: float, aiming: bool) -> void:
 	_time += delta
+	tackle.advance(delta)
+	if tackle.active():
+		# 태클 중에는 감정표현·조준이 끼어들지 않는다(팔다리는 TackleMotion 이 덮어쓴다).
+		stop_emote()
 	var amount := 1.0 - exp(-FOLLOW * delta)
 	# 점프 중에도 다트는 쥐고 있다(팔만 허리 높이에 남는다) — 앉기·숙이기만 뺀다.
 	_standing = posture == Posture.STAND

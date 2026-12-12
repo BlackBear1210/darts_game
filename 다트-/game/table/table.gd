@@ -73,11 +73,13 @@ const RAISED_HEIGHT: float = 1.6
 ## 2026-10-31 늦은 밤: 다트 홀이 양옆으로 0.6m 넓어져 벽과의 거리를 유지하려고 통도 0.6m 바깥으로 옮겼다.
 ## 2026-11-02: 과녁 벽이 3.6m 물러났으므로 그 벽 쪽 두 개도 같이 물렸다(투척선 쪽 두 개는 그대로).
 ## 2026-11-07: 과녁 벽이 1.4m 물러나 벽 쪽 두 개를 또 같이 물렸다(-10.4 → -11.8, -10.8 → -12.2).
-const BARRELS: Array[Vector3] = [Vector3(-5.7, 0, -11.8), Vector3(5.6, 0, -12.2),
+## 2026-12-12 펍 시안 A「다트 무대」(사용자 결정): 벽 쪽 두 개를 무대 기둥(STAGE_COLUMN_X) 바깥에 좌우 같은 자리로 놓고
+## 뚜껑을 덮어 서서 마시는 통 탁자로 쓴다(-5.7,-11.8 · 5.6,-12.2 → ±5.6,-11.3). 곁의 작은 통도 같이 옮겼다.
+const BARRELS: Array[Vector3] = [Vector3(-5.6, 0, -11.3), Vector3(5.6, 0, -11.3),
 	Vector3(-5.7, 0, -3.1), Vector3(5.6, 0, -3.15)]
 const BARREL_RADIUS: float = 0.4
 const BARREL_HEIGHT: float = 0.9
-const SMALL_BARRELS: Array[Vector3] = [Vector3(6.0, 0, -11.15), Vector3(-6.15, 0, -2.4),
+const SMALL_BARRELS: Array[Vector3] = [Vector3(6.05, 0, -10.7), Vector3(-6.15, 0, -2.4),
 	Vector3(5.1, 0, -2.5), Vector3(6.0, 0, -2.3)]
 const SMALL_BARREL_RADIUS: float = 0.2
 const SMALL_BARREL_HEIGHT: float = 0.5
@@ -95,11 +97,10 @@ const POOL_TABLE_BOX := AABB(Vector3(10.4, 0, 2.8), Vector3(1.5, 0.8, 2.55))
 ## 놓는 자리(바닥 가운데)만 여기 두고, 모양·방향은 art/pub/room/room_decor.gd build_furnish 가 정한다.
 ## 플레이어가 지나는 길(자리 ↔ 투척선 가운데 복도, x -2~2)은 비워 둔다 — 봇도 그 길로 다닌다.
 ##   바 뒤: 받침대 위 생맥주 통(KEG) · 뒤 조리대(BACK_COUNTER, 커피 머신)
-##   다트 홀: 연습 과녁(장식, 점수 없음) · 빗자루와 양동이
+##   다트 홀: 빗자루와 양동이(연습 과녁은 2026-12-12 펍 시안 A 로 지웠다 — 과녁 벽 앞 바닥을 비운다)
 ##   라운지: 뒷벽 구경 소파 · 오른쪽 귀퉁이 안락의자 + 축음기 탁자 · 문 옆 짐(나무 상자·곡물 자루)
 const KEG_AT := Vector3(-7.5, 0, 0.95)
 const BACK_COUNTER_AT := Vector3(-7.8, 0, 6.3)
-const PRACTICE_TARGET_AT := Vector3(-3.4, 0, -11.6) # 2026-11-07 과녁 벽을 따라 1.4m 뒤로
 const BUCKET_AT := Vector3(5.9, 0, -5.0)
 const SOFA_AT := Vector3(-3.1, 0, 8.35)
 const ARMCHAIR_AT := Vector3(12.75, 0, 1.0)
@@ -129,7 +130,7 @@ const BAR_BOTTLES_Z: Array[float] = [3.1, 3.58, 4.06, 4.54, 5.02]
 static func decor_blocks() -> Array[AABB]:
 	var blocks: Array[AABB] = []
 	for spec: Array in [[KEG_AT, Vector3(1.0, 1.05, 1.2)], [BACK_COUNTER_AT, Vector3(0.9, 1.0, 1.26)],
-			[PRACTICE_TARGET_AT, Vector3(0.62, 1.35, 0.6)], [BUCKET_AT, Vector3(0.45, 0.4, 0.45)],
+			[BUCKET_AT, Vector3(0.45, 0.4, 0.45)],
 			[SOFA_AT, Vector3(2.6, 0.9, 0.95)], [ARMCHAIR_AT, Vector3(1.16, 0.9, 0.95)],
 			[SIDE_TABLE_AT, Vector3(0.56, 0.4, 0.56)], [CRATES_AT, Vector3(0.75, 1.2, 0.75)], [GRAIN_BAG_AT, Vector3(0.56, 0.62, 0.56)],
 			[BAR_FRIDGE_AT, BAR_FRIDGE_SIZE], [JUKEBOX_AT, JUKEBOX_SIZE]]:
@@ -143,9 +144,18 @@ static func decor_blocks() -> Array[AABB]:
 ## 바닥 기준 상자(x 7.4~9.4 · z 7.55~뒷벽 · 높이 2.95m). 그림 = art/pub/room/room_fitting.gd, F 자리 = lounge_world.WARDROBE_DOOR.
 const FITTING_ROOM_BOX := AABB(Vector3(7.4, 0, 7.55), Vector3(2.0, 2.95, 1.45))
 
-## 펍에서만 막는 가구(꾸미기 방 상자 — 그림은 PubOnly 묶음). 오락실에서는 그 자리에 오락기 앞 통로가 있어 끈다(rebuild_pub).
+## [2026-12-12 펍 시안 A「다트 무대」 — 사용자 결정] 다트 머신·벽 점수판·투척 안내판을 짙은 월넛 벽감 하나로 묶는다.
+## 벽감 양옆 기둥의 가운데 x(±) · 크기(바닥 기준, z = 과녁 벽 앞면에서 방 쪽 깊이). 그림 = art/pub/room/room_board_sides.gd(펍 전용).
+## 기둥은 과녁 벽 칸 기둥(±4.575 — art/pub/room/room_kit.gd _bays)을 덮는 자리다. 오락실은 그 자리에 네온 간판이 있어 끈다.
+const STAGE_COLUMN_X: float = 4.65
+const STAGE_COLUMN_SIZE := Vector3(0.46, 4.1, 0.5)
+
+## 펍에서만 막는 가구(꾸미기 방 상자 · 다트 무대 기둥 둘 — 그림은 PubOnly 묶음). 오락실에서는 끈다(rebuild_pub).
 static func pub_only_blocks() -> Array[AABB]:
 	var blocks: Array[AABB] = [FITTING_ROOM_BOX]
+	var face: float = DART_HALL.position.y + WALL_THICKNESS / 2.0
+	for side: float in [-1.0, 1.0]:
+		blocks.append(AABB(Vector3(side * STAGE_COLUMN_X - STAGE_COLUMN_SIZE.x / 2.0, 0, face), STAGE_COLUMN_SIZE))
 	return blocks
 
 ## 정적 메시 묶기(그리기 호출 줄이기). class_name 이 없는 도구라 preload 로 부른다.
@@ -197,14 +207,16 @@ static func layout_signature() -> String:
 		BARRELS, BARREL_RADIUS, SMALL_BARRELS, SMALL_BARREL_RADIUS,
 		BAR_BOX, NPC_TABLE_BOX, NPC_STOOLS, POOL_TABLE_BOX,
 		# 도면 v3(2026-10-31 밤): 에셋 가구 자리·바 위 물건 자리
-		KEG_AT, BACK_COUNTER_AT, PRACTICE_TARGET_AT, BUCKET_AT, SOFA_AT, ARMCHAIR_AT, SIDE_TABLE_AT, CRATES_AT, GRAIN_BAG_AT,
+		KEG_AT, BACK_COUNTER_AT, BUCKET_AT, SOFA_AT, ARMCHAIR_AT, SIDE_TABLE_AT, CRATES_AT, GRAIN_BAG_AT,
 		BAR_TOP_Y, BAR_MUGS, BAR_BOTTLES_Z,
 		# 방 넓히기 v4(2026-10-31 늦은 밤): 바 끝 냉장고
 		BAR_FRIDGE_AT, BAR_FRIDGE_SIZE,
 		# 2026-11-08: 바 스툴 자리(같은 날 더한 비스트로 테이블은 2026-11-21 에 지움)
 		BAR_STOOLS_Z,
 		# 2026-11-16: 꾸미기 방 상자
-		FITTING_ROOM_BOX])
+		FITTING_ROOM_BOX,
+		# 2026-12-12: 다트 무대 기둥(펍 시안 A — 연습 과녁은 지움)
+		"board_stage_v1", STAGE_COLUMN_X, STAGE_COLUMN_SIZE])
 
 
 ## 사람이 설 수 있는 바닥 두 칸(벽 안쪽에서 몸 반지름만큼 뺀 것).

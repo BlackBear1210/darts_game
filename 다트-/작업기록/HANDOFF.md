@@ -590,6 +590,17 @@
 
 - 상세: `작업기록/2026-11-08_펍서빙_시가_오락실매점_전등.md`. 결정: `docs/DECISIONS.md` 2026-11-08(밤 늦게).
 
+## 다이빙 태클 · 펍 과녁 벽「다트 무대」(2026-12-12)
+
+- 태클 몸짓은 `art/characters/tackle_motion.gd` 한 곳의 열쇠 자세 표(`POSES`)와 시각표(`start`)다. 자세를 고칠 때는 표 숫자만 바꾼다.
+  - 방장 판정(`game/match/card_world.gd` `_tackle`)이 이 파일의 `BODY_AHEAD`(엎드린 머리 앞끝) · `HANDS_AHEAD`(손끝) · `land_time()` 을 같이 읽는다.
+    엎드린 자세 길이를 바꾸면 이 두 값도 다시 재야 "몸을 뚫은 뒤에 맞는" 문제가 다시 안 생긴다.
+  - 모델 노드 눕히기는 `PlayerView._place_tackle_body()`, 1인칭 눈 높이는 `tackle_view_offset()`(최저 `TACKLE_VIEW_FLOOR`).
+- 펍 과녁 벽 무대는 `art/pub/room/room_board_sides.gd`(펍 전용 `PubOnly/BoardStage`). 기둥 충돌은 `TableView.STAGE_COLUMN_X` · `STAGE_COLUMN_SIZE`.
+  - 무대 뒤판 앞면(`STAGE_PANEL_FRONT` = 벽 + 0.095m)보다 앞으로 나오는 것을 과녁 벽에 새로 붙이면 펍에서 뒤판을 뚫고 보인다.
+    오락실용 청록 판넬 · 큰 아치(`room_board.gd`)도 이 규칙으로 뒤판 뒤에 숨는다.
+  - 고친 뒤에는 `pub_builder.gd -- --game-room-only` 로 `art/pub/pub_game.tscn` 을 다시 만든다(방 서명에 무대 기둥 값이 들어 있다).
+
 ## 노드 이름과 실행 중 노드
 
 - **실행 중에 생기는 노드는 안쪽(internal) 자식으로 붙인다** — `add_child(node, false, Node.INTERNAL_MODE_BACK)`.

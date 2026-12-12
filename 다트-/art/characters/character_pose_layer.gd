@@ -64,6 +64,8 @@ var pose_safety: RefCounted
 var seat_pose: RefCounted
 ## 놀고 있는 손을 허벅지에 얹는 비율(0~1). CharacterMotion 이 넣는다.
 var seat_hands := 0.0
+## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 무게가 있으면 자세 안전장치 전에 몸통·팔다리를 덮어쓴다.
+var tackle: RefCounted
 
 
 ## 팔 하나의 덧씌운 자세. 회전만 덮어쓴다(팔 뼈는 위치 이동이 없다).
@@ -160,6 +162,8 @@ func _process_modification() -> void:
 	rig.set_bone_pose_scale(_head, Vector3.ONE * head_scale)
 	if _reach_ready and reach > 0.001:
 		_reach_right_hand(rig)
+	if tackle != null and tackle.weight > 0.001:
+		tackle.apply_bones(self)
 	if pose_safety != null:
 		pose_safety.apply()
 	if seat_pose != null and seat_hands > 0.001:

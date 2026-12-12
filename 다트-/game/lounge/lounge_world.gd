@@ -1608,7 +1608,6 @@ static func touch_spots() -> Array[Dictionary]:
 	var spots: Array[Dictionary] = [
 		{"node": "Bell", "at": Vector3(bar.end.x - 0.25, 1.2, bar.position.z + 0.55), "sound": "ding", "text": "종 울리기 · 딩!", "theme": 0},
 		{"node": "Keg", "at": TableView.KEG_AT + Vector3(0.5, 0.75, 0), "sound": "thunk", "text": "생맥주 통 두드리기", "theme": 0},
-		{"node": "PracticeTarget", "at": TableView.PRACTICE_TARGET_AT + Vector3(0, 1.0, 0), "sound": "thunk", "text": "연습 과녁 툭 치기", "theme": -1},
 		{"node": "Gramophone", "at": TableView.SIDE_TABLE_AT + Vector3(0, 0.8, 0), "sound": "pop_up", "text": "축음기 나팔 톡 건드리기", "theme": -1},
 	]
 	for i in range(TableView.BARRELS.size()):

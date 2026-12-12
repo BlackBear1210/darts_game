@@ -1,8 +1,8 @@
 extends "res://art/pub/room/room_kit.gd"
 ## 꾸밈: 창(틀·커튼·유리) · 벽 그림(포스터) · 문·간판·화분 · 가구 모델(소파·축음기·옷걸이…) · 인디 펍 선반 소품.
 ## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = Decor · Windows · Furnishings · PubOnly(IndieDecor…).
-## PubOnly 안의 것은 오락실 테마에서 빠진다(lounge_world.ARCADE_SKIP). 꾸미기 방 상자는 room_fitting.gd, 과녁 벽 양옆은 room_board_sides.gd.
-## Keg·PracticeTarget·Gramophone 이름은 "건드리기"(LoungeWorld.touch_spots)가 찾는다 — 이름을 바꾸지 않는다.
+## PubOnly 안의 것은 오락실 테마에서 빠진다(lounge_world.ARCADE_SKIP). 꾸미기 방 상자는 room_fitting.gd, 과녁 벽 다트 무대는 room_board_sides.gd.
+## Keg·Gramophone 이름은 "건드리기"(LoungeWorld.touch_spots)가 찾는다 — 이름을 바꾸지 않는다.
 
 const RoomFitting = preload("res://art/pub/room/room_fitting.gd")
 
@@ -123,7 +123,7 @@ static func build_decor(p: Node3D, windows: Node3D, pub_only: Node3D) -> void:
 ## 도면 v3(2026-10-31 밤) 에셋 가구: 비어 보이던 곳을 RG Poly 모델로 채운다(docs/MAP_PLAN_2026-10-31.md).
 ## 자리·충돌은 TableView *_AT 상수와 decor_blocks(), 모양·방향·배율은 여기서 정한다.
 ## p(Furnishings)는 오락실 테마에서도 남는다. pub_only(PubOnly)는 오락실에서 빠진다(LoungeWorld.ARCADE_SKIP).
-## 이름이 붙은 노드(Keg·PracticeTarget·Gramophone)는 LoungeWorld 가 "건드리기"(F) 때 찾아 흔든다 — 이름을 바꾸면 거기도 고친다.
+## 이름이 붙은 노드(Keg·Gramophone)는 LoungeWorld 가 "건드리기"(F) 때 찾아 흔든다 — 이름을 바꾸면 거기도 고친다.
 ## 2026-11-08: 천장 아래 전구 줄(string lights)은 뺐다 — 요청서 P11 "천장 전선 대신 벽면 장식으로 밀도 확보"(빛은 코브 띠가 낸다).
 static func build_furnish(p: Node3D, pub_only: Node3D) -> void:
 	var f := _faces()
@@ -142,8 +142,7 @@ static func build_furnish(p: Node3D, pub_only: Node3D) -> void:
 	PubParts.asset(pub_only, "microwave", Vector3(counter_top.x, counter_top.y, MICROWAVE_Z), PI, Vector3.ONE * 0.9, "Microwave")
 	PubParts.asset(pub_only, "toaster", Vector3(counter_top.x + 0.04, counter_top.y, TOASTER_Z), 0.0, Vector3.ONE * 0.85, "Toaster")
 	PubParts.asset(pub_only, "coffee_machine_g", Vector3(counter_top.x + 0.02, counter_top.y, COFFEE_Z), PI, Vector3.ONE * 0.72, "CoffeeMachine")
-	# 다트 홀: 연습 과녁(장식 — 점수 없음, 건드리면 흔들린다) · 양동이와 벽에 기댄 빗자루.
-	PubParts.asset(p, "practice_target", TableView.PRACTICE_TARGET_AT, 1.4, Vector3.ONE, "PracticeTarget")
+	# 다트 홀: 양동이와 벽에 기댄 빗자루. (연습 과녁은 2026-12-12 펍 시안 A「다트 무대」로 지웠다 — 과녁 벽 앞 바닥을 비운다.)
 	PubParts.asset(p, "bucket", TableView.BUCKET_AT, 0.7, Vector3.ONE, "Bucket")
 	var broom := PubParts.asset(p, "broom", Vector3(f.hall_x1 - 0.2, 0, TableView.BUCKET_AT.z - 0.55), 0.0, Vector3.ONE, "Broom")
 	if broom != null:
@@ -202,9 +201,7 @@ static func _indie_decor(pub_only: Node3D) -> void:
 		var goods: Array = ["pickle_jar_a", "bread_loaf", "garlic_braid", "pickle_jar_b"] if side < 0 \
 			else ["flour_sack", "herb_pot_a", "duck_small", "potion_e"]
 		_plank_shelf(_wall_mount(group, Vector2(x, -3.05), inward, 1.72, "PantryShelf" if side < 0 else "TrinketShelf"), 0.92, goods)
-	# 과녁 벽 양 끝 칸(x ±5.5, 폭 1.87 → 틀 안 1.5m): 꽃 선반(구석 럼주통 위).
-	_plank_shelf(_wall_mount(group, Vector2(-5.5125, f.board_z), Vector2(0, 1), 1.78, "FlowerShelf"), 1.15, ["flowers_a", "herb_pot_b", "flowers_c"])
-	_plank_shelf(_wall_mount(group, Vector2(5.5125, f.board_z), Vector2(0, 1), 1.78, "FlowerShelf"), 1.15, ["flowers_b", "potion_b", "rolling_pin"])
+	# (과녁 벽 양 끝 칸 꽃 선반은 2026-12-12 펍 시안 A 로 지웠다 — 그 칸은 비워 두고 아래에 통 탁자만 둔다.)
 	# 라운지 뒷벽 뒤 창 둘 사이(x −0.3, 폭 1.6, 비스트로 탁자 위): 꽃·물약·치즈 선반.
 	_plank_shelf(_wall_mount(group, Vector2(-0.3, f.back_z), Vector2(0, -1), 1.85, "BackWallShelf"), 1.0, ["flowers_b", "potion_c", "cheese_wedge", "potion_d"])
 	# 창턱(윗면 = WINDOW_BOTTOM − 0.025): 창마다 긴 꽃 상자 하나(0.8배 → 길이 0.72m · 깊이 0.26m).

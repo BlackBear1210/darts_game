@@ -25,17 +25,17 @@ F5 경기 방 `art/pub/pub_game.tscn` 은 **생성물**이다. 코드가 방을 
 | 펍 건물 바깥 벽돌 껍데기 | `room_shell.gd` `build_exterior` | `Outside/PubExterior` |
 | 오락실에서 창을 막는 회벽 판(펍에서는 숨김) | `room_shell.gd` `build_window_plugs` | `WindowPlugs` |
 | 벽 칸 나누기 · 창/문/주크박스 자리 | `room_kit.gd` `_walls` · `_bays` · `_all_fixtures` · `_window_spots` · `_art_spots` | (여러 묶음이 같이 읽는다) |
-| 과녁 벽(청록 판넬·큰 아치·칠판 두 장 `ChalkScores`) | `room_board.gd` `build_board_wall` | `BoardWall` |
+| 과녁 벽(청록 판넬·큰 아치·칠판 두 장 `ChalkScores` — 펍에서는 판넬·아치가 다트 무대 뒤판 뒤로 숨는다) | `room_board.gd` `build_board_wall` | `BoardWall` |
 | 레인 매트·투척선 | `room_board.gd` `build_lane` | `Lane` |
-| 럼주통 | `room_board.gd` `build_barrels` | `Barrels` |
-| 다트판 양옆 꾸밈(다트 걸이·벽시계·트로피·거울 간판·깃발 줄 — 네온 과녁은 2026-12-04 삭제) | `room_board_sides.gd` `build_board_sides` (+ `_dart_rack` · `_wall_clock` · `_trophy_shelf` · `_pub_mirror` · `_bunting`) | `PubOnly/BoardSideDecor` |
+| 럼주통(큰 통 넷 모두 뚜껑 덮은 통 탁자) | `room_board.gd` `build_barrels` | `Barrels` |
+| 과녁 벽「다트 무대」(2026-12-12 펍 시안 A: 월넛 벽감·차양 마퀴 전구·기둥·트로피 선반·핀 조명 — 예전 양옆 꾸밈은 삭제) | `room_board_sides.gd` `build_board_stage` (+ `_back_panel` · `_canopy` · `_column` · `_trophy_shelves` · `_pin_lights`) · 기둥 충돌 `TableView.STAGE_COLUMN_X` | `PubOnly/BoardStage` |
 | 카드 테이블 · 의자 · 러그 · 카드 칸 흰 선(2026-11-22, 자리 색 매트 대신) | `room_seating.gd` `build_table_and_seats`(`CARD_SPOT_*` 상수) · `_card_spot_material` · `club_chair` · `bar_stool` · 선 셰이더 `art/pub/card_spot_line.gdshader` | `TableAndSeats` |
 | 바 · 맥주 꼭지 · 뒤 선반 · 냉장고 · 바 스툴 · 바텐더 | `room_bar.gd` `build_bar` · `_back_bar` · `_bar_fridge` | `Bar` |
 | 바텐더가 다시 채우러 가는 곳(맥주 꼭지 · 뒤 선반 · 전자레인지, 2026-12-04 채우기 전용) | `room_bar.gd` `build_bar` 의 `PubService.make(...)` 마지막 인자(sources) | `Bar` |
 | NPC 구석 자리(빈 탁자·의자·재떨이) · 당구대 (비스트로 탁자 2026-11-21 삭제 · 앉은 손님 2026-12-04 삭제) | `room_guests.gd` `build_npc_corner` · `build_pool_table` | `NpcCorner` · `PoolTable` |
 | 창틀·커튼·유리 | `room_decor.gd` `_window` | `Windows` |
 | 문·간판·화분·벽 포스터 | `room_decor.gd` `build_decor` · `_wall_art` | `Decor` |
-| 가구 모델(소파·안락의자·축음기·연습 과녁·옷걸이…) | `room_decor.gd` `build_furnish` (GLB = `room_kit.gd` `_model`) | `Furnishings` |
+| 가구 모델(소파·안락의자·축음기·옷걸이… — 연습 과녁은 2026-12-12 삭제) | `room_decor.gd` `build_furnish` (GLB = `room_kit.gd` `_model`) | `Furnishings` |
 | 인디 펍 선반 소품(뿔 트로피·엇갈린 화살…) | `room_decor.gd` `_indie_decor` | `PubOnly/IndieDecor` |
 | 꾸미기 방 상자(옷방) | `room_fitting.gd` `build_fitting_room` | `PubOnly/FittingRoom` |
 | 펜던트 · 벽등 · 과녁 스포트라이트 · 방 환경(안개·SSAO) | `room_lights.gd` `build_lighting` (부품 `_pendant` · `_sconce` = `room_kit.gd`) | `Lights` |
@@ -73,7 +73,7 @@ F5 경기 방 `art/pub/pub_game.tscn` 은 **생성물**이다. 코드가 방을 
 - **이름을 바꾸면 안 되는 노드**
   - 묶음 이름(`Shell` · `Bar` · `Guests` · `PubOnly` · `Outside` …): 오락실 테마가 이 이름으로 뺀다(`game/lounge/lounge_world.gd` `ARCADE_SKIP`). 시험도 이 이름을 본다.
   - `SeatMat_N` · `SeatRug_N` · `SeatStool_N` · `SeatLabel_N`: 인원수에 따라 `TableView.show_seats` 가 숨긴다.
-  - `Bell` · `Keg` · `PracticeTarget` · `Gramophone`: "건드리기"(`LoungeWorld.touch_spots`)가 찾는다.
+  - `Bell` · `Keg` · `Gramophone` · `RumBarrel_N`: "건드리기"(`LoungeWorld.touch_spots`)가 찾는다.
   - `Pendant*`: 오락실이 이 이름의 펜던트를 모두 뺀다(카드 테이블 등 `TablePendant…` 만 남음, `lounge_world._trim_arcade`).
   - 재질 함수 이름(`_walnut` …): 오락실 색 바꾸기 표와 이어져 있다.
 - **펍에만 있는 장식은 `PubOnly` 안에** 둔다. 오락실 테마에서 통째로 빠진다.

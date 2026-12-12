@@ -31,7 +31,7 @@ extends "res://art/pub/room/room_kit.gd"
 ## [이름 약속 — 바꾸면 다른 곳도 고쳐야 한다]
 ## 묶음 이름(Shell·Bar·Guests…)은 오락실 테마가 빼는 목록(lounge_world.ARCADE_SKIP)과 시험이 본다.
 ## SeatMat_N·SeatRug_N·SeatStool_N·SeatLabel_N = 방 인원수에 따라 TableView.show_seats 가 숨긴다.
-## Bell·Keg·PracticeTarget·Gramophone = "건드리기"(LoungeWorld.touch_spots)가 이름으로 찾아 흔든다.
+## Bell·Keg·Gramophone·RumBarrel_N = "건드리기"(LoungeWorld.touch_spots)가 이름으로 찾아 흔든다(연습 과녁은 2026-12-12 지움).
 ## Pendant* = 오락실이 이 이름의 펜던트를 모두 뺀다 — 카드 테이블 등(TablePendant…)만 남는다(lounge_world._trim_arcade).
 ##
 ## [2026-11-08 Codex 라운드하우스 모델(묶음 1 v2)]
@@ -43,7 +43,7 @@ extends "res://art/pub/room/room_kit.gd"
 ##   art/pub/room/room_kit.gd        공용 상수·재질·벽 계획·손 부품(모든 모듈이 extends)
 ##   art/pub/room/room_shell.gd      바닥·천장·벽·창 구멍·바깥 벽돌            → Shell · WindowPlugs · Outside/PubExterior
 ##   art/pub/room/room_board.gd      과녁 벽·레인·럼주통                      → BoardWall · Lane · Barrels
-##   art/pub/room/room_board_sides.gd 과녁 벽 양옆 꾸밈(네온·시계·트로피·깃발)   → PubOnly/BoardSideDecor
+##   art/pub/room/room_board_sides.gd 과녁 벽「다트 무대」(월넛 벽감·차양·기둥·트로피 선반·핀 조명) → PubOnly/BoardStage
 ##   art/pub/room/room_seating.gd    카드 테이블·의자·자리 매트                 → TableAndSeats
 ##   art/pub/room/room_bar.gd        바·뒤 선반·냉장고                         → Bar
 ##   art/pub/room/room_guests.gd     NPC 자리·손님·당구대                       → NpcCorner · Guests · PoolTable
@@ -77,10 +77,10 @@ const GROUP_SOURCES: Dictionary = {
 	"PubOnly": "펍에만 있는 것(오락실 테마에서 빠진다) — art/pub/room/room_decor.gd · room_fitting.gd · room_board_sides.gd",
 	"PubOnly/IndieDecor": "인디 펍 선반 소품 — art/pub/room/room_decor.gd _indie_decor",
 	"PubOnly/FittingRoom": "꾸미기 방 상자 — art/pub/room/room_fitting.gd build_fitting_room (충돌 = TableView.FITTING_ROOM_BOX)",
-	"PubOnly/BoardSideDecor": "과녁 벽 양옆 꾸밈(네온·다트 꽂이·시계·트로피·거울·깃발) — art/pub/room/room_board_sides.gd",
+	"PubOnly/BoardStage": "과녁 벽「다트 무대」(월넛 벽감·차양 전구·기둥·트로피 선반·핀 조명, 2026-12-12 시안 A) — art/pub/room/room_board_sides.gd (기둥 충돌 = TableView.STAGE_COLUMN_X)",
 	"Decor": "문·간판·화분·벽 그림 — art/pub/room/room_decor.gd build_decor",
 	"Windows": "창 틀·커튼·유리 — art/pub/room/room_decor.gd _window",
-	"Furnishings": "가구 모델(소파·축음기·연습 과녁…) — art/pub/room/room_decor.gd build_furnish",
+	"Furnishings": "가구 모델(소파·축음기·양동이…) — art/pub/room/room_decor.gd build_furnish",
 	"Lights": "펜던트·벽등·방 환경 — art/pub/room/room_lights.gd build_lighting",
 	"WindowPlugs": "오락실 전용 창 막이 회벽(펍에서는 숨김) — art/pub/room/room_shell.gd build_window_plugs",
 	"Outside": "창 밖 3D 거리·밤하늘 — art/pub/street_outside.gd (재질 = street_night.gdshader)",
@@ -104,8 +104,8 @@ static func build() -> Node3D:
 	var pub_only := _group(room, "PubOnly")
 	RoomDecor.build_decor(_group(room, "Decor"), _group(room, "Windows"), pub_only)
 	RoomDecor.build_furnish(_group(room, "Furnishings"), pub_only)
-	# 2026-11-17: 과녁 벽 양옆 꾸밈(네온 과녁·다트 꽂이·벽시계·트로피·거울 간판·깃발 줄 — 펍 전용).
-	RoomBoardSides.build_board_sides(_group(pub_only, "BoardSideDecor"))
+	# 2026-12-12: 과녁 벽「다트 무대」(펍 시안 A — 펍 전용). 예전 양옆 꾸밈(다트 꽂이·시계·트로피·거울·깃발 줄)은 지웠다.
+	RoomBoardSides.build_board_stage(_group(pub_only, "BoardStage"))
 	RoomLights.build_lighting(_group(room, "Lights"))
 	# 2026-11-16: 창 구멍 메우개(오락실 전용 — 펍에서는 숨긴다) · 창 밖 3D 거리와 밤하늘.
 	RoomShell.build_window_plugs(_group(room, "WindowPlugs"))
