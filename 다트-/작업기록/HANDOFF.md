@@ -601,6 +601,19 @@
     오락실용 청록 판넬 · 큰 아치(`room_board.gd`)도 이 규칙으로 뒤판 뒤에 숨는다.
   - 고친 뒤에는 `pub_builder.gd -- --game-room-only` 로 `art/pub/pub_game.tscn` 을 다시 만든다(방 서명에 무대 기둥 값이 들어 있다).
 
+## 섞은 안 UI(간판 낱말 메뉴 · 설정 창)
+
+- 부품은 `ui/sign_parts.gd` 한 곳. 첫 화면(`lobby/front_door.gd`)과 설정 창(`ui/settings_panel.gd`)이 `const Sign = preload(...)` 로 쓴다.
+  - 안쪽 클래스끼리 같이 쓰는 함수는 안쪽 클래스 `Kit` 에 둔다(안쪽 클래스에서는 바깥 파일의 static 함수를 이름 없이 못 부른다).
+- **버튼은 꼭 `BaseButton`(슬라이더는 `Range`)을 이어받는다.** 다트 포인터(`ui/dart_cursor.gd`)는 그냥 `Control` · `Label` · `TextureRect` 를 바탕으로 보고 지나간다.
+- 새 간판 낱말이 필요하면 그림부터: 실험실 `sign_assets.py`(저장소 밖)로 찍어 `art/ui/sign/<이름>_off/_on/_glow.png` 로 넣는다.
+  그때그때 바뀌는 글은 `Sign.SignText`(같은 글꼴로 실행 중에 그림)를 쓴다.
+- 설정 창 줄 칸 `BODY` 아래 끝은 방 안 "계속하기"(y 약 834) 위에서 멈춘다. 줄을 늘리면 스크롤로 넘어간다 — 칸을 키우지 말 것.
+- 확인 버튼(적용 · 입장 · 참가)은 `Sign.BullButton`(코드로 그리는 과녁 불, 2026-12-12 — 전원 버튼 그림은 지움). 낱말 옆에 붙일 때는 `bull.attach(word)` 로 낱말 클릭도 받게 하고, 자리는 빛 번짐을 뺀 `body_rect()` 로 맞춘다.
+- 방 만들기 · 참가 화면도 같은 부품이다(`front_door._clear(title)` · `_row` · `_page_bottom`). 입력 칸은 `Sign.field()`, 뒤 흐림은 `Sign.blur_backdrop()` 하나만 쓴다.
+- 빛 번짐 그림(`*_glow.png`) 둘레는 알파 0 이어야 한다 — 조금이라도 남으면 어두운 바탕에 사각형이 보인다.
+- 설정 창이 열리면 `front.set_covered(true)` 로 첫 화면 메뉴 · 모서리 글을 숨긴다(닫히면 되돌림). 첫 화면에 새 모서리 글을 붙이면 `_covered_nodes` 에 넣을 것.
+
 ## 노드 이름과 실행 중 노드
 
 - **실행 중에 생기는 노드는 안쪽(internal) 자식으로 붙인다** — `add_child(node, false, Node.INTERNAL_MODE_BACK)`.
@@ -760,6 +773,8 @@
   - 과녁 벽에 붙어 있던 것만 따라갔다(큰 통 둘·작은 통 하나·연습 과녁). 사람이 서는 곳·봇 길·규칙·라운지·테이블·자리·바는 그대로다.
   - 천장 보 자리는 이제 `game_room_builder.ceiling_beams()` 한 곳에서 나온다 — **오락실(`arcade_room._ceiling_neon`)도 이 함수를 쓴다.** 숫자를 다시 적지 말 것.
   - **다트가 지나는 길(레인) 위에는 펜던트를 달지 않는다.** 홀 조명을 더 넣을 일이 있으면 옆벽 벽등(`PubParts.sconce`)으로 넣는다.
+  - (2026-12-12) 펍 조명은 세 층 규칙이다 — `art/pub/room/room_lights.gd` 맨 위 주석. 홀 줄 등은 `ROW_LIGHT`, 벽등은 `WALL_LIGHT` 한 값만 쓰고, 앉는 곳마다 등 하나. 아무 데나 등을 하나 더 달지 말 것.
+  - (2026-12-12) 정전 카드는 방의 빛을 직접 끈다(`game/table/pub_light_rig.gd`). 새 빛 · 빛나는 재질은 저절로 따라 꺼진다. 꺼지면 안 되는 재질은 `KEEP` 에 이름을 넣는다. 새 화면 셰이더가 정전 때 꺼져야 하면 `uniform float power` 를 두면 된다.
   - 로비 배경(`lobby/lobby_backdrop.gd`)은 이 방을 그대로 띄운다. 과녁을 또 옮기면 시야각이 따라 좁혀진다(`_framed_fov`) — 구도 기준은 `FRAME_DISTANCE`·`FRAME_FOV`.
   - **F6 카드 라운드 시연은 제 좌표(`flow/throw_zone.gd`, 옛 맵 숫자)를 쓰므로 거리가 9.85m 가 됐다.** 점수·시험은 그대로지만 몸으로 막는 간격은 다시 재야 한다.
 - 배치 상수를 바꿨으므로 `art/pub/pub_builder.gd` 를 돌려 방을 재생성했다.

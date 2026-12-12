@@ -256,8 +256,11 @@ func open_settings(mode: String = "personal") -> void:
 	settings_panel.mode = mode
 	settings_panel.closed.connect(func() -> void:
 		settings_panel = null
+		# [2026-12-11 섞은 안] 첫 화면 위에 연 설정 창 뒤에는 펍만 보인다 → 닫으면 메뉴를 다시 보인다.
+		if front != null: front.set_covered(false)
 		if _game != null: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	settings_panel.leave_requested.connect(session.leave_room)
+	if front != null and front.visible: front.set_covered(true)
 	add_child(settings_panel)
 
 ## 개발자 모드를 켜고 끈다(2026-11-22: 예전에는 --developer 로 실행해야만 켤 수 있었다).

@@ -116,6 +116,8 @@ shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled;
 uniform sampler2D screen_texture : source_color, filter_linear, repeat_disable;
 uniform vec2 texture_pixels = vec2(648.0, 936.0);
+// 화면 밝기(1 = 평소). 정전 카드가 낮춘다(game/table/pub_light_rig.gd).
+uniform float power = 1.0;
 void fragment() {
 	vec2 step_x = dFdx(UV);
 	vec2 step_y = dFdy(UV);
@@ -130,7 +132,7 @@ void fragment() {
 			sum += texture(screen_texture, UV + step_x * offset.x + step_y * offset.y).rgb;
 		}
 	}
-	ALBEDO = sum / float(taps * taps);
+	ALBEDO = sum / float(taps * taps) * power;
 }
 """
 ## 셰이더를 한 번만 만들어 모든 점수 화면이 나눠 쓴다. 약한 참조로만 들고 있다 — static 으로 직접 들면 게임을 끌 때

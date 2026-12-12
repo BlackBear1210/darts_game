@@ -9,13 +9,17 @@ extends CanvasLayer
 const Preferences = preload("res://ui/player_preferences.gd")
 ## 정전(2026-11-28 사용자 요청): 펍 불이 다 나가고 **과녁도 안 보인다**(예전엔 과녁만 둥글게 밝혀 정전 의미가 없었다).
 ## 대신 가끔 불이 지지직 깜빡여 잠깐씩만 보인다 — 깜빡임 묶음 사이 간격(초)·한 묶음 길이(초)·초당 깜빡임 수.
-## 어둠은 화면 전체 한 장(ColorRect)이라 HUD(조준점·점수)는 그 위에 그대로 보인다.
+## [2026-12-12 사용자 "원래대로 깜빡이게 두고 그걸 조명이 꺼지는 걸로"] 화면 덮개 대신 펍 불을 진짜로 끈다(game/table/pub_light_rig.gd).
+##   깜빡이는 때 · 빠르기는 예전 그대로. 불은 탁 꺼지고 탁 켜진다 — 천천히 어두워지는 건 "졸림" 카드라 겹치지 않게 한다.
+##   전구 · 벽등 갓 · 점수판 화면도 같이 꺼진다(화면은 대기 불빛만). HUD(조준점 · 점수)는 그대로 보인다.
+## BLACKOUT_LIT = 지지직 켜질 때 불 세기(평소 = 1). 예전 덮개가 화면을 25% 가리던 것과 같은 밝기다.
 const FADE_RATE: float = 3.0
-const BLACKOUT_DARK: float = 0.95
-const BLACKOUT_LIT: float = 0.25
+const BLACKOUT_LIT: float = 0.75
 const FLICKER_GAP := Vector2(1.2, 3.2)
 const FLICKER_LENGTH := Vector2(0.25, 0.6)
 const FLICKER_RATE := Vector2(12.0, 20.0)
+## "화면 흔들림 줄이기"를 켠 사람: 묶음마다 한 번만 짧게(초) 켜진다 — 1초에 크게 번쩍이는 횟수가 3번을 넘지 않는다(광과민 기준).
+const CALM_FLASH: float = 0.12
 ## 딸꾹질(2026-11-28 사용자 요청 "정박으로 가다가 중간에 엇박"): 정박 간격(초) · 정박이 몇 번 이어진 뒤 엇박인가 ·
 ## 엇박은 빠른 박(정박 × 앞 값)과 느린 박(정박 × 뒤 값)이 번갈아 온다. 위로 튀는 각도(라디안).
 const HICCUP_BEAT: float = 1.7
@@ -31,14 +35,6 @@ const SCOPE_DRIFT: float = 0.018
 ## 원샷: 출렁이는 크기(라디안).
 const ONESHOT_ROLL: float = 0.14
 
-const BLACKOUT_SHADER := """
-shader_type canvas_item;
-uniform float strength = 0.0;
-uniform float darkness = 0.95;
-void fragment() {
-	COLOR = vec4(0.0, 0.0, 0.03, strength * darkness);
-}
-"""
 const SCOPE_SHADER := """
 shader_type canvas_item;
 uniform float strength = 0.0;
@@ -53,9 +49,9 @@ void fragment() {
 }
 """
 
-var _blackout: ColorRect
+const LightRig = preload("res://game/table/pub_light_rig.gd")
+
 var _scope: ColorRect
-var _dark: float = 0.0
 var _zoom: float = 0.0
 var _hiccup: float = 0.0
 var _next_hiccup: float = 0.0
@@ -69,13 +65,17 @@ var _flicker_until: float = 0.0
 var _flicker_rate: float = 16.0
 var _base_fov: float = -1.0
 var _random := RandomNumberGenerator.new()
+var _lights := LightRig.new()
 
 
 func _ready() -> void:
 	layer = 4
 	_random.randomize()
-	_blackout = _cover(BLACKOUT_SHADER, "Blackout")
 	_scope = _cover(SCOPE_SHADER, "Telescope")
+
+
+func _exit_tree() -> void:
+	_lights.end()
 
 
 func _cover(code: String, title: String) -> ColorRect:
@@ -105,12 +105,12 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 	var aspect: float = size.x / maxf(size.y, 1.0)
 	# 정전
 	var dark: bool = active != null and bool(active.card_effects.get("blackout", false))
-	_dark = move_toward(_dark, 1.0 if dark else 0.0, delta * FADE_RATE)
-	_blackout.visible = _dark > 0.0
-	if _blackout.visible:
-		var material := _blackout.material as ShaderMaterial
-		material.set_shader_parameter("strength", _dark)
-		material.set_shader_parameter("darkness", _blackout_darkness(time, dark))
+	var level: float = blackout_level(time, dark, Preferences.reduced_motion)
+	if dark:
+		_lights.begin(get_parent(), camera.get_world_3d().environment)
+		_lights.set_level(level)
+	elif _lights.active:
+		_lights.end()
 	# 딸꾹질: 정박으로 화면(조준)이 위로 툭 튀다가, 가끔 한 박 빠르거나 느리게 튄다(엇박).
 	if bool(mine.get("hiccup", false)):
 		if time >= _next_hiccup:
@@ -149,20 +149,21 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		camera.cull_mask = 0xfffff
 
 
-## 정전 어둠의 진하기. 묶음마다 불이 몇 번 지지직 켜졌다(BLACKOUT_LIT) 꺼진다(BLACKOUT_DARK) — 묶음 사이는 깜깜하다.
-func _blackout_darkness(time: float, dark: bool) -> float:
+## 정전 중 불 세기(1 = 평소, 0 = 꺼짐). 묶음마다 불이 몇 번 지지직 켜졌다(BLACKOUT_LIT) 꺼진다 — 묶음 사이는 깜깜하다.
+## calm = 화면 흔들림 줄이기: 묶음마다 CALM_FLASH 초 한 번만 켜진다.
+func blackout_level(time: float, dark: bool, calm: bool = false) -> float:
 	if not dark:
 		_flicker_next = time + _random.randf_range(FLICKER_GAP.x * 0.5, FLICKER_GAP.y * 0.5)
-		return BLACKOUT_DARK
+		return 1.0
 	if time >= _flicker_next:
 		_flicker_from = time
 		_flicker_until = time + _random.randf_range(FLICKER_LENGTH.x, FLICKER_LENGTH.y)
 		_flicker_rate = _random.randf_range(FLICKER_RATE.x, FLICKER_RATE.y)
 		_flicker_next = _flicker_until + _random.randf_range(FLICKER_GAP.x, FLICKER_GAP.y)
 	if time >= _flicker_until:
-		return BLACKOUT_DARK
-	var lit: bool = sin((time - _flicker_from) * _flicker_rate * TAU) > 0.3
-	return BLACKOUT_LIT if lit else BLACKOUT_DARK
+		return 0.0
+	var lit: bool = (time - _flicker_from) < CALM_FLASH if calm else sin((time - _flicker_from) * _flicker_rate * TAU) > 0.3
+	return BLACKOUT_LIT if lit else 0.0
 
 
 ## 다음 딸꾹까지 걸리는 시간(초). 정박 HICCUP_STEADY 번 → 엇박 한 번(빠른 박·느린 박이 번갈아) → 다시 정박.

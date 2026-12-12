@@ -94,19 +94,49 @@ func _hiccup_rhythm() -> void:
 
 func _blackout_flicker() -> void:
 	var screen := CardScreenEffects.new()
-	_check(not "hole" in CardScreenEffects.BLACKOUT_SHADER, "정전 덮개에 과녁만 밝히는 구멍이 없다")
-	var dark: int = 0
-	var lit: int = 0
-	var time: float = 100.0
-	screen._blackout_darkness(time, false)
-	for step in range(600):
-		time += 1.0 / 60.0
-		var value: float = screen._blackout_darkness(time, true)
-		if is_equal_approx(value, CardScreenEffects.BLACKOUT_DARK): dark += 1
-		elif is_equal_approx(value, CardScreenEffects.BLACKOUT_LIT): lit += 1
+	for calm: bool in [false, true]:
+		var dark: int = 0
+		var lit: int = 0
+		var flashes: Array[float] = []
+		var was_lit := false
+		var time: float = 100.0
+		screen.blackout_level(time, false)
+		for step in range(600):
+			time += 1.0 / 60.0
+			var value: float = screen.blackout_level(time, true, calm)
+			_check(value < 1.0, "정전 중에는 불이 평소만큼 켜지지 않는다(과녁이 다 보이지 않는다)")
+			if is_zero_approx(value): dark += 1
+			elif is_equal_approx(value, CardScreenEffects.BLACKOUT_LIT): lit += 1
+			if value > 0.0 and not was_lit: flashes.append(time)
+			was_lit = value > 0.0
+		_check(lit > 0, "10초 동안 한 번은 깜빡여 잠깐 밝아진다")
+		_check(dark > lit * 3, "대부분은 깜깜하다(어둠 %d · 밝음 %d)" % [dark, lit])
+		if calm:
+			for i in range(flashes.size()):
+				var within: int = flashes.filter(func(t: float) -> bool: return t >= flashes[i] and t < flashes[i] + 1.0).size()
+				_check(within <= 3, "흔들림 줄이기: 1초에 번쩍이는 횟수 3번 이하(%d번)" % within)
 	screen.free()
-	_check(lit > 0, "10초 동안 한 번은 깜빡여 잠깐 밝아진다")
-	_check(dark > lit * 3, "대부분은 깜깜하다(어둠 %d · 밝음 %d)" % [dark, lit])
+	# 불 세기를 낮췄다가 되돌리면 빛 · 발광 재질 · 방 환경이 처음 값으로 돌아온다.
+	var root := Node3D.new()
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.6
+	root.add_child(lamp)
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = BoxMesh.new()
+	var glow := StandardMaterial3D.new()
+	glow.emission_enabled = true
+	glow.emission_energy_multiplier = 1.6
+	bulb.material_override = glow
+	root.add_child(bulb)
+	var env := Environment.new()
+	env.ambient_light_energy = 0.36
+	var rig = preload("res://game/table/pub_light_rig.gd").new()
+	rig.begin(root, env)
+	rig.set_level(0.0)
+	_check(is_zero_approx(lamp.light_energy) and is_zero_approx(glow.emission_energy_multiplier), "정전: 빛과 전구가 같이 꺼진다")
+	rig.end()
+	_check(is_equal_approx(lamp.light_energy, 0.6) and is_equal_approx(glow.emission_energy_multiplier, 1.6) and is_equal_approx(env.ambient_light_energy, 0.36), "정전이 끝나면 불이 처음 세기로 돌아온다")
+	root.free()
 
 
 ## 화면 덮개를 실제로 붙여 두 주기를 돌린다. 짝수 번째는 완전히 감고 홀수 번째는 틈을 남긴다.

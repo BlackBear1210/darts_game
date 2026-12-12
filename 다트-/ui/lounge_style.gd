@@ -58,7 +58,13 @@ const FONT_FILES := {
 	"heading": "res://art/fonts/Jua-Regular.ttf",
 	"body": "res://art/fonts/Jua-Regular.ttf",
 	"chalk": "res://art/fonts/NanumPenScript-Regular.ttf",
+	"sign": "res://art/fonts/DARTYSignGothic-ExtraBold.ttf",
 }
+## [2026-12-11 섞은 안] "sign" = 간판 고딕: Noto Sans KR(SIL OFL 1.1)을 굵기 800 · KS X 1001 한글 2,350자로 줄인 파일.
+##   첫 화면 메뉴 · 설정 창 글자(ui/sign_parts.gd)만 쓴다. 3D 로 찍은 간판 낱말(art/ui/sign/)과 같은 글꼴이라 섞어 써도 이어진다.
+##   간판 글자처럼 살짝 기울이고(SIGN_SLANT) 조금 좁힌다(SIGN_CONDENSE). 고지 파일 = art/fonts/OFL_NotoSansKR.txt.
+const SIGN_SLANT: float = 0.08
+const SIGN_CONDENSE: float = 0.96
 ## 제목은 주아를 조금 더 굵게(획 두께 비율 · 0 = 원래 굵기).
 const HEADING_EMBOLDEN: float = 0.16
 ## 펜 글씨는 획이 가늘어 분필 결(셰이더가 획을 군데군데 비움)을 얹으면 멀리서 흐려진다 → 분필 굵기로 두껍게.
@@ -85,6 +91,8 @@ static func font(kind: String) -> Font:
 				face.variation_embolden = HEADING_EMBOLDEN
 			elif kind == "chalk":
 				face.variation_embolden = CHALK_EMBOLDEN
+			elif kind == "sign":
+				face.variation_transform = Transform2D(Vector2(SIGN_CONDENSE, SIGN_SLANT), Vector2(0.0, 1.0), Vector2.ZERO)
 			result = face
 	if result == null:
 		var system := _system_font(kind)

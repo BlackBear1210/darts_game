@@ -105,6 +105,8 @@ const BUCKET_AT := Vector3(5.9, 0, -5.0)
 const SOFA_AT := Vector3(-3.1, 0, 8.35)
 const ARMCHAIR_AT := Vector3(12.75, 0, 1.0)
 const SIDE_TABLE_AT := Vector3(12.85, 0, 2.05)
+## 안락의자 옆 낮은 스탠드(2026-12-12 조명 정리안 — art/pub/room/room_lights.gd _floor_lamp).
+const FLOOR_LAMP_AT := Vector3(13.15, 0, 0.3)
 const CRATES_AT := Vector3(6.95, 0, 8.35)
 const GRAIN_BAG_AT := Vector3(6.35, 0, 8.5)
 ## 바 끝 냉장고(2026-10-31 늦은 밤): 라운지가 뒤로 1.5m 길어지며 바 끝(z 7.4)과 뒷벽 사이가 열렸다.
@@ -132,7 +134,7 @@ static func decor_blocks() -> Array[AABB]:
 	for spec: Array in [[KEG_AT, Vector3(1.0, 1.05, 1.2)], [BACK_COUNTER_AT, Vector3(0.9, 1.0, 1.26)],
 			[BUCKET_AT, Vector3(0.45, 0.4, 0.45)],
 			[SOFA_AT, Vector3(2.6, 0.9, 0.95)], [ARMCHAIR_AT, Vector3(1.16, 0.9, 0.95)],
-			[SIDE_TABLE_AT, Vector3(0.56, 0.4, 0.56)], [CRATES_AT, Vector3(0.75, 1.2, 0.75)], [GRAIN_BAG_AT, Vector3(0.56, 0.62, 0.56)],
+			[SIDE_TABLE_AT, Vector3(0.56, 0.4, 0.56)], [FLOOR_LAMP_AT, Vector3(0.36, 1.7, 0.36)], [CRATES_AT, Vector3(0.75, 1.2, 0.75)], [GRAIN_BAG_AT, Vector3(0.56, 0.62, 0.56)],
 			[BAR_FRIDGE_AT, BAR_FRIDGE_SIZE], [JUKEBOX_AT, JUKEBOX_SIZE]]:
 		var at: Vector3 = spec[0]
 		var size: Vector3 = spec[1]

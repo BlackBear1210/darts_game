@@ -3,6 +3,12 @@ extends "res://art/pub/room/room_kit.gd"
 ## 디자인 담당 소유(2026-11-17 game_room_builder.gd 에서 나눔). 장면 안 묶음 = Lights.
 ## 펜던트·벽등 부품 함수(_pendant·_sconce)는 여러 모듈이 같이 써서 room_kit.gd 에 있다. 전등 규칙은 build_lighting 머리 주석.
 
+## 줄 펜던트 세기(다트 홀 · 손님 테이블 · 당구등 — 바 줄은 0.4) · 벽등 세기(2026-12-12 조명 정리안: 단계마다 한 값).
+const ROW_LIGHT := 0.5
+const WALL_LIGHT := 0.3
+## 뒷벽 벽등 x(소파와 창문 무리 양옆).
+const BACK_SCONCES_X: Array[float] = [-4.9, -0.1]
+
 ## 환경(배경색·주변광·톤·SSAO)과 조명. 다트판에 가장 밝은 흰 스포트라이트(기획 2-6), 나머지는 주황빛 펜던트·벽등·코브 빛.
 ## 2026-11-08: 화면 공간 접촉 그림자(SSAO)를 켠다 — 가구가 바닥·벽에 "붙어" 보이게 하는 점토 느낌의 핵심(요청서 2장 "부드러운 접촉 그림자").
 static func build_lighting(p: Node3D) -> void:
@@ -33,33 +39,29 @@ static func build_lighting(p: Node3D) -> void:
 	p.add_child(fill, true)
 	var ceiling: float = TableView.CEILING_HEIGHT
 	var table: Vector3 = TableView.TABLE_CENTER
-	# 2026-11-08 사용자 "펍과 오락실 전부 전등이 안 어울리거나 너무 무규칙적으로 설치된 느낌" → 등 다는 규칙:
-	#   ① 높이: 라운지 펜던트는 모두 갓 아래 끝 LOUNGE_PENDANT_Y(3.2m), 다트 홀은 HALL_PENDANT_Y 한 줄.
-	#   ② 자리: 사람이 쓰는 가구 하나에 등 하나, 그 가구 가운데 위(카드 테이블 · NPC 테이블 · 비스트로 테이블 · 소파 · 안락의자 · 입구).
-	#      긴 가구(바 · 당구대)는 길이를 똑같이 나눈 줄. 뒤쪽 등(소파 · 비스트로 테이블 · 입구)은 한 줄(z = 비스트로 테이블 줄)에 선다.
-	#   ③ 크기: 카드 테이블만 큰 갓(1.3), 바 줄은 작은 갓(0.75), 나머지는 모두 0.9.
+	# 등 다는 규칙 — 2026-11-08 사용자 "전등이 너무 무규칙적" → 높이 · 크기 규칙,
+	# 2026-12-12 사용자 "펍 안 조명들이 너무 무작위로 배치된 느낌"(조명 정리안을 고름) → "가구마다 등 하나" 대신 세 겹으로 묶는다:
+	#   ① 주인공: 과녁 스포트 · 과녁 무대 핀 · 카드 테이블 등만 밝고 그림자.
+	#   ② 줄 펜던트: 바 3 · 다트 홀 3 · 라운지 가운데 줄(카드 테이블 · 손님 테이블 · 당구등)만. 세기는 줄마다 하나(바 0.4 · 나머지 0.5).
+	#   ③ 벽 빛: 같은 높이(2.55m) · 같은 세기(WALL_LIGHT) 벽등. 뒷벽에 한 쌍을 더하고, 안락의자 옆은 천장 등 대신 낮은 스탠드.
+	#   혼자 떨어져 있던 등 3개(소파 위 · 입구 앞 · 오른쪽 귀퉁이)와 당구대 동그란 등 둘은 뺐다.
+	#   높이: 라운지 펜던트는 모두 갓 아래 끝 LOUNGE_PENDANT_Y(3.2m), 다트 홀은 HALL_PENDANT_Y 한 줄.
+	#   크기: 카드 테이블만 큰 갓(1.3), 바 줄은 작은 갓(0.75), 나머지는 모두 0.9.
 	# 카드 테이블 등(요청서: 최하단 3.2m 이상). 오락실에서도 남는 유일한 펜던트라 이름 앞머리가 다르다("TablePendant").
 	_pendant(p, Vector3(table.x, LOUNGE_PENDANT_Y, table.z), ceiling, 1.05, 7.5, true, 1.3, "TablePendant")
 	# 다트 홀: 투척선 뒤 한 줄(가운데 + 양옆 같은 간격). 레인 위에는 달지 않는다.
 	for x: float in [-3.6, 0.0, 3.6]:
-		_pendant(p, Vector3(x, HALL_PENDANT_Y, HALL_PENDANT_Z), ceiling, 0.6 if x == 0.0 else 0.45, 6.0, false, 0.9)
+		_pendant(p, Vector3(x, HALL_PENDANT_Y, HALL_PENDANT_Z), ceiling, ROW_LIGHT, 6.0, false, 0.9)
 	# 바: 바 길이를 셋으로 똑같이 나눈 줄(작은 갓).
 	var bar: AABB = TableView.BAR_BOX
 	for i in range(3):
 		_pendant(p, Vector3(bar.get_center().x - 0.1, LOUNGE_PENDANT_Y, bar.position.z + bar.size.z * (i + 0.5) / 3.0), ceiling, 0.4, 4.5, false, 0.75)
-	_pendant(p, Vector3(TableView.NPC_TABLE_BOX.get_center().x, LOUNGE_PENDANT_Y, TableView.NPC_TABLE_BOX.get_center().z), ceiling, 0.55, 5.5, false, 0.9)
-	# 당구대: 긴 쪽(z)을 따라 둘.
-	var pool: Vector3 = TableView.POOL_TABLE_BOX.get_center()
-	for dz: float in [-0.65, 0.65]:
-		_pendant(p, Vector3(pool.x, LOUNGE_PENDANT_Y, pool.z + dz), ceiling, 0.4, 5.0, false, 0.9)
-	# 뒤쪽 줄: 소파 위 · 입구 앞(뒷벽에서 0.95m 앞 줄 — 2026-11-21 비스트로 테이블을 지우며 그 z 를 그대로 숫자로 남김).
-	var back_row: float = 7.55
-	# 2026-11-16: 입구 앞 등은 꾸미기 방 상자(앞면 z 7.55) 지붕 위에 걸리지 않게 상자 앞 0.9m 로 당겼다.
-	for spot: Vector2 in [Vector2(TableView.SOFA_AT.x, back_row), Vector2(DOOR_X, TableView.FITTING_ROOM_BOX.position.z - 0.9)]:
-		_pendant(p, Vector3(spot.x, LOUNGE_PENDANT_Y, spot.y), ceiling, 0.4, 5.0, false, 0.9)
-	# 오른쪽 귀퉁이: 안락의자와 축음기 탁자 사이 위.
-	var corner: Vector3 = (TableView.ARMCHAIR_AT + TableView.SIDE_TABLE_AT) / 2.0
-	_pendant(p, Vector3(corner.x, LOUNGE_PENDANT_Y, corner.z), ceiling, 0.4, 5.0, false, 0.9)
+	_pendant(p, Vector3(TableView.NPC_TABLE_BOX.get_center().x, LOUNGE_PENDANT_Y, TableView.NPC_TABLE_BOX.get_center().z), ceiling, ROW_LIGHT, 5.5, false, 0.9)
+	_pool_lamp(p, ceiling)
+	_floor_lamp(p)
+	# 뒷벽 벽등 한 쌍(소파 + 창문 무리 양옆). 다른 벽등과 같은 높이 · 세기.
+	for x: float in BACK_SCONCES_X:
+		_sconce(p, Vector3(x, 2.55, _faces().back_z), Vector3(0, 0, -1), WALL_LIGHT)
 	# 벽등: 벽 칸 나누기에서 고정물이 없는 칸 가운데(다트 홀 양옆 · 라운지 오른쪽 벽).
 	for wall: Dictionary in _walls():
 		if not bool(wall.sconces):
@@ -70,7 +72,7 @@ static func build_lighting(p: Node3D) -> void:
 			var u: float = (float(bay.from) + float(bay.to)) / 2.0
 			var at: Vector2 = wall.from + wall.along * u
 			var inward: Vector2 = wall.inward
-			_sconce(p, Vector3(at.x, 2.55, at.y), Vector3(inward.x, 0, inward.y))
+			_sconce(p, Vector3(at.x, 2.55, at.y), Vector3(inward.x, 0, inward.y), WALL_LIGHT)
 	var spot := SpotLight3D.new()
 	spot.name = "BoardSpot"
 	spot.position = Vector3(TableView.BOARD_CENTER.x, ceiling - 0.2, TableView.BOARD_CENTER.z + 1.8)
@@ -83,3 +85,45 @@ static func build_lighting(p: Node3D) -> void:
 	# 아직 장면 트리 밖이라 look_at 대신 방향 행렬을 직접 만든다(조명은 -Z 쪽을 비춘다).
 	spot.basis = Basis.looking_at(TableView.BOARD_CENTER - spot.position)
 	p.add_child(spot, true)
+
+
+## 당구등(2026-12-12 조명 정리안): 동그란 펜던트 둘 대신 당구대 긴 쪽(z)을 따라 긴 놋쇠 갓 하나 + 아래 빛 띠 + 천장 줄 둘.
+## 빛은 한 등 안에 둘(당구대 양 끝). 이름 앞머리 "Pendant" — 오락실은 이 묶음도 뺀다(lounge_world._trim_arcade).
+static func _pool_lamp(p: Node3D, ceiling: float) -> void:
+	var lamp := Node3D.new()
+	lamp.name = "Pendant_Pool"
+	p.add_child(lamp, true)
+	var pool: Vector3 = TableView.POOL_TABLE_BOX.get_center()
+	var at := Vector3(pool.x, LOUNGE_PENDANT_Y + 0.1, pool.z)
+	MeshKit.rounded_box(lamp, "PoolHood", Vector3(0.36, 0.14, 1.75), at, _brass(), 0.03)
+	MeshKit.rounded_box(lamp, "PoolHoodTop", Vector3(0.22, 0.05, 1.6), at + Vector3(0, 0.09, 0), _brass(), 0.015)
+	MeshKit.box(lamp, "PoolGlow", Vector3(0.3, 0.01, 1.66), at + Vector3(0, -0.071, 0), _warm_glow())
+	for dz: float in [-0.6, 0.6]:
+		RoundKit.rod(lamp, "PoolCable", at + Vector3(0, 0.11, dz), Vector3(at.x, ceiling - 0.04, at.z + dz), 0.007, _walnut_dark(), -1.0, 6)
+		var light := OmniLight3D.new()
+		light.name = "PendantLight"
+		light.position = at + Vector3(0, -0.2, dz)
+		light.light_color = Color("ffdbad")
+		light.light_energy = 0.45
+		light.omni_range = 5.0
+		light.omni_attenuation = 1.2
+		lamp.add_child(light, true)
+
+
+## 안락의자 옆 낮은 스탠드(2026-12-12 조명 정리안 — 오른쪽 귀퉁이 천장 등 대신). 자리 · 충돌 = TableView.FLOOR_LAMP_AT.
+static func _floor_lamp(p: Node3D) -> void:
+	var lamp := Node3D.new()
+	lamp.name = "FloorLamp"
+	p.add_child(lamp, true)
+	var at: Vector3 = TableView.FLOOR_LAMP_AT
+	MeshKit.cylinder(lamp, "LampBase", 0.17, 0.03, at + Vector3(0, 0.015, 0), _brass(), 20)
+	MeshKit.cylinder(lamp, "LampPole", 0.012, 1.42, at + Vector3(0, 0.74, 0), _brass(), 8)
+	MeshKit.cylinder(lamp, "LampShade", 0.22, 0.3, at + Vector3(0, 1.5, 0), MeshKit.material("LampShade", "e9c48f", 0.0, 0.9), 20, 0.13)
+	var light := OmniLight3D.new()
+	light.name = "FloorLampLight"
+	light.position = at + Vector3(-0.1, 1.38, 0.1)
+	light.light_color = Color("ffc98c")
+	light.light_energy = 0.5
+	light.omni_range = 3.6
+	light.omni_attenuation = 1.4
+	lamp.add_child(light, true)

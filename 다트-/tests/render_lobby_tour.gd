@@ -41,8 +41,6 @@ func _run() -> void:
 	var thrown: bool = front._backdrop.throw_at(board_point)
 	assert(thrown, "lobby board throw")
 	await capture("06_board_practice", 0.6)
-	front._multi()
-	await capture("07_multi", 0.3)
 	front._create(false)
 	await capture("08_create_room", 0.3)
 	front._create(true)

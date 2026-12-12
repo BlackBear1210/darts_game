@@ -29,7 +29,9 @@ var _image: Texture2D
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(760, 300)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if custom_minimum_size == Vector2.ZERO:
+		custom_minimum_size = Vector2(760, 300)
 	if ResourceLoader.exists(LOGO_IMAGE):
 		_image = load(LOGO_IMAGE) as Texture2D
 
@@ -52,9 +54,14 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var center_x := size.x * 0.5
 	if _image != null:
+		# [2026-12-11 섞은 안] 사용자가 고른 로고 A(3D 로 찍은 칠한 블록 글자, art/ui/logo_darty.png). 처음 뜰 때 살짝 커지며 나타난다.
 		var fit := minf(size.x / _image.get_width(), (size.y - 70.0) / _image.get_height())
 		var extent := Vector2(_image.get_size()) * fit
-		draw_texture_rect(_image, Rect2(Vector2(center_x - extent.x * 0.5, 0.0), extent), false)
+		var t: float = clampf(_age / 0.45, 0.0, 1.0)
+		var grow: float = lerpf(0.9, 1.0, ease(t, 0.35))
+		var shown := extent * grow
+		var top_left := Vector2(center_x - shown.x * 0.5, (extent.y - shown.y) * 0.5)
+		draw_texture_rect(_image, Rect2(top_left, shown), false, Color(1, 1, 1, ease(t, 0.5)))
 	else:
 		_draw_letters(center_x)
 	# [2026-12-04 사용자 "문구를 지웠는데 아래 깃발 같은 게 남아 있다"] 문구(tagline)를 비우면 띠도 그리지 않는다.
