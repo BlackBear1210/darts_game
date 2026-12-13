@@ -37,7 +37,10 @@ const PlayerWallet = preload("res://app/player_wallet.gd")
 const Sign = preload("res://ui/sign_parts.gd")
 ## [2026-12-04 요청 ⑧] 잠긴 칸(클래식 · 네온 오락실)을 덮는 어두운 막 + 사슬 + 자물쇠.
 ## 첫 화면 자리(1920×1080 기준 — 시안 mock6 과 같다): 로고 상자 · 메뉴 첫 줄 왼쪽 위 · 줄 간격.
-const LOGO_RECT := Rect2(70, 40, 503, 258)
+## [2026-12-14 사용자 "DARTY 글자를 조금만 내리자"(캡처에 그린 상자 = 약 y 105~279)] 로고 상자 y 40 → 110.
+##   x 70 → 112: 로고 D 앞면 왼쪽 끝을 메뉴 글자 왼쪽 끝(x 117)에 맞춰 한 기둥으로 읽히게.
+##   크기 503×258 → 444×237(약 12% 작게): 오른쪽으로 옮긴 만큼 Y · 다트가 점수판 캐비닛 위 전구 줄에 닿지 않게(다트 끝 x 556).
+const LOGO_RECT := Rect2(112, 110, 444, 237)
 const MENU_AT := Vector2(112, 352)
 const MENU_STEP: float = 92.0
 ## 첫 화면 메뉴: 간판 낱말 그림(art/ui/sign/) 이름.
