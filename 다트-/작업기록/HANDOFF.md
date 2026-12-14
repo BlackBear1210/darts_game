@@ -785,6 +785,7 @@
   - 과녁 벽에 붙어 있던 것만 따라갔다(큰 통 둘·작은 통 하나·연습 과녁). 사람이 서는 곳·봇 길·규칙·라운지·테이블·자리·바는 그대로다.
   - 천장 보 자리는 이제 `game_room_builder.ceiling_beams()` 한 곳에서 나온다 — **오락실(`arcade_room._ceiling_neon`)도 이 함수를 쓴다.** 숫자를 다시 적지 말 것.
   - **다트가 지나는 길(레인) 위에는 펜던트를 달지 않는다.** 홀 조명을 더 넣을 일이 있으면 옆벽 벽등(`PubParts.sconce`)으로 넣는다.
+  - (2026-12-12 저녁) 다트 머신 앞 사람 전용 벽(`MachineClimbGuard`)은 받침 앞면보다 `TableView.MACHINE_KEEP_OUT`(0.5m) 앞까지 덮는다. 받침에 딱 붙이면 바로 앞 점프가 받침 위에 선 것처럼 보인다. 더 내밀면 레인을 막는다.
   - (2026-12-12) 펍 조명은 세 층 규칙이다 — `art/pub/room/room_lights.gd` 맨 위 주석. 홀 줄 등은 `ROW_LIGHT`, 벽등은 `WALL_LIGHT` 한 값만 쓰고, 앉는 곳마다 등 하나. 아무 데나 등을 하나 더 달지 말 것.
   - (2026-12-12) 정전 카드는 방의 빛을 직접 끈다(`game/table/pub_light_rig.gd`). 새 빛 · 빛나는 재질은 저절로 따라 꺼진다. 꺼지면 안 되는 재질은 `KEEP` 에 이름을 넣는다. 새 화면 셰이더가 정전 때 꺼져야 하면 `uniform float power` 를 두면 된다.
   - 로비 배경(`lobby/lobby_backdrop.gd`)은 이 방을 그대로 띄운다. 과녁을 또 옮기면 시야각이 따라 좁혀진다(`_framed_fov`) — 구도 기준은 `FRAME_DISTANCE`·`FRAME_FOV`.

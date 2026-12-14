@@ -76,9 +76,14 @@ func _check_table_scene() -> void:
 	assert(bodies == 28 + TableView.decor_blocks().size() + TableView.pub_only_blocks().size(), "충돌 몸체 수 %d" % bodies)
 	assert(guard != null and guard.collision_layer == TableView.PLAYER_ONLY_LAYER, "머신 올라서기 막는 벽은 사람 전용 층")
 	assert(guard.find_children("*", "MeshInstance3D", true, false).is_empty())
-	# 벽 앞면이 머신 앞 발판(KICK_FRONT)보다 앞으로 나오면 레인(투척선 쪽)을 막는다.
+	# [2026-12-12] 벽 앞면 = 머신 앞 발판(KICK_FRONT) + MACHINE_KEEP_OUT(받침 바로 앞 점프가 받침 위에 선 것처럼 보이지 않게).
+	# 그보다 더 나오면 레인(투척선 쪽)을 막는다.
 	var guard_box := (guard.get_child(0) as CollisionShape3D).shape as BoxShape3D
-	assert(guard.position.z + guard_box.size.z * 0.5 <= TableView.BOARD_CENTER.z + TableView.DartMachine.Pedestal.KICK_FRONT + 0.05, "머신 벽이 레인으로 나왔다")
+	var guard_front: float = guard.position.z + guard_box.size.z * 0.5
+	var pedestal_front: float = TableView.BOARD_CENTER.z + TableView.DartMachine.Pedestal.KICK_FRONT
+	assert(absf(guard_front - (pedestal_front + TableView.MACHINE_KEEP_OUT)) < 0.01, "머신 벽 앞면 %.2f" % guard_front)
+	assert(TableView.MACHINE_KEEP_OUT > 0.3 and TableView.MACHINE_KEEP_OUT <= 0.6, "머신 벽이 받침에 너무 붙었거나 레인으로 나왔다")
+	assert(guard_front < TableView.THROW_LINE_Z - 5.0, "머신 벽이 투척선 쪽 레인을 막는다")
 	# 고정 몸체 안에 움직이는 캐리지와 전자 가림판이 있다.
 	assert(table.machine.find_child("HorizontalCarriage", true, false) != null)
 	assert(table.machine.find_child("ContinuousCatchPan", true, false) is MeshInstance3D)

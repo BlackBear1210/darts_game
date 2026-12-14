@@ -176,8 +176,13 @@ const MACHINE_HEIGHT: float = DartMachine.HEIGHT
 const MACHINE_FACE_GAP: float = -DartMachine.FACE_Z
 ## 사람(PlayerView 충돌 마스크 1|4)만 부딪히는 충돌 층 값. 다트·소품·이름표 광선(층 1·2)은 지나간다.
 const PLAYER_ONLY_LAYER: int = 4
-## 머신 위에 올라서지 못하게 하는 사람 전용 벽의 노드 이름(머신이 선 바닥 칸만 덮는다 — 레인·투척선은 막지 않는다).
+## 머신 위에 올라서지 못하게 하는 사람 전용 벽의 노드 이름(머신이 선 바닥 칸 + 앞 MACHINE_KEEP_OUT 만 덮는다 — 레인·투척선은 막지 않는다).
 const MACHINE_GUARD: StringName = &"MachineClimbGuard"
+## [2026-12-12 사용자 "빨간 부분(받침 READY 화면)에 플레이어가 올라갈 수 있다 — 크기를 키우지 말고 벽을 세워 못 올라가게"]
+## 벽 앞면이 받침 앞면에 딱 붙어 있어 바로 앞에서 점프하면 발이 READY 화면 높이(0.7m)까지 올라갔다.
+## 투척선에서는 받침 위에 서서 과녁을 다 가린 것처럼 보였다(옆에서 보면 앞 허공). 사람 전용 벽 앞면을 받침 앞면보다 이만큼 앞에 세운다.
+## 머신 그림 크기 · 다트 판정은 그대로다. 더 내밀면 레인을 막는다(tests/test_game_look.gd 가 본다).
+const MACHINE_KEEP_OUT: float = 0.5
 
 @onready var board: BoardView = $DartMachine/Board
 var is_ready: bool = true
@@ -363,10 +368,12 @@ func _ready() -> void:
 	# [2026-12-05 사용자 "다트판 기계 몸통에 플레이어가 못 올라가게"] 점프(1.3m)로 데크(0.95m)·앞 턱에 올라서서 과녁 앞을 막을 수 있었다.
 	# 머신이 서 있는 바닥 칸 전체를 바닥부터 천장까지 사람만 부딪히는 벽(층 3 = 값 PLAYER_ONLY_LAYER)으로 덮는다.
 	# 다트·소품 판정(광선 층 1·2)은 이 벽을 보지 않는다 → 과녁·머신 앞면 판정은 그대로다.
-	var footprint_z: float = (DartMachine.Pedestal.BACK + DartMachine.Pedestal.KICK_FRONT) * 0.5
-	var footprint_depth: float = DartMachine.Pedestal.KICK_FRONT - DartMachine.Pedestal.BACK
+	# [2026-12-12] 앞면은 받침 앞(KICK_FRONT)보다 MACHINE_KEEP_OUT 앞 — 받침 바로 앞 점프가 받침 위에 선 것처럼 보이지 않게.
+	var guard_back: float = DartMachine.Pedestal.BACK - 0.02
+	var guard_front: float = DartMachine.Pedestal.KICK_FRONT + MACHINE_KEEP_OUT
 	# 이름을 붙여 둔다 — 예전 "중앙 진입 제한벽"(같은 층, 2026-11-12 삭제)과 구분하는 시험(tests/test_game_look.gd)이 이 이름을 본다.
-	_box(base + Vector3(0, CEILING_HEIGHT * 0.5, footprint_z), Vector3(MACHINE_WIDTH + 0.04, CEILING_HEIGHT, footprint_depth + 0.04), PLAYER_ONLY_LAYER).name = MACHINE_GUARD
+	_box(base + Vector3(0, CEILING_HEIGHT * 0.5, (guard_back + guard_front) * 0.5), Vector3(MACHINE_WIDTH + 0.04, CEILING_HEIGHT, guard_front - guard_back),
+		PLAYER_ONLY_LAYER).name = MACHINE_GUARD
 	_prepare_pub()
 	# 사람별 점수판은 Pub 밖에 둔다 — 테마를 바꿔 방 그림을 다시 만들어도(rebuild_pub) 그대로 남는다.
 	scores = ScoreWall.new()
