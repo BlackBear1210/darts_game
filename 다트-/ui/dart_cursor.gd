@@ -154,7 +154,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_swallow_release = true
 		# 확인 낱말(입장 · 적용 · 참가)을 맞혀도 다트는 옆 다트판 가운데로 날아가 꽂힌다(Sign.BullButton.attach).
-		var board = button.get_meta("dart_board", null)
+		# get_meta(이름, null) 은 없는 이름이면 기본값이 없다고 보고 오류를 찍는다 → has_meta 로 먼저 본다.
+		var board = button.get_meta("dart_board") if button.has_meta("dart_board") else null
 		if is_instance_valid(board) and board is BaseButton and (board as BaseButton).is_visible_in_tree() and not (board as BaseButton).disabled:
 			button = board as BaseButton
 			point = get_global_transform_with_canvas().affine_inverse() * (button.get_global_transform_with_canvas() * (button.size * 0.5))
