@@ -5,11 +5,11 @@ extends CanvasLayer
 ##   판(상자) 없이 화면 왼쪽 어두운 곳에 간판 글자를 바로 건다(ui/sign_parts.gd).
 ##   위: 큰 "설정" · 탭(소리 화면 조작 음성 + 방장 "방 규칙" · 개발자) — 고른 탭에 불이 켜진다.
 ##   줄: 이름 + LED 막대(끌기) / 빨간 시소 스위치 / 고르기 낱말 / ‹ 항목 ›.
-##   아래: 첫 화면 = "뒤로" · 방 안(라운지 · 경기) = "계속하기" / "방 나가기" · 가운데 = "적용" + 과녁 불(2026-12-12 전원 버튼 대신).
+##   아래: 첫 화면 = "뒤로" · 방 안(라운지 · 경기) = "계속하기" / "방 나가기" · 가운데 = "적용" + 작은 다트판(2026-12-14 과녁 불을 20칸 다트판으로).
 ##   방 안에서 열면 뒤 화면을 흐리고 어둡게 한다(Sign.blur_backdrop). 첫 화면에서는 메뉴를 숨기고(app/main.gd) 펍만 남긴다.
 ##   예전의 긴 설명 줄은 거의 뺐다(사용자 "AI 티" 규칙 — 꾸밈말 · 설명줄 금지).
-## [적용] 과녁 불 = 개인 설정 저장 + (방장이고 방 규칙을 바꿨으면) 방 규칙 보내기. 막대 · 스위치는 움직이는 즉시 적용되고
-##   저장만 과녁 불이 한다(예전 "적용하고 닫기"와 같다). 저장하지 않고 닫으면 이번 실행 동안만 유지된다.
+## [적용] 다트판 버튼 = 개인 설정 저장 + (방장이고 방 규칙을 바꿨으면) 방 규칙 보내기. 칸 막대 · 켬 · 끔은 움직이는 즉시 적용되고
+##   저장만 다트판 버튼이 한다(예전 "적용하고 닫기"와 같다). 저장하지 않고 닫으면 이번 실행 동안만 유지된다.
 signal closed
 signal leave_requested
 ## 개인 설정에서 개발자 모드를 켜고 껐다(app/main.gd 가 받아 경기·연결에 알린다).
@@ -35,6 +35,22 @@ const ROW_HEIGHT := 64.0
 const BOTTOM_Y := 905.0
 const LEFT_X := 104.0
 const POWER_X := 640.0
+## 목표 점수 칸 막대 한 칸(방 만들기 화면 FrontDoor.SCORE_STEP 과 같은 단위).
+const SCORE_STEP: int = 50
+## 줄 이름 옆 "?" 설명(2026-12-14 사용자 "이름이 무슨 뜻인지 헷갈린다"). 줄 이름 → 설명 줄들.
+## 뜻이 뻔한 줄(전체 · 음악 · 맵 …)에는 달지 않는다. 이름을 바꾸면 여기 열쇠도 같이 바꾼다.
+const HELP := {
+	"효과음": ["다트를 던지고 꽂히는 소리, 카드 · 토큰 · 카운트다운 소리예요."],
+	"소품 소리": ["펍 물건을 던지고 · 깨뜨리고 · 건드리는 소리예요.", "술잔 · 종 · 맥주 통 · 주크박스 버튼"],
+	"메뉴 소리": ["메뉴와 버튼을 누를 때 나는 소리예요."],
+	"감정표현": ["감정표현을 띄울 때 나는 소리예요."],
+	"창 내리면 무음": ["게임 창을 내리거나 다른 창을 보면", "게임 소리를 모두 꺼요."],
+	"음주 연출": ["술을 마시면 취해서 조준이 흔들려요."],
+	"취기": ["취했을 때 조준이 흔들리는 세기예요.", "0 = 안 흔들림 · 3 = 많이 흔들림"],
+	"받을 때 마시기": ["라운드마다 카드를 받을 때 모두 한 잔씩 마셔요.", "음주 연출이 켜져 있을 때만 동작해요."],
+	"소품 방해": ["펍 물건을 집고 · 마시고 · 던질 수 있어요.", "끄면 물건은 구경만 해요."],
+	"꼴찌 벌칙": ["경기가 끝나면 꼴찌를 과녁판에 세우고 나머지가 던져요.", "끄면 바로 결과 화면으로 가요."],
+}
 ## 탭: 모드 이름 → 간판 낱말 그림(art/ui/sign/<그림>_off.png).
 const TABS: Array = [["sound", "sound"], ["screen", "screen"], ["controls", "controls"], ["voice", "voice"]]
 ## 예전 모드 이름(main.open_settings · game.gd 가 넘긴다) → 새 탭.
@@ -209,7 +225,7 @@ static func _thin_scrollbar(bar: VScrollBar) -> void:
 		bar.add_theme_stylebox_override(state, grab)
 
 
-## 아래 줄: 왼쪽 = 뒤로(첫 화면) 또는 계속하기 · 방 나가기(방 안), 가운데 = "적용" 글자 + 과녁 불, 그 오른쪽 = 알림 한 줄.
+## 아래 줄: 왼쪽 = 뒤로(첫 화면) 또는 계속하기 · 방 나가기(방 안), 가운데 = "적용" 글자 + 다트판 버튼, 그 오른쪽 = 알림 한 줄.
 func _bottom() -> void:
 	if _in_room():
 		var resume := Sign.SignWord.new("resume")
@@ -228,14 +244,14 @@ func _bottom() -> void:
 		back.pressed.connect(_close)
 		_root.add_child(back)
 	var word := Sign.SignWord.new("apply")
-	var bull := Sign.BullButton.new(_apply)
-	bull.attach(word)
-	# 과녁 가운데를 아래 줄 높이에 맞춘다.
-	var body := bull.body_rect()
-	bull.position = Vector2(POWER_X - body.position.x, BOTTOM_Y - body.get_center().y)
+	var board := Sign.BullButton.new(_apply)
+	board.attach(word)
+	# 다트판 가운데를 아래 줄 높이에 맞춘다.
+	var body := board.body_rect()
+	board.position = Vector2(POWER_X - body.position.x, BOTTOM_Y - body.get_center().y)
 	word.position = Vector2(POWER_X - word.size.x - 18, BOTTOM_Y - word.size.y * 0.5)
 	_root.add_child(word)
-	_root.add_child(bull)
+	_root.add_child(board)
 	_note = Sign.label(_root, "", 20, Sign.LED)
 	_note.position = Vector2(POWER_X + body.size.x + 30, BOTTOM_Y - 30)
 	_note.size = Vector2(620, 60)
@@ -266,6 +282,8 @@ func _row(text: String, control: Control) -> HBoxContainer:
 	var name := Sign.label(line, text, 28)
 	name.custom_minimum_size.x = LABEL_WIDTH
 	name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if HELP.has(text):
+		Sign.HelpMark.new(text, HELP[text], _root).attach(name)
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(control)
 	_body.add_child(line)
@@ -288,12 +306,18 @@ func _hint(text: String) -> Label:
 	return item
 
 
-static func _slider(value: float, low: float, high: float, step: float, action: Callable) -> Sign.LedSlider:
-	return Sign.LedSlider.new(value, low, high, step, action)
+static func _slider(value: float, low: float, high: float, step: float, action: Callable) -> Sign.LevelBar:
+	return Sign.LevelBar.new(value, low, high, step, action)
 
 
-static func _switch(on: bool, action: Callable) -> Sign.Rocker:
-	return Sign.Rocker.new(on, action)
+## 소리 크기 칸 막대: 칸이 오른쪽으로 갈수록 높아진다(클수록 크다).
+static func _volume(value: float, low: float, high: float, step: float, action: Callable) -> Sign.LevelBar:
+	return Sign.LevelBar.new(value, low, high, step, action, true)
+
+
+## 켜고 끄는 줄 = "켬 · 끔" 낱말 고르기(2026-12-14 사용자 "시소 스위치 UI 바꾸자" — 방 공개 · 비공개와 같은 모양).
+static func _switch(on: bool, action: Callable) -> HBoxContainer:
+	return Sign.choice(["켬", "끔"], 0 if on else 1, func(v: int) -> void: action.call(v == 0))
 
 
 ## 작은 글자 버튼(복사 · 카드 이름 · 경기 조작).
@@ -325,28 +349,27 @@ func _render() -> void:
 ## 사운드(2026-12-05 사용자 "소리 설정 - 디테일하게 할 수 있게 여러 항목 추가").
 ## 종류마다 오디오 버스 하나(Preferences.BUS_*) — 막대를 움직이면 이미 나고 있는 소리도 바로 바뀌고, 그 종류의 견본 소리가 난다.
 func _sound() -> void:
-	_row("전체", _slider(Preferences.master * 100, 0, 100, 5, func(v: float) -> void:
+	_row("전체", _volume(Preferences.master * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.master = v / 100
 		_sound_changed(Preferences.BUS_UI, "coin")))
-	_row("음악", _slider(Preferences.music * 100, 0, 100, 5, func(v: float) -> void:
+	_row("음악", _volume(Preferences.music * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.music = v / 100
 		_sound_changed(&"", "")))
-	_row("효과음", _slider(Preferences.game_sfx * 100, 0, 100, 5, func(v: float) -> void:
+	_row("효과음", _volume(Preferences.game_sfx * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.game_sfx = v / 100
 		_sound_changed(Preferences.BUS_GAME, "thunk")))
-	_row("소품 소리", _slider(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void:
+	_row("소품 소리", _volume(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.sfx = v / 100
 		_sound_changed(Preferences.BUS_PROPS, "bounce")))
-	_row("메뉴 소리", _slider(Preferences.ui_sfx * 100, 0, 100, 5, func(v: float) -> void:
+	_row("메뉴 소리", _volume(Preferences.ui_sfx * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.ui_sfx = v / 100
 		_sound_changed(Preferences.BUS_UI, "deal")))
-	_row("감정표현", _slider(Preferences.emote_volume * 100, 0, 100, 5, func(v: float) -> void:
+	_row("감정표현", _volume(Preferences.emote_volume * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.emote_volume = v / 100
 		_sound_changed(Preferences.BUS_EMOTE, "pop_up")))
 	_row("창 내리면 무음", _switch(Preferences.mute_unfocused, func(v: bool) -> void:
 		Preferences.mute_unfocused = v
 		Preferences.apply_audio()))
-	_hint("효과음은 다트와 카드, 소품 소리는 던지는 물건이에요. 다른 사람 목소리는 음성 탭에서.")
 
 
 ## 소리 막대가 움직였다: 버스 볼륨을 바로 걸고, 그 종류의 견본 소리를 짧게 낸다(너무 잦지 않게 PREVIEW_GAP_MS).
@@ -452,8 +475,8 @@ func _voice_tab() -> void:
 		Preferences.output_device = outputs[v]
 		Preferences.apply_devices()
 	_row("스피커", Sign.Cycler.new(outputs, maxi(outputs.find(Preferences.output_device), 0), pick_output, 400.0))
-	_row("마이크 음량", _slider(Preferences.voice_gain * 100, 0, 200, 5, func(v: float) -> void: Preferences.voice_gain = v / 100))
-	_row("목소리", _slider(Preferences.voice_volume * 100, 0, 150, 5, func(v: float) -> void: Preferences.voice_volume = v / 100))
+	_row("마이크 음량", _volume(Preferences.voice_gain * 100, 0, 200, 5, func(v: float) -> void: Preferences.voice_gain = v / 100))
+	_row("목소리", _volume(Preferences.voice_volume * 100, 0, 150, 5, func(v: float) -> void: Preferences.voice_volume = v / 100))
 	_meter = VoiceMeter.new()
 	_meter.voice = _voice()
 	_row("마이크 시험", _meter)
@@ -491,7 +514,7 @@ func _room() -> void:
 	_heading("승리와 라운드")
 	var pick_win := func(v: int) -> void: _draft.win_mode = v
 	_row("승리 조건", Sign.choice(RoomSettings.WIN_NAMES, _draft.win_mode, pick_win, [], 24))
-	_row("목표 점수", _slider(_draft.target_score, 50, 1000, 10, func(v: float) -> void: _draft.target_score = int(v)))
+	_row("목표 점수", _slider(_draft.target_score, 50, 1000, SCORE_STEP, func(v: float) -> void: _draft.target_score = int(v)))
 	_row("최대 라운드", _slider(_draft.rounds, 1, 20, 1, func(v: float) -> void: _draft.rounds = int(v)))
 	_row("턴 시간(초)", _slider(_draft.dart_seconds, 5, 120, 5, func(v: float) -> void: _draft.dart_seconds = v))
 	_heading("카드")
@@ -502,11 +525,10 @@ func _room() -> void:
 	var pick_theme := func(v: int) -> void: _draft.theme_id = v
 	_row("맵", Sign.choice(["따뜻한 펍", "네온 오락실"], _draft.theme_id, pick_theme, RoomSettings.LOCKED_THEMES))
 	_row("음주 연출", _switch(_draft.alcohol, func(v: bool) -> void: _draft.alcohol = v))
-	_row("취기", _slider(_draft.intoxication, 0, 3, 1, func(v: float) -> void: _draft.intoxication = v))
+	_row("취기", Sign.NumberPick.new([0, 1, 2, 3], roundi(_draft.intoxication), func(v: int) -> void: _draft.intoxication = float(v)))
 	_row("받을 때 마시기", _switch(_draft.drink_on_deal, func(v: bool) -> void: _draft.drink_on_deal = v))
 	_row("소품 방해", _switch(_draft.props_enabled, func(v: bool) -> void: _draft.props_enabled = v))
 	_row("꼴찌 벌칙", _switch(_draft.punishment, func(v: bool) -> void: _draft.punishment = v))
-	_row("공간 소리", _slider(_draft.object_volume * 100, 0, 100, 5, func(v: float) -> void: _draft.object_volume = v / 100))
 	if session.room.phase != RoomState.Phase.LOBBY:
 		_note.text = "경기 중에는 라운드 수, 턴 시간, 특수 카드 확률만 다음 차례부터 바뀌어요."
 
@@ -518,14 +540,15 @@ func _capacity_rows() -> void:
 	var humans: int = session.human_count()
 	var lobby: bool = room.phase == RoomState.Phase.LOBBY
 	if room.settings.solo:
-		var bots := _slider(_draft.bot_count, 0, RoomState.MAX_PLAYERS - humans, 1, func(v: float) -> void:
-			_draft.bot_count = int(v)
-			_draft.capacity = int(v) + humans)
+		var bots := Sign.NumberPick.new(range(0, RoomState.MAX_PLAYERS), _draft.bot_count, func(v: int) -> void:
+			_draft.bot_count = v
+			_draft.capacity = v + humans, range(RoomState.MAX_PLAYERS - humans + 1, RoomState.MAX_PLAYERS))
 		bots.locked = not lobby
 		_row("연습 상대 봇", bots)
 	else:
 		var low: int = maxi(RoomState.MIN_PLAYERS, room.players.size())
-		var seats := _slider(clampi(_draft.capacity, low, RoomState.MAX_PLAYERS), low, RoomState.MAX_PLAYERS, 1, func(v: float) -> void: _draft.capacity = int(v))
+		# 이미 들어온 사람 수보다 적은 칸은 잠근다(서버도 RoomState.resize 에서 같은 검사).
+		var seats := Sign.NumberPick.new(range(RoomState.MIN_PLAYERS, RoomState.MAX_PLAYERS + 1), clampi(_draft.capacity, low, RoomState.MAX_PLAYERS), func(v: int) -> void: _draft.capacity = v, range(RoomState.MIN_PLAYERS, low))
 		seats.locked = not lobby
 		_row("최대 인원", seats)
 	if not lobby:
@@ -668,7 +691,7 @@ func _match_tools() -> void:
 
 # ─────────────────────────────── 적용 · 닫기 ───────────────────────────────
 
-## 적용(과녁 불): 개인 설정 저장 + 방장이 방 규칙을 바꿨으면 보낸다. 그리고 닫는다.
+## 적용(다트판 버튼): 개인 설정 저장 + 방장이 방 규칙을 바꿨으면 보낸다. 그리고 닫는다.
 func _apply() -> void:
 	Preferences.save()
 	if session != null and session.is_room_host() and session.room != null:

@@ -1,3 +1,23 @@
+# 2026-12-14 오후 · 칸 막대 · 숫자 칸 · 흰 기본 글자 (커밋 전)
+
+- **숫자 조절 부품은 `Sign.LevelBar`(칸 막대) · `Sign.NumberPick`(숫자 칸) 둘.** 끄는 `LedSlider` 는 지웠다(사용자: 다트와 안 맞음).
+  - LevelBar 칸 수 = 단계 수(최솟값 0 이면 단계 수, 아니면 +1). `MAX_CELLS`(24) 넘으면 한 칸이 여러 단계. 칸은 `LevelCell`(BaseButton) → 다트 포인터가 던져서 누른다.
+  - 숫자 창 `LedEntry` = 투명 LineEdit 위에 LED 를 그린다 → 다트 포인터는 입력칸으로 보고 바로 동작. Esc 는 입력 중일 때 `_input` 에서 먼저 받아 설정 창이 안 닫힌다.
+  - 값이 4개 이하면 NumberPick. 못 고르는 칸은 `unavailable`.
+- **기본 글자 = 흰색.** 상수는 `sign_parts.gd` 위쪽(ROW_TEXT · FACE_OFF · MUTED). 3D 간판 꺼진 그림은 `Kit.white_sign`(SIGN_WHITE_GAIN 1.38)으로 실행 때 하얗게 —
+  디자인팀이 `_off.png` 를 흰색으로 다시 찍으면 `white_sign` 을 빼고 `load` 로 되돌린다. 켜진 그림(`_on` · `_glow`)은 그대로.
+- **확인 버튼 = `Sign.BullButton` 작은 다트판**(그림 파일 없이 8칸 · `TURN` 0.2 — 로딩창 과녁 `loading_screen._draw_board` 와는 별개, 그쪽은 20칸 그대로).
+  판에는 meta "lights_on_hit" → 다트 포인터가 꽂혀도 흰 빛 퍼짐(`dart_cursor._bursts`)을 안 그린다. 다른 버튼은 그대로 그린다. `attach(word)` 가 낱말에 meta "dart_board" 를 달아,
+  다트 포인터(`dart_cursor._input`)가 낱말을 맞혀도 판 가운데로 던진다. 확인 도구: `.godot/design_pass/render_confirm.gd`(진짜 클릭 → 입장 신호 수).
+- **설정 창 켜고 끄기 = `_switch` → `Sign.choice(["켬", "끔"])`**. 새 켜고 끄기 줄도 `_switch` 로 만들면 같은 모양이 된다.
+- **방장 "공간 소리"(object_volume)는 지웠다.** 방 물건 소리 크기 = `lounge_world.PROP_SOUND_DB` · `CLICK_SOUND_DB` × 각자 "소품 소리"(Props 버스).
+- **설정 줄 "?" 설명 = `settings_panel.HELP`(줄 이름 → 설명 줄들) + `_row` 가 `Sign.HelpMark` 를 붙인다.** 줄 이름을 바꾸면 HELP 열쇠도 같이.
+  설명 창은 스크롤에 안 잘리게 설정 창 바탕(`_root`)에 붙고, "?"·이름 글자는 MOUSE_FILTER_PASS(휠 스크롤 유지).
+- 방 만들기 방 공개: `front_door._privacy_rows` · 비밀번호 줄은 비공개일 때만, 공개 방은 빈 비밀번호로 연다.
+- 검토 도구(Git 제외): `.godot/design_pass/render_interact.gd`(칸 맞히기 · 입력 · 비공개 전환 자동 확인 + 방장 탭 촬영).
+
+---
+
 # 2026-12-14 · 로고 그림자 (dev_1 커밋 · 푸시) · 점수판 시안 보류
 
 - **로고 그림(`art/ui/logo_darty.png`)은 `darty_logo.gd` 가 색을 낮추고(IMAGE_TINT) 흐린 실루엣 그림자(_soft, 시작 때 한 번 만듦)를 깐다.**

@@ -45,11 +45,10 @@ const WIN_NAMES: Array[String] = ["라운드 최고점", "목표 점수 먼저",
 @export var punishment: bool = true
 @export var hit_stun: float = 1.0
 @export var miss_cooldown: float = 2.0
-@export var object_volume: float = 0.6
 @export var card_weights: Dictionary = {}
 @export var disabled_cards: Array[String] = []
 
-const FIELDS: Array[String] = ["social_lobby", "solo", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "punishment", "hit_stun", "miss_cooldown", "object_volume", "card_weights", "disabled_cards"]
+const FIELDS: Array[String] = ["social_lobby", "solo", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "punishment", "hit_stun", "miss_cooldown", "card_weights", "disabled_cards"]
 
 func _init() -> void:
 	for entry: Dictionary in Catalog.CARDS: card_weights[str(entry.id)] = 1.0
@@ -130,7 +129,6 @@ func sanitize() -> void:
 	drink_on_deal = drink_on_deal and alcohol
 	hit_stun = clampf(hit_stun, 0, 3) if is_finite(hit_stun) else 1.0
 	miss_cooldown = clampf(miss_cooldown, 0.5, 10) if is_finite(miss_cooldown) else 2.0
-	object_volume = clampf(object_volume, 0, 1) if is_finite(object_volume) else 0.6
 	var weights: Dictionary = {}
 	var disabled: Array[String] = []
 	for entry: Dictionary in Catalog.CARDS:

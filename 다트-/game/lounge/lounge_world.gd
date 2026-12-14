@@ -22,6 +22,10 @@ const RoundKit = preload("res://art/pub/round_kit.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const Bridge = preload("res://game/lounge/youtube_bridge.gd")
 const Rules = preload("res://game/lounge/arcade/arcade_rules.gd")
+## 방 물건 소리(건드리기 · 깨짐 · 맞음)와 기계 버튼 딸깍의 기본 크기(dB). 크기는 각자의 "소품 소리"로 조절한다.
+## 2026-12-14 사용자 "공간 소리를 없애고 소품 소리만" → 방장 설정 object_volume 을 지웠다. 예전 기본값 0.6(-4.4dB)을 여기 더해 두어 들리는 크기는 같다.
+const PROP_SOUND_DB: float = -6.4
+const CLICK_SOUND_DB: float = -16.4
 const ArcadeRoom = preload("res://game/lounge/arcade/arcade_room.gd")
 const Looks = preload("res://game/lounge/prop_looks.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
@@ -1340,9 +1344,9 @@ func _play_fx(data: Dictionary) -> void:
 			if not _wobble_base.has(target): _wobble_base[target] = target.rotation
 			_wobbles[target] = _time
 	var sound: String = str(data.get("sound", ""))
-	# 볼륨은 "소품·장난 효과음" 버스(Preferences.BUS_PROPS)가 건다 — 여기서는 방장이 정한 물건 소리 크기만 곱한다(2026-12-05).
-	if not sound.is_empty() and session.room.settings.object_volume > 0.0:
-		Sfx.play_at(self, sound, at, linear_to_db(maxf(0.0001, session.room.settings.object_volume)) - 2.0, randf_range(0.92, 1.08), Preferences.BUS_PROPS)
+	# 볼륨은 각자의 "소품 소리"(Preferences.BUS_PROPS 버스)가 건다.
+	if not sound.is_empty():
+		Sfx.play_at(self, sound, at, PROP_SOUND_DB, randf_range(0.92, 1.08), Preferences.BUS_PROPS)
 
 # ─────────────────────────────── 네트워크 ───────────────────────────────
 
@@ -1713,9 +1717,9 @@ func intoxication_amount(peer_id: int) -> float:
 	return minf(1, float(intoxication.get(peer_id, 0)) / 5.0) * session.room.settings.intoxication if session.room.settings.alcohol else 0.0
 
 func play_click() -> void:
-	if _sfx == null or session.room.settings.object_volume <= 0: return
+	if _sfx == null: return
 	_sfx.cue("hit")
-	_sfx.volume_db = linear_to_db(maxf(0.0001, session.room.settings.object_volume)) - 12
+	_sfx.volume_db = CLICK_SOUND_DB
 
 func _demo_loop() -> AudioStreamWAV:
 	# 링크를 고르기 전 들을 수 있는 자체 생성 4초 루프. 외부 음원을 포함하지 않는다.

@@ -6,7 +6,7 @@ extends Control
 ## 날아가 꽂힌다 → 원근 때문에 실제로 멀어지며 작아지고, 꽂힌 뒤에는 깃이 부르르 떤다.
 ##
 ## [버튼] 일반 버튼(토글·스위치 포함)을 클릭하면 클릭을 여기서 가로채고, 다트가 꽂히는 순간(FLIGHT 초 뒤)
-## 버튼을 누른다 → "다트를 던져서 고른다". 펼침 목록·입력칸·숫자칸은 기다리지 않고 바로 동작한다.
+## 버튼을 누른다 → "다트를 던져서 고른다". 확인 낱말(meta "dart_board")은 옆 다트판 가운데로 던진다. 펼침 목록·입력칸·숫자칸은 기다리지 않고 바로 동작한다.
 ## 키보드(Enter/Space)로 누르는 버튼은 그대로다.
 ##
 ## [빈 곳] 버튼이 아닌 곳에 던지면 다트가 그 자리에 꽂혀 EMPTY_HIDE 초 동안 포인터가 사라진다(요청: 1~2초).
@@ -153,6 +153,11 @@ func _input(event: InputEvent) -> void:
 		# 버튼은 다트가 꽂히는 순간 누른다. 지금 클릭은 여기서 끝낸다.
 		get_viewport().set_input_as_handled()
 		_swallow_release = true
+		# 확인 낱말(입장 · 적용 · 참가)을 맞혀도 다트는 옆 다트판 가운데로 날아가 꽂힌다(Sign.BullButton.attach).
+		var board = button.get_meta("dart_board", null)
+		if is_instance_valid(board) and board is BaseButton and (board as BaseButton).is_visible_in_tree() and not (board as BaseButton).disabled:
+			button = board as BaseButton
+			point = get_global_transform_with_canvas().affine_inverse() * (button.get_global_transform_with_canvas() * (button.size * 0.5))
 		_launch(point, button, BUTTON_HIDE)
 	elif hovered == null or hovered == self or _is_background(hovered):
 		if empty_target.is_valid() and bool(empty_target.call(point)):
@@ -277,7 +282,10 @@ func _impact(flight: Dictionary, at: Vector3) -> void:
 		button.pressed.emit()
 	_stuck.append({"node": flight.node, "target": flight.target, "at": at, "age": 0.0, "life": flight.life,
 		"button": button, "fall": Vector3.ZERO})
-	_bursts.append({"at": flight.target, "age": 0.0, "color": color})
+	# 꽂힌 자리 흰 빛 퍼짐(고리 + 빛살). 확인 다트판(meta "lights_on_hit")은 스스로 불이 들어오니 뺀다
+	# (2026-12-14 사용자: 판 둘레에 흰 자국이 보인다 → 지워).
+	if button == null or not button.has_meta("lights_on_hit"):
+		_bursts.append({"at": flight.target, "age": 0.0, "color": color})
 	Sfx.play(self, "thunk", -4.0, randf_range(0.9, 1.08))
 
 

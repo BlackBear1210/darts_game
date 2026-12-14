@@ -20,8 +20,8 @@ extends Control
 ##   설정 창이 열리면 메뉴를 숨겨 펍만 남긴다(set_covered · app/main.gd).
 ##
 ## [2026-12-12 사용자 "어제 바꾼 UI 가 왜 아직 남아있어"] 방 만들기 · 참가 화면도 설정 창과 같은 섞은 안으로 다시 짰다.
-##   뒤 펍은 흐리게(Sign.blur_backdrop) · 왼쪽 위 큰 간판 제목(혼자 하기 · 방 만들기 · 같이 하기) · 줄 = 이름 + 고르기 낱말 / LED 막대 /
-##   시소 스위치 / 입력 칸 · 아래 = "뒤로" + 확인 낱말(입장 · 참가)과 과녁 불. 예전 배지 카드 · 사슬 자물쇠 · 금색 화살표 버튼은 뺐다
+##   뒤 펍은 흐리게(Sign.blur_backdrop) · 왼쪽 위 큰 간판 제목(혼자 하기 · 방 만들기 · 같이 하기) · 줄 = 이름 + 고르기 낱말 / 칸 막대 · 숫자 칸 /
+##   공개 · 비공개 / 입력 칸 · 아래 = "뒤로" + 확인 낱말(입장 · 참가)과 다트판 버튼. 예전 배지 카드 · 사슬 자물쇠 · 금색 화살표 버튼은 뺐다
 ##   (잠긴 항목은 설정 창처럼 흐린 낱말 + "잠김").
 
 signal host_requested(settings: RoomSettings, player_name: String, password: String, port: int)
@@ -55,8 +55,10 @@ const PAGE_LABEL_WIDTH: float = 210.0
 const PAGE_ROW_HEIGHT: float = 64.0
 const PAGE_BOTTOM_Y: float = 905.0
 const CONFIRM_X: float = 640.0
-## 목표 · 시작 점수 막대 한 칸.
+## 목표 · 시작 점수 막대 한 칸(설정 창 방장 탭도 같은 단위).
 const SCORE_STEP: int = 50
+const PUBLIC_NOTE := "주소와 포트를 아는 사람은 누구나 들어와요."
+const PRIVATE_NOTE := "초대 코드가 있어야 들어와요. 비밀번호는 비워 둬도 돼요."
 
 var settings := RoomSettings.new()
 ## 방 만들기 화면이 처음 골라 두는 놀이 방식. 2026-11-29 사용자 결정: 우리 기본 방은 "파티 · 변수가 가득"(특수 카드·소품·펍).
@@ -74,6 +76,9 @@ var _address: LineEdit
 var _code: LineEdit
 var _join_password: LineEdit
 var _port_stepper: Sign.Stepper
+## 방 만들기 · 방 공개 줄의 안내와 비밀번호 줄(비공개일 때만 보인다).
+var _privacy_note: Label
+var _password_row: Control
 ## 확인 과녁(입장 · 참가) — 연결 중에는 누를 수 없다(show_status).
 var _confirm: Sign.BullButton
 var _popups: Array[Dictionary] = []
@@ -366,7 +371,7 @@ func _hint(column: Control, text: String) -> Label:
 	return item
 
 
-## 아래 줄: 왼쪽 "뒤로", 가운데 확인 낱말(confirm_key) + 과녁 불, 그 오른쪽 = 알림 한 줄(연결 중 · 실패).
+## 아래 줄: 왼쪽 "뒤로", 가운데 확인 낱말(confirm_key) + 다트판 버튼, 그 오른쪽 = 알림 한 줄(연결 중 · 실패).
 func _page_bottom(confirm_key: String, action: Callable) -> void:
 	var back := Sign.SignWord.new("back")
 	back.position = Vector2(PAGE_COLUMNS[0], PAGE_BOTTOM_Y - back.size.y * 0.5)
@@ -418,10 +423,10 @@ func _create(solo: bool, reset: bool = true) -> void:
 		_create.call_deferred(solo, false), [], 24))
 	_win_note = _hint(rules, settings.win_detail(settings.win_mode))
 	if settings.win_mode != 0:
-		_row(rules, "시작 점수" if settings.win_mode == 2 else "목표 점수", Sign.LedSlider.new(settings.target_score, 50, 1000, SCORE_STEP, func(v: float) -> void:
+		_row(rules, "시작 점수" if settings.win_mode == 2 else "목표 점수", Sign.LevelBar.new(settings.target_score, 50, 1000, SCORE_STEP, func(v: float) -> void:
 			settings.target_score = int(v)
 			_refresh_win_note()))
-	_row(rules, "라운드 수" if settings.win_mode == 0 else "최대 라운드", Sign.LedSlider.new(settings.rounds, 1, 20, 1, func(v: float) -> void:
+	_row(rules, "라운드 수" if settings.win_mode == 0 else "최대 라운드", Sign.LevelBar.new(settings.rounds, 1, 20, 1, func(v: float) -> void:
 		settings.rounds = int(v)
 		_refresh_win_note()))
 	_row(rules, "맵", Sign.choice(THEME_NAMES, settings.theme_id, func(v: int) -> void: settings.theme_id = v, RoomSettings.LOCKED_THEMES))
@@ -434,26 +439,42 @@ func _create(solo: bool, reset: bool = true) -> void:
 	room_name.text_changed.connect(func(v: String) -> void: settings.room_name = v)
 	_row(room, "방 이름", room_name)
 	if solo:
-		_row(room, "연습 상대 봇", Sign.LedSlider.new(settings.bot_count, 0, 3, 1, func(v: float) -> void:
-			settings.bot_count = int(v)
-			settings.capacity = int(v) + 1))
+		_row(room, "연습 상대 봇", Sign.NumberPick.new([0, 1, 2, 3], settings.bot_count, func(v: int) -> void:
+			settings.bot_count = v
+			settings.capacity = v + 1))
 	else:
-		_row(room, "최대 인원", Sign.LedSlider.new(settings.capacity, 2, 4, 1, func(v: float) -> void: settings.capacity = int(v)))
-		_row(room, "비공개 방", Sign.Rocker.new(settings.private_room, func(v: bool) -> void: settings.private_room = v))
-		_hint(room, "켜면 초대 코드로만 들어와요.")
-		var pass_input := Sign.field(password, "없으면 비워 두세요", true)
-		pass_input.max_length = 64
-		pass_input.text_changed.connect(func(v: String) -> void: password = v)
-		_row(room, "방 비밀번호", pass_input)
+		_row(room, "최대 인원", Sign.NumberPick.new([2, 3, 4], settings.capacity, func(v: int) -> void: settings.capacity = v))
+		_privacy_rows(room)
 		_row(room, "접속 포트", Sign.Stepper.new(port, 1024, 65535, 1, func(v: float) -> void: port = int(v)))
 		_hint(room, "같은 와이파이나 LAN 에 있는 친구는 초대 코드만 있으면 들어와요.")
 	_page_bottom("enter", func() -> void:
 		settings.sanitize()
 		settings.apply_beta_lock()
-		host_requested.emit(settings, player_name, password, port))
+		# 비밀번호는 비공개 방에서만 쓴다(공개 방은 칸이 숨어 있으니 남아 있던 글자를 보내지 않는다).
+		host_requested.emit(settings, player_name, password if settings.private_room else "", port))
 
 
-## 라운드 · 점수를 바꾸면 승리 조건 안내의 숫자만 다시 쓴다(페이지 전체를 다시 만들지 않는다 → 끌던 막대가 그대로 남는다).
+## 방 공개 고르기(2026-12-14 사용자 "비공개 방 온오프 버튼은 이상해" → 시소 스위치 대신 공개 · 비공개 낱말).
+## 비공개를 고를 때만 비밀번호 칸이 보인다.
+func _privacy_rows(room: Control) -> void:
+	_row(room, "방 공개", Sign.choice(["공개", "비공개"], 1 if settings.private_room else 0, func(v: int) -> void:
+		settings.private_room = v == 1
+		_show_privacy()))
+	_privacy_note = _hint(room, "")
+	var pass_input := Sign.field(password, "없으면 비워 두세요", true)
+	pass_input.max_length = 64
+	pass_input.text_changed.connect(func(v: String) -> void: password = v)
+	_row(room, "방 비밀번호", pass_input)
+	_password_row = pass_input.get_parent()
+	_show_privacy()
+
+
+func _show_privacy() -> void:
+	_privacy_note.text = PRIVATE_NOTE if settings.private_room else PUBLIC_NOTE
+	_password_row.visible = settings.private_room
+
+
+## 라운드 · 점수를 바꾸면 승리 조건 안내의 숫자만 다시 쓴다(페이지 전체를 다시 만들지 않는다 → 고르던 칸 막대가 그대로 남는다).
 func _refresh_win_note() -> void:
 	if is_instance_valid(_win_note):
 		_win_note.text = settings.win_detail(settings.win_mode)
