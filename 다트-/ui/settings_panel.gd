@@ -41,13 +41,13 @@ const SCORE_STEP: int = 50
 ## 뜻이 뻔한 줄(전체 · 음악 · 맵 …)에는 달지 않는다. 이름을 바꾸면 여기 열쇠도 같이 바꾼다.
 const HELP := {
 	"효과음": ["다트를 던지고 꽂히는 소리, 카드 · 토큰 · 카운트다운 소리예요."],
-	"소품 소리": ["펍 물건을 던지고 · 깨뜨리고 · 건드리는 소리예요.", "술잔 · 종 · 맥주 통 · 주크박스 버튼"],
+	"물건 소리": ["펍 물건을 던지고 · 깨뜨리고 · 건드리는 소리예요.", "술잔 · 종 · 맥주 통 · 주크박스 버튼"],
 	"메뉴 소리": ["메뉴와 버튼을 누를 때 나는 소리예요."],
 	"감정표현": ["감정표현을 띄울 때 나는 소리예요."],
-	"창 내리면 무음": ["게임 창을 내리거나 다른 창을 보면", "게임 소리를 모두 꺼요."],
+	"다른 창 보면 음소거": ["게임 창을 내리거나 다른 창을 보면", "게임 소리를 모두 꺼요."],
 	"음주 연출": ["술을 마시면 취해서 조준이 흔들려요."],
 	"취기": ["취했을 때 조준이 흔들리는 세기예요.", "0 = 안 흔들림 · 3 = 많이 흔들림"],
-	"받을 때 마시기": ["라운드마다 카드를 받을 때 모두 한 잔씩 마셔요.", "음주 연출이 켜져 있을 때만 동작해요."],
+	"라운드마다 한 잔": ["라운드마다 카드를 받을 때 모두 한 잔씩 마셔요.", "취기가 올라 조준이 더 흔들려요. 음주 연출이 켜져 있을 때만."],
 	"소품 방해": ["펍 물건을 집고 · 마시고 · 던질 수 있어요.", "끄면 물건은 구경만 해요."],
 	"꼴찌 벌칙": ["경기가 끝나면 꼴찌를 과녁판에 세우고 나머지가 던져요.", "끄면 바로 결과 화면으로 가요."],
 }
@@ -358,7 +358,8 @@ func _sound() -> void:
 	_row("효과음", _volume(Preferences.game_sfx * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.game_sfx = v / 100
 		_sound_changed(Preferences.BUS_GAME, "thunk")))
-	_row("소품 소리", _volume(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void:
+	# 이름(2026-12-14 사용자 확정): 소품 소리 → 물건 소리 · 창 내리면 무음 → 다른 창 보면 음소거 · 받을 때 마시기 → 라운드마다 한 잔.
+	_row("물건 소리", _volume(Preferences.sfx * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.sfx = v / 100
 		_sound_changed(Preferences.BUS_PROPS, "bounce")))
 	_row("메뉴 소리", _volume(Preferences.ui_sfx * 100, 0, 100, 5, func(v: float) -> void:
@@ -367,7 +368,7 @@ func _sound() -> void:
 	_row("감정표현", _volume(Preferences.emote_volume * 100, 0, 100, 5, func(v: float) -> void:
 		Preferences.emote_volume = v / 100
 		_sound_changed(Preferences.BUS_EMOTE, "pop_up")))
-	_row("창 내리면 무음", _switch(Preferences.mute_unfocused, func(v: bool) -> void:
+	_row("다른 창 보면 음소거", _switch(Preferences.mute_unfocused, func(v: bool) -> void:
 		Preferences.mute_unfocused = v
 		Preferences.apply_audio()))
 
@@ -526,7 +527,7 @@ func _room() -> void:
 	_row("맵", Sign.choice(["따뜻한 펍", "네온 오락실"], _draft.theme_id, pick_theme, RoomSettings.LOCKED_THEMES))
 	_row("음주 연출", _switch(_draft.alcohol, func(v: bool) -> void: _draft.alcohol = v))
 	_row("취기", Sign.NumberPick.new([0, 1, 2, 3], roundi(_draft.intoxication), func(v: int) -> void: _draft.intoxication = float(v)))
-	_row("받을 때 마시기", _switch(_draft.drink_on_deal, func(v: bool) -> void: _draft.drink_on_deal = v))
+	_row("라운드마다 한 잔", _switch(_draft.drink_on_deal, func(v: bool) -> void: _draft.drink_on_deal = v))
 	_row("소품 방해", _switch(_draft.props_enabled, func(v: bool) -> void: _draft.props_enabled = v))
 	_row("꼴찌 벌칙", _switch(_draft.punishment, func(v: bool) -> void: _draft.punishment = v))
 	if session.room.phase != RoomState.Phase.LOBBY:

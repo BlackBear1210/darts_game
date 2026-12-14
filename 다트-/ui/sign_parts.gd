@@ -654,6 +654,8 @@ class HelpMark extends Control:
 	var title: String
 	var lines: Array[String] = []
 	var _label: Label
+	## 줄 이름 칸 원래 폭. 이름 + "?" 가 더 길면 그만큼만 늘린다(옆 조작 부품과 안 겹치게).
+	var _base_width: float = 0.0
 	var _host: Control
 	var _tip: PanelContainer
 	var _hovers: int = 0
@@ -672,6 +674,7 @@ class HelpMark extends Control:
 	## 줄 이름 글자 뒤에 붙는다. 글자에 올려도 설명 창이 뜬다.
 	func attach(label: Label) -> void:
 		_label = label
+		_base_width = label.custom_minimum_size.x
 		label.add_child(self)
 		_watch(label)
 		label.resized.connect(_place)
@@ -683,6 +686,9 @@ class HelpMark extends Control:
 		var width := font.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		var baseline := (_label.size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size)
 		position = Vector2(width + GAP, baseline - size.y + 1.0)
+		var needed := width + GAP + size.x + GAP
+		if needed > _label.custom_minimum_size.x or _label.custom_minimum_size.x > maxf(_base_width, needed):
+			_label.custom_minimum_size.x = maxf(_base_width, needed)
 
 	## 들어오고 나가기를 센다: 글자 → 물음표로 옮겨 가도 창이 꺼졌다 켜지지 않는다(판단은 _process 에서 한 번).
 	## PASS 라 휠 스크롤은 설정 창 스크롤로 그대로 간다.

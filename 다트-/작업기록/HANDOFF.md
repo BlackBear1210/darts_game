@@ -13,6 +13,8 @@
 - **방장 "공간 소리"(object_volume)는 지웠다.** 방 물건 소리 크기 = `lounge_world.PROP_SOUND_DB` · `CLICK_SOUND_DB` × 각자 "소품 소리"(Props 버스).
 - **설정 줄 "?" 설명 = `settings_panel.HELP`(줄 이름 → 설명 줄들) + `_row` 가 `Sign.HelpMark` 를 붙인다.** 줄 이름을 바꾸면 HELP 열쇠도 같이.
   설명 창은 스크롤에 안 잘리게 설정 창 바탕(`_root`)에 붙고, "?"·이름 글자는 MOUSE_FILTER_PASS(휠 스크롤 유지).
+  이름 + "?" 가 줄 이름 칸보다 길면 HelpMark 가 그 이름 칸 최소 폭만 늘린다.
+- 화면 이름(2026-12-14 확정): "물건 소리"(Props 버스, 예전 소품 소리) · "다른 창 보면 음소거"(mute_unfocused) · "라운드마다 한 잔"(drink_on_deal).
 - 방 만들기 방 공개: `front_door._privacy_rows` · 비밀번호 줄은 비공개일 때만, 공개 방은 빈 비밀번호로 연다.
 - 검토 도구(Git 제외): `.godot/design_pass/render_interact.gd`(칸 맞히기 · 입력 · 비공개 전환 자동 확인 + 방장 탭 촬영).
 
