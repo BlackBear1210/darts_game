@@ -1,3 +1,22 @@
+# 2026-12-15 · 카운트다운 승패 거꾸로 · 다트판 꽂힌 자리 ≠ 점수 칸 · 방장 모니터 A(월넛 액자)
+
+- 사용자 요청: "210점을 0점으로 만드는 승리 조건에서 5라운드 끝에 내가 5점, 상대가 51점 남았는데 왜 내가 패자냐 — 다른 승리 조건도 확인" ·
+  "다트판이 갈라지고 움직이면서 점수 날 자리에 박혔는데 안 쳐주는 경우가 있다 — 점수 인정 방식 다시 확인" · "모니터를 A 월넛 액자 모니터로".
+- 상태: **구현 · 헤드리스 팀 시험 38/38 · run_multiplayer(2·3·4인) PASS. 사용자 "푸시하자"로 dev_1 커밋 · 푸시.** 사람 손 플레이 · 하마치 멀티 미검증.
+  - 승패: `MatchState.ranking()` 이 언제나 높은 점수 순 → 카운트다운(win_mode 2)에선 남은 점수가 적은 사람이 꼴찌가 돼 벌칙 · 꼴찌 코인 · 알림을 받았다.
+    `MatchState.lower_wins`(MatchCards 가 win_mode 2 일 때 켬, 스냅샷으로 손님에게) → 적은 점수 순. 결과 창 · 벌칙 대상 · 코인 · 머신 알림 · 봇 반응이 모두 이 순위.
+    몸으로 받기 보상(+30)도 `give_points` 로(카운트다운 = −30, 0 아래면 무시, 딱 0 이면 승리 → `_land_dart` 가 `rules.finished` 를 보고 끝낸다).
+    `tests/test_punishment.gd` `_countdown_ranking`.
+  - 다트판: 점수는 방장이 `_phase_end` 시각 판 모양으로 세는데(`MatchCards.landing_points`), 화면은 각자 다트가 닿은 물리 프레임의 판 모양으로
+    조각을 골라 붙였다(`BoardView.pin`) → 판이 도는 중 몇 프레임 차이(끊김 · 지연)로 옆 칸 조각에 붙어 그 조각을 따라다녔다.
+    저장소 밖 측정(판 카드 8종 × 30발): 보통 7/240, 끊김 흉내 29/240 → 고친 뒤 0/240 · 0/240.
+    고침: `landing_points` 가 발마다 원래 판 좌표 `board_at`(+`on_board`)을 last_hit 에 적고, 던짐 번호 `throw_id`(MatchController._throw_serial)를
+    다트 이벤트 · 결과에 싣는다. `DartView.throw_id/flight_index` 로 짝지어 `GameView._settle_board_darts` 가 `BoardView.pin_at` 으로 옮겨 붙인다.
+    방장은 틈이라 셌는데 이 화면이 조각에 붙였으면 `unpin` + `drop_out`. `tests/test_board_chaos.gd` 에 pin_at · unpin 검사.
+  - 모니터: `art/pub/host_monitor.gd`(새 파일, 12-14 시안 A) — `LoungeWorld._build_monitor` 가 부른다. 자리 · 크기 · MONITOR 상호작용 그대로.
+    LED 글자는 UPDATE_ONCE(한 번만 그림). 정전 카드는 `pub_light_rig` 가 LED brightness · LedGlow 를 저절로 끈다.
+- 바탕화면 `DARTY_프로젝트/DARTY_승리판정_다트판인식_모니터_2026-12-15/`(설명 · 측정 결과 · 모니터 전후 사진).
+
 # 2026-12-14 저녁 · 라운지 점수판 앞 벽등 치우기 · LED 점 글꼴 시험(저장소 밖) · 방장 모니터 의견
 
 - 사용자 요청: "테이블 뒤 점수판이 조명이랑 겹쳤다" · "방장 설정 모니터 디자인이 별로인 것 같은데 어떻게 생각해?" ·

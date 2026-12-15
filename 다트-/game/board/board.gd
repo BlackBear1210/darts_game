@@ -331,14 +331,43 @@ func pin(dart: Node3D, point: Vector2, pierced: bool = false) -> bool:
 	var original: Vector2 = BoardChaos.locate(point, shape, BoardArt.BACKING_RATIO)
 	if not original.is_finite() or _spin == null:
 		return false
+	_hold(dart, original)
+	return true
+
+
+## 방장이 점수를 센 자리(움직이기 전 판의 정규화 좌표 — MatchState.last_hit 의 flights[i].board_at)에 다트를 붙인다.
+## [2026-12-15] pin() 은 다트가 이 화면에 꽂힌 프레임의 판 모양으로 조각을 고른다. 판이 돌거나 움직이는 중엔
+## 그 프레임과 방장이 점수를 센 순간이 한두 프레임(끊기면 더) 달라 옆 칸 조각에 붙었다 → 결과가 오면 이 함수로 바로잡는다.
+## 다트는 그 조각의 그 자리로 옮겨 가고(깊이 · 기울기는 그대로) 판이 움직이면 같이 움직인다.
+func pin_at(dart: Node3D, original: Vector2) -> bool:
+	if not original.is_finite() or _spin == null:
+		return false
+	_hold(dart, original)
+	dart.position = Vector3(original.x * BoardLayout.RADIUS, original.y * BoardLayout.RADIUS, dart.position.z)
+	return true
+
+
+## 판에 붙여 둔 다트를 판에서 떼어 parent 아래(세계 자리 그대로)로 옮긴다. 붙어 있었으면 true, 아니면 아무것도 안 하고 false.
+func unpin(dart: Node3D, parent: Node) -> bool:
+	if not dart.has_meta(PINNED_META):
+		return false
+	dart.remove_meta(PINNED_META)
+	_pins.erase(dart)
+	dart.reparent(parent, true)
+	return true
+
+
+## 원래 판 좌표 original 이 속한 조각(가운데 불이면 그 섹터의 불 조각) 밑으로 다트를 옮긴다(세계 자리 그대로).
+func _hold(dart: Node3D, original: Vector2) -> void:
 	var sector: int = BoardLayout.sector_at(original)
 	var relative: float = wrapf(atan2(original.x, original.y) - sector * TAU / 20.0, -PI, PI)
 	var fragment: int = sector * 2 + (1 if relative >= 0 else 0)
 	var holder: Node3D = _bull_groups[sector] if original.length() <= BoardLayout.OUTER_BULL else _groups[fragment]
-	dart.set_meta(PINNED_META, true)
-	dart.reparent(holder, true)
-	_pins.append(dart)
-	return true
+	if not dart.has_meta(PINNED_META):
+		dart.set_meta(PINNED_META, true)
+		_pins.append(dart)
+	if dart.get_parent() != holder:
+		dart.reparent(holder, true)
 
 
 ## 판에 붙여 둔 다트를 모두 지운다(차례가 바뀔 때 GameView 가 부른다).

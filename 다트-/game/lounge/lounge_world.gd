@@ -19,6 +19,7 @@ extends Node3D
 const Kit = preload("res://art/mesh_kit.gd")
 ## 둥근 점토 느낌 모델 도구(물레 깎기·단면 밀기) — 주크박스·모니터를 깎는다(2026-11-08).
 const RoundKit = preload("res://art/pub/round_kit.gd")
+const HostMonitor = preload("res://art/pub/host_monitor.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const Bridge = preload("res://game/lounge/youtube_bridge.gd")
 const Rules = preload("res://game/lounge/arcade/arcade_rules.gd")
@@ -324,21 +325,11 @@ func _build() -> void:
 	add_child(_theme_root)
 	apply_theme()
 
-## 방장 설정 모니터(2026-11-08 다시 깎음): 둥근 받침 원판 + 화면 뒤로 올라가는 기둥 + 모서리가 둥근 화면 테.
-## 예전에는 받침 기둥 상자(0.2m 두께)가 화면 앞까지 튀어나와 화면 글자 가운데를 가렸다 → 기둥을 화면 뒤로 뺐다.
-## 상호작용 자리는 그대로 MONITOR(화면 가운데)다.
+## 방장 설정 모니터 — 월넛 액자 모니터(art/pub/host_monitor.gd).
+## [2026-12-15 사용자 "모니터도 A 월넛 액자 모니터로 바꿔줘"] 예전 남색 화면 · 가는 막대 · 민트 글자 모니터를
+## 12-14 시안 A(월넛 액자 + 놋쇠 띠 + 깎은 나무 기둥 + 호박색 LED 화면)로 바꿨다. 자리 · 크기 · 상호작용 자리(MONITOR)는 그대로다.
 func _build_monitor() -> void:
-	var dark: Material = RoundKit.clay("lounge_dark", "1b2233", 0.45, 0.2)
-	var brass: Material = RoundKit.clay("AgedBrass", "b58a4a", 0.4, 0.75)
-	var back := MONITOR + Vector3(0, 0, -0.1)
-	var foot := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.24, 0), Vector2(0.24, 0.025), Vector2(0.08, 0.06), Vector2(0, 0.065)]), 0.015, 3)
-	RoundKit.lathe(self, "MonitorFoot", foot, Vector3(back.x, 0, back.z), dark, 28)
-	RoundKit.rod(self, "MonitorStand", Vector3(back.x, 0.05, back.z), Vector3(back.x, MONITOR.y - 0.1, back.z), 0.03, dark, 0.026, 14)
-	Kit.mesh_node(self, "MonitorCollar", RoundKit.ring_mesh("monitor_collar", 0.034, RoundKit.circle_profile(0.01, 6), 20), Vector3(back.x, 0.75, back.z), brass)
-	Kit.rounded_box(self, "MonitorScreen", Vector3(1.04, 0.68, 0.08), MONITOR + Vector3(0, 0, -0.02), dark, 0.035)
-	Kit.rounded_box(self, "MonitorGlass", Vector3(0.94, 0.58, 0.01), MONITOR + Vector3(0, 0, 0.022), Kit.material("monitor_glass", "0c1a24", 0.0, 0.25), 0.004)
-	# 상호작용 키는 2026-10-31 부터 F(설정에서 바꿀 수 있다) — 예전 글자 "[E]" 가 남아 있었다.
-	Kit.label(self, "MonitorText", "DARTY / ROOM\n[%s] 방장 설정" % OS.get_keycode_string(Preferences.interact_key), MONITOR + Vector3(0, 0, 0.04), 26, Color("79f2ce"), 0.004)
+	HostMonitor.build(self, MONITOR, OS.get_keycode_string(Preferences.interact_key))
 
 
 ## 레트로 주크박스(2026-11-08 다시 깎음): 둥근 머리 월넛 몸통(앞에서 본 아치 모양을 깊이만큼 낸 판) + 크롬 테 +

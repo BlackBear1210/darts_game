@@ -222,9 +222,9 @@ func _start_chat(at: float) -> void:
 
 ## 경기 끝: 봇이 이겼으면 그 봇은 메롱, 나머지는 GG.
 func _finish_reaction(state: MatchState, now: float) -> void:
-	var best: MatchPlayer = null
-	for player in state.players:
-		if best == null or player.score > best.score: best = player
+	# 1등은 MatchState.ranking 한 곳에서 센다(카운트다운은 남은 점수가 적은 사람이 1등).
+	var ranked: Array[Dictionary] = state.ranking()
+	var best: MatchPlayer = ranked[0].player if not ranked.is_empty() else null
 	var delay: float = 0.6
 	for id: int in _bot_ids():
 		var won: bool = best != null and best.peer_id == id

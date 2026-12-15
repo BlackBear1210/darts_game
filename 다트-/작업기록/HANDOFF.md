@@ -1,3 +1,20 @@
+# 2026-12-15 · 카운트다운 순위 · 다트를 방장이 센 자리에 붙이기 · 월넛 액자 모니터 (dev_1 커밋 · 푸시)
+
+- **등수는 `MatchState.ranking()` 한 곳.** 카운트다운(win_mode 2)이면 `lower_wins` 로 적은 점수가 앞(동점은 seat 순). 새로 등수를 쓰는 곳도
+  `score` 로 직접 줄 세우지 말고 `ranking()` 을 쓴다(봇 반응 `bot_social._finish_reaction` 도 바꿈). F6 `round_rules.win_text()`(COUNTDOWN_START 500)는 손대지 않았다.
+- **점수 주고받기는 `rules.give_points` 로.** 카운트다운에서 점수를 "주는" 것은 남은 점수를 빼는 것이다(`owner.score += n` 금지 — 몸으로 받기 +30 이 벌이 됐던 원인).
+- **꽂힌 다트 자리 = 방장이 점수를 센 원래 판 좌표.** 흐름: `MatchController._launch` 가 `throw_id` 를 붙임 → `MatchCards.landing_points` 가 발마다
+  `on_board` · `board_at`(BoardChaos.locate(aim, 그 순간 shape, BACKING_RATIO))을 적음 → last_hit(스냅샷) → `GameView._remember_board_result` →
+  `_settle_board_darts` 가 `DartView.throw_id/flight_index` 로 짝지어 `BoardView.pin_at`. 화면이 먼저 `pin()` 으로 붙여 두고 결과가 오면 옮긴다(보통 같은 자리).
+  - 결과 · 꽂힘 어느 쪽이 먼저 와도 된다(`_board_results` 최근 8개 · `_unsettled_darts` 는 지워진 다트가 섞여 타입 없는 배열).
+  - on_board 가 없는 결과(카드 없는 경기 · 벌칙)는 빈 목록 = 손대지 않음. 셔터 · 보조판 발도 손대지 않음.
+  - 방장은 틈인데 화면은 조각에 붙였으면 `unpin` → `drop_out`. 화면도 못 붙였으면 원래대로 그 자리.
+  - 측정 도구(저장소 밖): `C:/Users/Public/darty_probe_1215/board_pin_probe.gd` — 판 카드 8종 × 30발, `HITCH=1` 이면 0.04~0.14초 멈춤 흉내.
+- **방장 모니터 = `art/pub/host_monitor.gd`**(`HostMonitor.build(parent, 화면 가운데, 키 이름)`). 예전 Monitor* 노드 이름은 없어졌다(`HostMonitor/…`).
+  화면은 `led_matrix.gdshader` + SubViewport(UPDATE_ONCE). 글자를 바꾸려면 `_led_screen` 의 lines.
+
+---
+
 # 2026-12-14 오후 · 칸 막대 · 숫자 칸 · 흰 기본 글자 (커밋 전)
 
 - **숫자 조절 부품은 `Sign.LevelBar`(칸 막대) · `Sign.NumberPick`(숫자 칸) 둘.** 끄는 `LedSlider` 는 지웠다(사용자: 다트와 안 맞음).

@@ -53,6 +53,9 @@ const BoardChaos = preload("res://game/board/board_chaos.gd")
 ## 지금 날아가는 다트의 조준·충전·졸림 오차. 궤적 카드가 걸리면 같은 값으로 다시 계산한다.
 var _flight_input: Dictionary = {}
 var _request_number: int = 0
+## 방장이 던짐마다 붙이는 번호(경기를 다시 시작해도 계속 올라간다). 날아가는 다트 그림(DartView.throw_id)과
+## 판정 결과(state.last_hit.throw_id)를 짝짓는다 — 꽂힌 다트를 방장이 점수 준 자리에 다시 붙인다(GameView._settle_board_darts).
+var _throw_serial: int = 0
 var _last_requests: Dictionary = {}
 ## 카드 추첨·졸림 오차의 난수. 방장만 돌리고 확정 상태·비행 결과를 전송한다.
 var _random := RandomNumberGenerator.new()
@@ -340,6 +343,8 @@ func cut_timer(ratio: float, floor_seconds: float) -> float:
 func _launch(peer_id: int, aim: Vector2, charge: float, request_id: int) -> void:
 	_flight_input = {"aim": aim, "charge": charge}
 	var data: Dictionary = _solve(peer_id, aim, charge)
+	_throw_serial += 1
+	data["throw_id"] = _throw_serial
 	_pending_hit = data.duplicate()
 	_pending_hit.merge({"peer_id": peer_id, "request_id": request_id})
 	state.darts_left -= 1
@@ -471,7 +476,7 @@ func redirect_flight() -> void:
 		return
 	var data: Dictionary = _solve(int(_pending_hit.peer_id), _flight_input.aim, _flight_input.charge)
 	_pending_hit.merge(data, true)
-	var event := {"match_id": state.match_id, "turn_id": state.turn_id, "target": data.target, "flights": data.get("flights", []), "peer_id": _pending_hit.peer_id, "remaining": maxf(0.05, _phase_end - _now())}
+	var event := {"match_id": state.match_id, "turn_id": state.turn_id, "target": data.target, "flights": data.get("flights", []), "peer_id": _pending_hit.peer_id, "remaining": maxf(0.05, _phase_end - _now()), "throw_id": int(_pending_hit.get("throw_id", 0))}
 	if session != null:
 		session.receive_game_event.rpc("redirect", event)
 	_play_redirect(event)
@@ -642,6 +647,8 @@ func _land_dart() -> void:
 		for victim in victims: _body_blocked(victim)
 	else:
 		add_feed(feed_entry("dart", state.active_player(), str(state.last_hit.reason)))
+	# 몸으로 받기 보상(RoundRules.disrupt → give_points)으로 막은 사람이 목표 점수에 닿거나 카운트다운 0 을 맞혔다.
+	if cards != null and bool(cards.rules.finished): won = true
 	if won:
 		_begin_punish()
 		return

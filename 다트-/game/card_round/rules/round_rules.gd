@@ -672,7 +672,9 @@ func disrupt(victim: int) -> Dictionary:
 	owner.disrupts += 1
 	var amount: int = 30 if bool(dart_modifiers(victim).body_reward) else 0
 	if amount > 0:
-		owner.score += amount
+		# 보상은 승리 조건 쪽으로 준다(give_points): 카운트다운은 30 을 깎아 0 에 가까워지고(0 아래로 넘치면 안 받음),
+		# 목표 점수는 닿으면 그 자리에서 이긴다. [2026-12-15] 예전엔 늘 +30 이라 카운트다운에선 보상이 벌이 됐다.
+		give_points(victim, amount)
 	else:
 		var shock := Effect.new()
 		shock.target = victim
