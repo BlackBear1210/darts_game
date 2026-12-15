@@ -22,6 +22,23 @@
 
 ---
 
+# 2026-12-15 · 카운트다운 순위 · 다트를 방장이 센 자리에 붙이기 · 월넛 액자 모니터 (dev_1 커밋 · 푸시)
+
+- **등수는 `MatchState.ranking()` 한 곳.** 카운트다운(win_mode 2)이면 `lower_wins` 로 적은 점수가 앞(동점은 seat 순). 새로 등수를 쓰는 곳도
+  `score` 로 직접 줄 세우지 말고 `ranking()` 을 쓴다(봇 반응 `bot_social._finish_reaction` 도 바꿈). F6 `round_rules.win_text()`(COUNTDOWN_START 500)는 손대지 않았다.
+- **점수 주고받기는 `rules.give_points` 로.** 카운트다운에서 점수를 "주는" 것은 남은 점수를 빼는 것이다(`owner.score += n` 금지 — 몸으로 받기 +30 이 벌이 됐던 원인).
+- **꽂힌 다트 자리 = 방장이 점수를 센 원래 판 좌표.** 흐름: `MatchController._launch` 가 `throw_id` 를 붙임 → `MatchCards.landing_points` 가 발마다
+  `on_board` · `board_at`(BoardChaos.locate(aim, 그 순간 shape, BACKING_RATIO))을 적음 → last_hit(스냅샷) → `GameView._remember_board_result` →
+  `_settle_board_darts` 가 `DartView.throw_id/flight_index` 로 짝지어 `BoardView.pin_at`. 화면이 먼저 `pin()` 으로 붙여 두고 결과가 오면 옮긴다(보통 같은 자리).
+  - 결과 · 꽂힘 어느 쪽이 먼저 와도 된다(`_board_results` 최근 8개 · `_unsettled_darts` 는 지워진 다트가 섞여 타입 없는 배열).
+  - on_board 가 없는 결과(카드 없는 경기 · 벌칙)는 빈 목록 = 손대지 않음. 셔터 · 보조판 발도 손대지 않음.
+  - 방장은 틈인데 화면은 조각에 붙였으면 `unpin` → `drop_out`. 화면도 못 붙였으면 원래대로 그 자리.
+  - 측정 도구(저장소 밖): `C:/Users/Public/darty_probe_1215/board_pin_probe.gd` — 판 카드 8종 × 30발, `HITCH=1` 이면 0.04~0.14초 멈춤 흉내.
+- **방장 모니터 = `art/pub/host_monitor.gd`**(`HostMonitor.build(parent, 화면 가운데, 키 이름)`). 예전 Monitor* 노드 이름은 없어졌다(`HostMonitor/…`).
+  화면은 `led_matrix.gdshader` + SubViewport(UPDATE_ONCE). 글자를 바꾸려면 `_led_screen` 의 lines.
+
+---
+
 # 2026-12-14 오후 · 칸 막대 · 숫자 칸 · 흰 기본 글자 (커밋 전)
 
 - **숫자 조절 부품은 `Sign.LevelBar`(칸 막대) · `Sign.NumberPick`(숫자 칸) 둘.** 끄는 `LedSlider` 는 지웠다(사용자: 다트와 안 맞음).
@@ -832,6 +849,7 @@
   - 천장 보 자리는 이제 `game_room_builder.ceiling_beams()` 한 곳에서 나온다 — **오락실(`arcade_room._ceiling_neon`)도 이 함수를 쓴다.** 숫자를 다시 적지 말 것.
   - **다트가 지나는 길(레인) 위에는 펜던트를 달지 않는다.** 홀 조명을 더 넣을 일이 있으면 옆벽 벽등(`PubParts.sconce`)으로 넣는다.
   - (2026-12-12 저녁) 다트 머신 앞 사람 전용 벽(`MachineClimbGuard`)은 받침 앞면보다 `TableView.MACHINE_KEEP_OUT`(0.5m) 앞까지 덮는다. 받침에 딱 붙이면 바로 앞 점프가 받침 위에 선 것처럼 보인다. 더 내밀면 레인을 막는다.
+  - (2026-12-14) 라운지 뒷벽 두 창 사이 칸은 라운지 점수판 자리다 — 벽등 · 액자 · 선반을 그 칸 앞에 달지 말 것(벽 칸 나누기는 이 점수판을 모른다). `tests/test_game_look.gd` 가 벽등을 본다.
   - (2026-12-12) 펍 조명은 세 층 규칙이다 — `art/pub/room/room_lights.gd` 맨 위 주석. 홀 줄 등은 `ROW_LIGHT`, 벽등은 `WALL_LIGHT` 한 값만 쓰고, 앉는 곳마다 등 하나. 아무 데나 등을 하나 더 달지 말 것.
   - (2026-12-12) 정전 카드는 방의 빛을 직접 끈다(`game/table/pub_light_rig.gd`). 새 빛 · 빛나는 재질은 저절로 따라 꺼진다. 꺼지면 안 되는 재질은 `KEEP` 에 이름을 넣는다. 새 화면 셰이더가 정전 때 꺼져야 하면 `uniform float power` 를 두면 된다.
   - 로비 배경(`lobby/lobby_backdrop.gd`)은 이 방을 그대로 띄운다. 과녁을 또 옮기면 시야각이 따라 좁혀진다(`_framed_fov`) — 구도 기준은 `FRAME_DISTANCE`·`FRAME_FOV`.

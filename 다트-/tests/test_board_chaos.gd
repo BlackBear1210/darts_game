@@ -107,6 +107,19 @@ func _run() -> void:
 	var loose := Node3D.new()
 	root.add_child(loose)
 	_check(not board.pin(loose, gap.rotated(float(both.angle))), "틈 다트는 붙지 않는다")
+	# [2026-12-15] 방장 판정 자리로 다시 붙이기: 이 화면이 옆 반쪽 조각(0)에 붙였어도 pin_at 이 방장이 센
+	# 원래 판 자리(조각 1)로 옮기고, 지금 판 모양에서 그 다트를 되돌리면 방장이 센 자리가 그대로 나온다(보이는 칸 = 점수 칸).
+	var moved := Node3D.new()
+	root.add_child(moved)
+	board.pin(moved, seen20)
+	var scored := Vector2(0.03, 0.45)
+	_check(board.pin_at(moved, scored) and moved.get_parent() == spin_root.get_node("SectorGroup1"), "pin_at: 방장이 센 조각으로 옮긴다")
+	var seen_moved: Vector3 = board.get_node("Face").to_local(moved.global_position) / BoardLayout.RADIUS
+	_check(BoardChaos.locate(Vector2(seen_moved.x, seen_moved.y), both).is_equal_approx(scored), "pin_at: 보이는 자리를 되돌리면 방장이 센 자리")
+	_check(BoardChaos.score(Vector2(seen_moved.x, seen_moved.y), both, layout) == 20, "pin_at: 보이는 칸 점수 = 20")
+	_check(board.unpin(moved, root) and moved.get_parent() == root and not board.unpin(moved, root), "unpin: 붙은 다트만 판에서 뗀다")
+	_check(not board.pin_at(moved, Vector2(INF, INF)), "pin_at: 판 밖 · 틈 자리는 붙지 않는다")
+	moved.queue_free()
 	# 숫자 섞기로 판을 다시 그려도 붙은 다트는 남는다.
 	var shuffled := BoardLayout.new()
 	shuffled.numbers = BoardLayout.DEFAULT_NUMBERS.duplicate()

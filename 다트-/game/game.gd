@@ -209,6 +209,13 @@ var _board_shake: float = 0.0
 ## 지금 날아가는 다트(궤적 카드로 꽂히는 자리가 바뀌면 이 다트를 휘게 한다).
 var _flying_dart: DartView
 var _flying_darts: Array[DartView] = []
+## [2026-12-15] 방장 판정 결과의 다트 자리: 던짐 번호 → flights 배열(최근 몇 개만). 화면에 다트가 꽂히는 순간과
+## 결과가 도착하는 순간 중 무엇이 먼저 와도 짝지을 수 있게 남겨 둔다(_settle_board_darts).
+var _board_results: Dictionary = {}
+## 과녁 면에 꽂혔지만 아직 방장 결과로 자리를 바로잡지 않은 다트들. 라운드 정리로 지워진 다트가 섞일 수 있어
+## 타입 없는 배열이다(지워진 다트를 DartView 칸에 넣으면 "previously freed instance" 오류).
+var _unsettled_darts: Array = []
+const BOARD_RESULTS_KEPT := 8
 ## 테이블 자리 매트 위 카드(각자 손패를 앞면으로 깐다 — 2026-10-31 저녁 결정, 엿보면 옆자리 카드가 내 화면에서 크게 펼쳐진다). 화면이 없으면 만들지 않는다.
 var seat_cards: Node3D
 var held_cards: Node
@@ -1309,6 +1316,7 @@ func _carries_dart(actor: PlayerView) -> bool:
 
 
 func _apply_state() -> void:
+	_remember_board_result(controller.state.last_hit)
 	var turn_id: int = controller.state.active_player().peer_id if controller.state.active_player() != null else 0
 	for id: int in actors.keys():
 		var player := controller.state.find_player(id)
@@ -1970,9 +1978,13 @@ func _show_throw(data: Dictionary) -> void:
 	var actor := actors.get(int(data.get("peer_id", 0))) as PlayerView
 	if actor != null: color = actor.color
 	var visual_start: Vector3 = _local_throw_start(actor, _score_starts)
+	var flight_index: int = 0
 	for flight: Dictionary in data.get("flights", [data]):
 		var dart := DART_SCENE.instantiate() as DartView
 		_darts.add_child(dart)
+		dart.throw_id = int(data.get("throw_id", 0))
+		dart.flight_index = flight_index
+		flight_index += 1
 		dart.size_multiplier = DartView.LARGE_FLIGHT_SIZE if bool(flight.get("large", false)) else 1.0
 		dart.launch_size = DartView.LARGE_SIZE if bool(flight.get("large", false)) else -1.0
 		# 힘 증가 카드: 다트 뒤로 바람 줄기가 빨려 들어가듯 흐른다(겉모습 — 빠르기는 방장 계산 그대로).
@@ -2016,6 +2028,8 @@ func _redirect_throw(data: Dictionary) -> void:
 			var dart := DART_SCENE.instantiate() as DartView
 			_darts.add_child(dart)
 			var from: Vector3 = _flying_dart.global_position if is_instance_valid(_flying_dart) else flight.start
+			dart.throw_id = int(data.get("throw_id", 0))
+			dart.flight_index = index
 			dart.powered = bool(flight.get("power", false))
 			dart.fly(from, flight.target, float(data.remaining))
 			var actor := actors.get(int(data.get("peer_id", 0))) as PlayerView
@@ -2065,7 +2079,12 @@ func _on_dart_landed(at: Vector3, hit_board: bool, dart: DartView = null) -> voi
 		return
 	if dart != null and is_instance_valid(dart) and absf(at.z - TableView.BOARD_CENTER.z) < 0.03:
 		var radius: float = BoardLayout.RADIUS * TableView.BOARD_SCALE
+		# 우선 이 화면의 판 모양으로 붙이고(바로 꽂힌 느낌), 방장 판정 결과가 있으면 그 자리로 바로잡는다.
 		table.board.pin(dart, Vector2(at.x - TableView.BOARD_CENTER.x, at.y - TableView.BOARD_CENTER.y) / radius, dart.pierced)
+		dart.on_face = true
+		if dart.throw_id != 0:
+			_unsettled_darts.append(dart)
+			_settle_board_darts()
 	elif dart != null and is_instance_valid(dart) and hit_board and _in_board_gap(at):
 		# 머신 구멍 안, 과녁 면보다 뒤(갈라진 틈 사이 보조판)에 꽂힌 0점 다트는 빠져 떨어진다 — 모인 조각에 꽂힌 것처럼 보이지 않게.
 		dart.drop_out()
@@ -2078,6 +2097,51 @@ func _on_dart_landed(at: Vector3, hit_board: bool, dart: DartView = null) -> voi
 		Sfx.play_at(self, "thunk", at, 0.0, randf_range(0.92, 1.08))
 	else:
 		Sfx.play_at(self, "bounce", at, -4.0)
+
+
+## [2026-12-15] 방장 판정 결과(state.last_hit)의 다트 자리를 던짐 번호로 적어 둔다. 방장 화면은 _land_dart 직후,
+## 손님 화면은 스냅샷이 올 때 _apply_state 가 부른다.
+func _remember_board_result(hit: Dictionary) -> void:
+	var id: int = int(hit.get("throw_id", 0))
+	if id == 0 or _board_results.has(id):
+		return
+	var flights: Array = hit.get("flights", [hit])
+	# 판 자리를 세지 않은 던짐(카드 없는 경기 등)은 빈 목록 = 손대지 않음(기다리던 다트도 끝낸다).
+	if not flights.any(func(flight: Variant) -> bool: return flight is Dictionary and (flight as Dictionary).has("on_board")):
+		flights = []
+	_board_results[id] = flights
+	while _board_results.size() > BOARD_RESULTS_KEPT:
+		_board_results.erase(_board_results.keys().min())
+	_settle_board_darts()
+
+
+## 과녁 면에 꽂힌 다트를 방장이 점수를 센 자리로 옮긴다(BoardView.pin_at).
+## 이 화면은 조각에 붙였는데 방장은 갈라진 틈이라고 센 다트는 떼어 떨어뜨린다(틈 다트는 빠져 떨어지는 원래 규칙 — _on_dart_landed).
+## 이 화면도 못 붙인 다트(틈 · 판 밖)는 원래대로 그 자리에 둔다.
+## "보이는 칸 = 점수 칸" 을 모든 화면에서 맞춘다 — 이 화면의 꽂힌 프레임과 방장의 판정 순간이 달라도(끊김 · 지연) 같다.
+func _settle_board_darts() -> void:
+	var waiting: Array = []
+	for entry: Variant in _unsettled_darts:
+		if not is_instance_valid(entry):
+			continue
+		var dart := entry as DartView
+		if dart.board_settled:
+			continue
+		if not _board_results.has(dart.throw_id):
+			waiting.append(dart)
+			continue
+		var flights: Array = _board_results[dart.throw_id]
+		dart.board_settled = true
+		if dart.flight_index >= flights.size():
+			continue
+		var flight: Dictionary = flights[dart.flight_index]
+		if not flight.has("on_board"):
+			continue  # 셔터 · 보조판 발: 과녁 면에 꽂힌 다트가 아니다.
+		if bool(flight.on_board) and flight.get("board_at") is Vector2:
+			table.board.pin_at(dart, flight.board_at)
+		elif table.board.unpin(dart, _darts):
+			dart.drop_out()
+	_unsettled_darts = waiting
 
 
 ## 다트가 멈춘 자리가 머신 구멍 안이면서 과녁 면보다 뒤(갈라진 틈 사이 보조판)인가.

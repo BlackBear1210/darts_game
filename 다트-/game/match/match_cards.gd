@@ -84,6 +84,8 @@ func _init(owner: MatchController) -> void:
 	var settings: RoomSettings = owner.room_settings
 	rules.win_mode = [Rules.WinMode.ROUND_LIMIT, Rules.WinMode.TARGET_SCORE, Rules.WinMode.COUNTDOWN][settings.win_mode]
 	rules.target_score = settings.target_score
+	# 카운트다운은 남은 점수가 적을수록 잘한 것 — 결과 · 토큰 · 꼴찌 벌칙이 보는 MatchState.ranking 도 같은 방향으로 센다.
+	owner.state.lower_wins = settings.win_mode == 2
 	for index in range(peers.size()):
 		if settings.win_mode == 2: owner.state.players[index].score = settings.target_score
 		rules.seats[index].score = owner.state.players[index].score
@@ -522,6 +524,12 @@ func landing_points(hit: Dictionary) -> int:
 		var aim := Vector2(float(flight.x), float(flight.y))
 		# 방장이 날개에 실제로 부딪힌 발은 착탄면 전체가 셔터다. 큰 다트의 면적 표본도 그 뒤로 새지 않는다.
 		if bool(flight.get("shutter_hit", false)) or bool(flight.get("infill_hit", false)): continue
+		# [2026-12-15 "점수 날 자리에 박혔는데 안 쳐준다"] 다트가 붙을 자리 = 점수를 센 바로 이 모양에서 되돌린 원래 판 좌표.
+		# 화면은 다트가 꽂힌 프레임의 판 모양으로 조각을 골라서, 판이 도는 중엔 한두 프레임 차이로 옆 칸 조각에 붙곤 했다
+		# (끊김 흉내 시험 240발 중 29발). 모든 화면이 이 좌표로 다시 붙인다(GameView._settle_board_darts → BoardView.pin_at).
+		var stuck: Vector2 = BoardChaos.locate(aim, shape, BoardView.BoardArt.BACKING_RATIO)
+		flight["on_board"] = stuck.is_finite()
+		if stuck.is_finite(): flight["board_at"] = stuck
 		var region: int = BoardScorer.region_at(BoardChaos.locate(aim, shape), player.layout.ring_scale)
 		if bool(mods.get("large", false)):
 			var area: Dictionary = BoardChaos.area_result(aim, shape, player.layout, _random)

@@ -6,6 +6,9 @@ const BoardVictim = preload("res://game/board/board_victim.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 const BoardChaos = preload("res://game/board/board_chaos.gd")
+const RoundRules = preload("res://game/card_round/rules/round_rules.gd")
+const MatchCards = preload("res://game/match/match_cards.gd")
+const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 
 
 func _initialize() -> void:
@@ -21,6 +24,7 @@ func _run() -> void:
 	await _punish_flow()
 	await _punish_disabled()
 	await _two_players()
+	await _countdown_ranking()
 	print("PASS: 꼴찌 벌칙(과녁판) 진행·명중 판정·토큰 보상")
 	quit()
 
@@ -196,6 +200,57 @@ func _two_players() -> void:
 	assert(controller.state.players[1].darts == 0, "꼴찌는 던지지 않는다")
 	assert(controller.state.players[0].darts == 6, "2인이면 혼자 6발 · 실제 %d" % controller.state.players[0].darts)
 	controller.queue_free()
+	await process_frame
+
+
+## [2026-12-15 사용자 "210 → 0, 5라운드 끝에 나는 5점 · 상대는 51점 남았는데 내가 졌다"]
+## 카운트다운은 남은 점수가 적을수록 잘한 것이다: 1등 · 토큰 · 꼴찌(벌칙판)가 모두 그 방향으로 센다.
+## 0 을 딱 맞혀 이긴 사람도 꼴찌로 묶이면 안 된다. 몸으로 받기 보상(+30)은 카운트다운에서 30 을 깎는다.
+func _countdown_ranking() -> void:
+	var controller := _controller(2)
+	controller.room_settings.win_mode = 2
+	controller.room_settings.target_score = 210
+	controller.cards = MatchCards.new(controller)
+	assert(controller.state.lower_wins, "카운트다운 경기는 낮은 점수가 앞선다")
+	assert(is_equal_approx(controller.state.players[0].score, 210.0), "카운트다운 시작 점수 = 방 설정(210)")
+	var me: MatchPlayer = controller.state.players[0]
+	var rival: MatchPlayer = controller.state.players[1]
+	controller.cards.developer_set_score(me.peer_id, 5)
+	controller.cards.developer_set_score(rival.peer_id, 51)
+	var rows: Array[Dictionary] = controller.state.ranking()
+	assert(rows[0].player == me and int(rows[0].rank) == 1, "5점 남은 사람이 1등")
+	assert(rows[1].player == rival and int(rows[1].rank) == 2, "51점 남은 사람이 2등")
+	var copy := MatchState.from_snapshot(controller.state.to_snapshot())
+	assert(copy.lower_wins and (copy.ranking()[0].player as MatchPlayer).peer_id == me.peer_id, "손님 화면(스냅샷)도 같은 순위")
+	controller._begin_punish()
+	assert(controller.state.punish_target == rival.peer_id, "벌칙판에 묶이는 꼴찌 = 51점 남은 사람")
+	# 몸으로 받기 보상: 카운트다운이면 남은 점수가 30 줄어든다(예전엔 +30 = 벌).
+	var rules = controller.cards.rules
+	var reward := RoundRules.Effect.new()
+	reward.target = 1
+	reward.kind = "body_reward"
+	reward.card_type = CardCatalog.type_of("body_reward")
+	reward.timing = CardCatalog.Timing.ROUND
+	reward.state = RoundRules.EffectState.ACTIVE
+	rules.effects.append(reward)
+	rules.seats[1].score = 51.0
+	rules.disrupt(1)
+	assert(is_equal_approx(rules.seats[1].score, 21.0), "카운트다운 몸 받기 보상 51 → 21 · 실제 %.1f" % rules.seats[1].score)
+	rules.disrupt(1)
+	assert(is_equal_approx(rules.seats[1].score, 21.0), "0 아래로 넘치면 보상을 안 받는다")
+	controller.queue_free()
+	await process_frame
+
+	# 보통 경기(높은 점수 1등)는 그대로다.
+	var normal := _controller(2)
+	normal.cards = MatchCards.new(normal)
+	assert(not normal.state.lower_wins, "라운드 최고점 경기는 높은 점수가 앞선다")
+	normal.cards.developer_set_score(normal.state.players[0].peer_id, 5)
+	normal.cards.developer_set_score(normal.state.players[1].peer_id, 51)
+	assert((normal.state.ranking()[0].player as MatchPlayer) == normal.state.players[1], "라운드 최고점: 51점이 1등")
+	normal._begin_punish()
+	assert(normal.state.punish_target == normal.state.players[0].peer_id, "라운드 최고점: 5점이 꼴찌")
+	normal.queue_free()
 	await process_frame
 
 

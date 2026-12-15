@@ -6,8 +6,11 @@ extends "res://art/pub/room/room_kit.gd"
 ## 줄 펜던트 세기(다트 홀 · 손님 테이블 · 당구등 — 바 줄은 0.4) · 벽등 세기(2026-12-12 조명 정리안: 단계마다 한 값).
 const ROW_LIGHT := 0.5
 const WALL_LIGHT := 0.3
-## 뒷벽 벽등 x(소파와 창문 무리 양옆).
-const BACK_SCONCES_X: Array[float] = [-4.9, -0.1]
+## 뒷벽 벽등 x: 「창(−2.4) · 라운지 점수판(−0.3) · 창(1.8)」 무리 양옆 빈 칸 가운데.
+## [2026-12-14 사용자 "테이블 뒤 점수판이 조명이랑 겹쳤다"] 예전 오른쪽 등(x −0.1)이 두 창 사이 칸 = 라운지 점수판
+## (TableView.LOUNGE_SCORES_X · 폭 약 1.3m · 높이 1.4~3.2m) 한가운데에 달려 점수판 앞을 가렸다.
+## 점수판은 벽 칸 고정물로 등록돼 있지 않아 그 칸이 비어 보였다 → 뒷벽에 등을 더 달 때도 두 창 사이 칸은 쓰지 않는다(tests/test_game_look.gd).
+const BACK_SCONCES_X: Array[float] = [-4.9, 3.67]
 
 ## 환경(배경색·주변광·톤·SSAO)과 조명. 다트판에 가장 밝은 흰 스포트라이트(기획 2-6), 나머지는 주황빛 펜던트·벽등·코브 빛.
 ## 2026-11-08: 화면 공간 접촉 그림자(SSAO)를 켠다 — 가구가 바닥·벽에 "붙어" 보이게 하는 점토 느낌의 핵심(요청서 2장 "부드러운 접촉 그림자").
@@ -59,7 +62,7 @@ static func build_lighting(p: Node3D) -> void:
 	_pendant(p, Vector3(TableView.NPC_TABLE_BOX.get_center().x, LOUNGE_PENDANT_Y, TableView.NPC_TABLE_BOX.get_center().z), ceiling, ROW_LIGHT, 5.5, false, 0.9)
 	_pool_lamp(p, ceiling)
 	_floor_lamp(p)
-	# 뒷벽 벽등 한 쌍(소파 + 창문 무리 양옆). 다른 벽등과 같은 높이 · 세기.
+	# 뒷벽 벽등 한 쌍(창 · 점수판 · 창 무리 양옆 빈 칸). 다른 벽등과 같은 높이 · 세기.
 	for x: float in BACK_SCONCES_X:
 		_sconce(p, Vector3(x, 2.55, _faces().back_z), Vector3(0, 0, -1), WALL_LIGHT)
 	# 벽등: 벽 칸 나누기에서 고정물이 없는 칸 가운데(다트 홀 양옆 · 라운지 오른쪽 벽).

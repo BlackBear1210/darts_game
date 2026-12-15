@@ -24,17 +24,26 @@ var punish_target: int = 0
 var punish_angle: float = 0.0
 var punish_spin: float = 0.0
 var punish_dir: int = 1
+## 남은 점수가 적을수록 잘한 것인가(승리 조건 "카운트다운 0", RoomSettings.win_mode == 2). 방장이 경기 시작 때 정하고(MatchCards._init)
+## 스냅샷으로 모든 화면에 보낸다 → 결과 화면 · 토큰 · 벌칙 대상(꼴찌) · 머신 전광판이 같은 순위를 본다.
+## [2026-12-15 사용자 "210 → 0 에서 5점 남은 내가 51점 남은 상대보다 졌다"] 예전 ranking 은 늘 점수 높은 순이라
+## 카운트다운에서 0 에 가까운 사람이 꼴찌가 되고, 0 을 딱 맞혀 이긴 사람이 벌칙판에 묶였다.
+var lower_wins: bool = false
 
 
 func active_player() -> MatchPlayer:
 	return players[turn_index] if not players.is_empty() else null
 
 
-## 점수 높은 순. 원소 = {"player": MatchPlayer, "rank": 1부터(동점은 같은 순위)}.
+## 잘한 순(보통은 점수 높은 순 · 카운트다운은 남은 점수 낮은 순 — lower_wins).
+## 원소 = {"player": MatchPlayer, "rank": 1부터(동점은 같은 순위)}.
 ## 결과 화면과 토큰 보상이 같은 순위를 쓰도록 여기 한 곳에서만 센다.
 func ranking() -> Array[Dictionary]:
 	var sorted: Array[MatchPlayer] = players.duplicate()
-	sorted.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.score > b.score)
+	var low_first: bool = lower_wins
+	sorted.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool:
+		if is_equal_approx(a.score, b.score): return a.seat < b.seat
+		return a.score < b.score if low_first else a.score > b.score)
 	var rows: Array[Dictionary] = []
 	var rank: int = 0
 	var previous: float = NAN
@@ -59,7 +68,7 @@ func to_snapshot() -> Dictionary:
 		"round": round_number, "turn_index": turn_index, "turn_id": turn_id,
 		"feed": feed, "darts_left": darts_left, "players": roster, "last_hit": last_hit,
 		"punish_target": punish_target, "punish_angle": punish_angle,
-		"punish_spin": punish_spin, "punish_dir": punish_dir}
+		"punish_spin": punish_spin, "punish_dir": punish_dir, "lower_wins": lower_wins}
 
 
 static func from_snapshot(data: Dictionary) -> MatchState:
@@ -76,6 +85,7 @@ static func from_snapshot(data: Dictionary) -> MatchState:
 	state.punish_angle = float(data.get("punish_angle", 0.0))
 	state.punish_spin = float(data.get("punish_spin", 0.0))
 	state.punish_dir = int(data.get("punish_dir", 1))
+	state.lower_wins = bool(data.get("lower_wins", false))
 	state.feed.assign(data.get("feed", []))
 	for player: Dictionary in data.players: state.players.append(MatchPlayer.from_snapshot(player))
 	return state

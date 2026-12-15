@@ -94,6 +94,13 @@ var victim_id: int = 0
 ## 맞은 다트는 그 NPC 뼈에 박혔다가 사라진다(game/dart/body_pin.gd).
 var npc_victim: String = ""
 var _bounced: bool = false
+## [2026-12-15] 방장이 붙인 던짐 번호(MatchController._throw_serial)와 그 던짐의 몇 번째 다트인지(세 갈래 카드).
+## 판정 결과(state.last_hit)가 오면 GameView 가 이 둘로 짝을 찾아 방장이 점수 준 자리에 다시 붙인다. 0 = 짝 없음(벌칙 · 그냥 던지기).
+var throw_id: int = 0
+var flight_index: int = 0
+## 과녁 면에 꽂혔나 · 방장 결과로 자리를 바로잡았나(한 번만).
+var on_face: bool = false
+var board_settled: bool = false
 
 
 func _ready() -> void:

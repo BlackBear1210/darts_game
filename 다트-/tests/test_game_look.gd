@@ -84,6 +84,13 @@ func _check_table_scene() -> void:
 	assert(absf(guard_front - (pedestal_front + TableView.MACHINE_KEEP_OUT)) < 0.01, "머신 벽 앞면 %.2f" % guard_front)
 	assert(TableView.MACHINE_KEEP_OUT > 0.3 and TableView.MACHINE_KEEP_OUT <= 0.6, "머신 벽이 받침에 너무 붙었거나 레인으로 나왔다")
 	assert(guard_front < TableView.THROW_LINE_Z - 5.0, "머신 벽이 투척선 쪽 레인을 막는다")
+	# [2026-12-14] 라운지 뒷벽 점수판 앞에는 벽등이 없다(12-12 조명 정리 때 x −0.1 벽등이 점수판 이름 줄을 가렸다 — room_lights BACK_SCONCES_X).
+	var lounge_board: ScoreWall = table.lounge_scores
+	var board_half: Vector2 = (ScoreWall.SIZE * 0.5 + Vector2.ONE * ScoreWall.SIDE) * lounge_board.board_scale
+	for lamp in table.get_node("Pub").find_children("Sconce*", "Node3D", true, false):
+		var off: Vector3 = (lamp as Node3D).global_position - lounge_board.global_position
+		assert(absf(off.z) > 0.5 or absf(off.x) > board_half.x + 0.15 or absf(off.y) > board_half.y + 0.15,
+			"벽등 %s 이 라운지 점수판을 가린다" % lamp.get_path())
 	# 고정 몸체 안에 움직이는 캐리지와 전자 가림판이 있다.
 	assert(table.machine.find_child("HorizontalCarriage", true, false) != null)
 	assert(table.machine.find_child("ContinuousCatchPan", true, false) is MeshInstance3D)
