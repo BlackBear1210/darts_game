@@ -108,6 +108,7 @@ var _fingers: Array[int] = []
 var _closed: Array[Quaternion] = []
 var _open: Array[Quaternion] = []
 var _opening: float = 0.0
+var _point_fingers: bool = false
 ## 던진 뒤 휘두르는 뼈(아래팔·손목)와 각 뼈의 부모 기준 "화면 가로축", 겨누기 자세 회전.
 var _swing_bones: Array[int] = []
 var _swing_axes: Array[Vector3] = []
@@ -148,9 +149,17 @@ func body_model() -> Node3D:
 ## 손가락 모양: opening 0 = 쥔 손(큰 다트면 큰 다트 쥔 손) · 1 = 편 손.
 func set_fingers(opening: float, large: bool) -> void:
 	if _grip_body == null: return
-	if is_equal_approx(opening, _opening) and large == _large: return
+	if is_equal_approx(opening, _opening) and large == _large and not _point_fingers: return
+	_point_fingers = false
 	_opening = opening
 	_large = large
+	_apply_grip_shapes()
+
+
+## 가리키는 손(검지·엄지를 편다). 다음 set_fingers 가 쥔 손·편 손으로 되돌린다.
+func point_fingers() -> void:
+	if _point_fingers: return
+	_point_fingers = true
 	_apply_grip_shapes()
 
 
@@ -214,6 +223,9 @@ func _apply_grip_shapes() -> void:
 	if _grip_body == null: return
 	if _grip_body.get_blend_shape_count() >= HandShapes.VIEW_SHAPES.size():
 		var weights: PackedFloat32Array = HandShapes.view_weights(_opening, _large)
+		if _point_fingers:
+			weights.fill(0.0)
+			weights[HandShapes.POINT] = 1.0
 		for i in range(weights.size()):
 			_grip_body.set_blend_shape_value(i, weights[i])
 		return
@@ -325,7 +337,7 @@ func _show_arm_only(model: Node3D, rig: Skeleton3D, approved_grip: bool) -> void
 ## 원본의 정점·UV·스킨은 유지하고 오른팔에 속한 면만 그린다. 3인칭 공유 리소스는 수정하지 않는다.
 func _extract_right_arm(instance: MeshInstance3D, rig: Skeleton3D, shaped: bool) -> ArrayMesh:
 	var result := ArrayMesh.new()
-	# 새 손(character_hand_shapes.gd)이면 놓을 때 거치는 중간 모양까지 아홉 개, 예전 손이면 세 개.
+	# 새 손(character_hand_shapes.gd)이면 놓을 때 거치는 중간 모양과 가리키는 손까지 열 개, 예전 손이면 세 개.
 	var new_hand: bool = shaped and HandShapes.fits(instance.mesh.surface_get_arrays(0))
 	if shaped:
 		for shape: StringName in (HandShapes.VIEW_SHAPES if new_hand else HandShapes.VIEW_SHAPES.slice(0, 3)):

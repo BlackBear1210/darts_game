@@ -27,6 +27,8 @@ const CLOTH_SHADER: Shader = preload("res://art/characters/character_cloth.gdsha
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
 const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
+const PointHand = preload("res://art/characters/point_hand_shape.gd")
+const POINT_HAND: PointHand = preload("res://art/characters/point_hand_shape.res")
 const Joints = preload("res://art/characters/character_joints.gd")
 ## 손바닥 좌표틀(손 두께 변형). 다트 쥐기 자세 파일의 PALM 과 같다.
 const PALM: Basis = preload("res://art/characters/approved_dart_grip.gd").PALM
@@ -386,6 +388,8 @@ static func _data_resource() -> LookData:
 	if _data == null:
 		_data = load(DATA_PATH) as LookData
 		HandShapes.arms = _data.clean.get("arms", {})
+		if not HandShapes.arms.is_empty():
+			HandShapes.arms.shapes["point"] = {"v": POINT_HAND.v, "n": POINT_HAND.n}
 	return _data
 
 

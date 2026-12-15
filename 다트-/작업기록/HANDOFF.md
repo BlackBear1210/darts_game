@@ -1,3 +1,19 @@
+# 2026-12-15 · 가리키기 (dev_1 커밋)
+
+- **가리키기는 클립이 아니다.** `MotionEmotes.POINT`(8, 네트워크 번호 16) → `CharacterMotion._point_left` · `point_progress`(0~1). `emote_clip` 은 비어 있어
+  3인칭 모션 카메라로 안 바뀌고 걷기가 이어진다. "몸짓 중인가"는 `emoting()`, "춤 클립이 도는가"는 `emote_clip()`. 네트워크에 새로 보내는 것은 없다(방향 = 이미 오는 yaw · pitch).
+  예전 `CharacterMotion.pointing` 은 F6 카드 라운드 · NPC 가 쓰는 다른 것이다.
+- 막는 조건이 춤과 다르다: 춤 = `PlayerView.can_emote`(겨누는 자세면 안 됨) + 내 차례 전체, 가리키기 = `can_point`(`hand_pull` > 0 일 때만 안 됨).
+  `CharacterMotion.animate` 는 가리키는 동안 겨누는 팔(`aiming`)을 끄고, 당기기(`charge`)가 시작되면 가리키기를 멈춘다.
+- 3인칭 팔: `character_prop_grip._point` 가 마지막에 오른팔을 `point_target`(눈에서 시선 4m 앞)으로 뻗는다. 몸을 뚫지 않게 각도 제한 `POINT_LEFT · RIGHT · HEIGHT`.
+- 손 모양: 새 손 = `art/characters/point_hand_shape.res`(생성물, `character_assets/point_hand_20261215/README.md` 로 다시 만든다 — `character_look_data.res` 손을 바꾸면 같이).
+  예전 손(기본 캐릭터 3인칭) = `approved_dart_grip.point_pose`(POINT_* 각도 + 소매 가리기 SLEEVE_*).
+  몸 셰이프 순서에 "RightPoint"(3번)가 들어갔다 — 팔꿈치 셰이프는 이름으로 찾는다. 1인칭 셰이프는 `HandShapes.POINT`(9번).
+- 1인칭: `first_person_hand_view.point_finger` + `game.gd _animate_hand`(다트 손 내리기 → 올리기 = `POINT_SWAP`). 자리 · 크기 값은 사용자 확정 시안.
+- 시간 · 속도: `MotionEmotes.POINT_SECONDS` 2.0 · `CharacterMotion.POINT_MOVE_SECONDS` 0.28. 시안 그림은 `output/point_draft_20261215/`(39MB 라 커밋하지 않음 — 작업한 PC 에만 있다).
+
+---
+
 # 2026-12-14 오후 · 칸 막대 · 숫자 칸 · 흰 기본 글자 (커밋 전)
 
 - **숫자 조절 부품은 `Sign.LevelBar`(칸 막대) · `Sign.NumberPick`(숫자 칸) 둘.** 끄는 `LedSlider` 는 지웠다(사용자: 다트와 안 맞음).

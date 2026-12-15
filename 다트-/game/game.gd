@@ -99,6 +99,9 @@ const HAND_READY_RATE: float = 8.0
 const CANCEL_SECONDS: float = 0.45
 const CANCEL_OVERSHOOT: float = 0.22
 const CANCEL_DIP: float = 0.35
+## 가리키기: 진행이 여기까지면 다트를 든 손을 이만큼(m) 내리고, 그 뒤로 가리키는 손을 올린다(다트가 눈앞에서 뿅 사라지지 않게).
+const POINT_SWAP: float = 0.4
+const POINT_LOWER: float = 0.45
 ## 걸음 들썩임(마인크래프트처럼 아주 작게): 걸은 1m 당 위상(한 걸음 약 0.75m 에 반 바퀴) · 좌우 · 위아래 폭(m).
 const BOB_PER_METER: float = 4.2
 const BOB_SIDE: float = 0.010
@@ -1050,7 +1053,11 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	var first_person: bool = first_person_view()
 	# [요청 ⑤] 소품을 들고 있으면(그동안 다트 입력은 꺼진다 — hands_free) 1인칭 손이 그 소품을 쥔다.
 	var prop_pose: Dictionary = _held_prop_pose() if first_person_prop_hand() else {}
-	var show_hand: bool = is_visible_in_tree() and first_person and (reload or _throw_kick > 0.0 or not prop_pose.is_empty())
+	var dart_hand: bool = reload or _throw_kick > 0.0
+	# 가리키기(T): 충전·던지기가 늘 먼저다. 다트를 들고 있었으면 그 손을 먼저 내리고(POINT_SWAP 까지) 가리키는 손을 올린다.
+	var mine := actors.get(controller.local_peer_id) as PlayerView
+	var pointing: float = mine.point_progress() if mine != null and prop_pose.is_empty() and not throw_input.charging and _throw_kick <= 0.0 else 0.0
+	var show_hand: bool = is_visible_in_tree() and first_person and (dart_hand or pointing > 0.0 or not prop_pose.is_empty())
 	_hand.visible = FIRST_PERSON_HAND_3D and _hand.arm != null and show_hand
 	_dart_hand.visible = not FIRST_PERSON_HAND_3D and show_hand
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -1060,10 +1067,14 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	var shown_pull: float = _held_pull if _throw_kick <= 0.0 else pull
 	if _hand.visible and not prop_pose.is_empty():
 		_hand.hold_prop(prop_pose, delta)
+	elif _hand.visible and pointing > (POINT_SWAP if dart_hand else 0.0):
+		var raise: float = inverse_lerp(POINT_SWAP, 1.0, pointing) if dart_hand else pointing
+		_hand.point_finger(raise, _walk_bob(delta, motion))
 	elif _hand.visible:
 		# 비행 중에는 입력이 잠겨도 여분이 있으면 0.52초부터 다음 다트를 들어 올린다.
 		var next_dart: bool = me.darts > 0 if _throw_kick > 0.0 else reload
-		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble, carry, _walk_bob(delta, motion))
+		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble, carry,
+			_walk_bob(delta, motion) + Vector3.DOWN * POINT_LOWER * smoothstep(0.0, POINT_SWAP, pointing))
 	elif _dart_hand.visible:
 		_dart_hand.pose(maxf(shown_pull, 0.0), _throw_kick, _released_pull, reload, large, motion)
 		_dart_hand.position += tremble * _dart_hand.scale.x * 3.0

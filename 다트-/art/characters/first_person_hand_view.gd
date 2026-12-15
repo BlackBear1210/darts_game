@@ -75,6 +75,14 @@ var prop_mouth := Vector3(0.07, -0.06, -0.27)
 var prop_windup := Vector3(0.06, 0.07, 0.12)
 ## 손가락이 뻗는 쪽(카메라 기준) — 앞쪽 조금 왼쪽. 손바닥은 소품(왼쪽)을 보고 손등·엄지가 화면에 보인다.
 const PROP_FINGERS := Vector3(-0.35, 0.0, -1.0)
+## ── [2026-12-15 사용자 요청] 가리키기: 검지와 엄지를 편 손이 화면 오른쪽 아래에서 올라와 화면 가운데 쪽을 가리킨다 ──
+## 손목 자리 · 검지가 향하는 점(카메라 기준 m) · 손등이 위로 오게 돌린 각(도) — 사용자 확정 시안 값.
+const POINT_WRIST := Vector3(0.165, -0.195, -0.335)
+const POINT_DROP := Vector3(0.24, -0.55, -0.22)
+const POINT_AT := Vector3(0.0, 0.0, -0.72)
+const POINT_ROLL: float = 90.0
+## 다트 손(Arm.HAND_SCALE 0.52)보다 크게 — 다트가 없어 작으면 검지가 안 읽힌다.
+const POINT_HAND_SCALE: float = 0.68
 var _prop: Node3D
 var _prop_source: int = 0
 ## 시선을 돌릴 때 소품이 살짝 늦게 따라오는 흔들림(뷰모델 흔들림) — [자리, 빠르기].
@@ -293,7 +301,7 @@ func _pose_arm(p: Motion.Pose) -> void:
 
 ## 손목 자리·손 방향이 정해지면 팔을 따라오게 한다(다트 손·소품 손 공통 — 2026-11-29 _pose_arm 에서 떼어 냈다, 결과는 같다).
 ## 손목이 사람 손목 한계 안에서만 꺾이도록 아래팔 방향을 자르고, 팔꿈치를 거기에 둔 뒤 화면 밖 어깨를 위팔 길이만큼 옮긴다.
-func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3, limit: Vector3 = ArmIK.FREE) -> void:
+func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3, limit: Vector3 = ArmIK.FREE, hand_scale: float = Arm.HAND_SCALE) -> void:
 	var forearm: Vector3 = ArmIK.limit_forearm(hand, toward_elbow, _chain.wrist_neutral, Grip.PALM, limit)
 	var elbow: Vector3 = wrist + forearm * _fore_length
 	var shoulder_now: Vector3 = elbow + (shoulder - elbow).normalized() * _upper_length
@@ -307,7 +315,24 @@ func _place_arm(wrist: Vector3, hand: Basis, toward_elbow: Vector3, limit: Vecto
 	var hinge: Vector3 = side.normalized().cross(along).normalized()
 	var to_skeleton: Transform3D = _rig.global_transform.affine_inverse()
 	ArmIK.pose(_rig, _chain, to_skeleton * elbow, to_skeleton * wrist, (to_skeleton.basis * hinge).normalized(),
-		to_skeleton.basis.orthonormalized() * hand, Arm.HAND_SCALE / arm_scale, 1.0)
+		to_skeleton.basis.orthonormalized() * hand, hand_scale / arm_scale, 1.0)
+
+
+## 가리키는 1인칭 손(game.gd _animate_hand 가 가리키는 동안 매 프레임 부른다). raise 0 = 화면 밖 → 1 = 다 올림 · bob = 걸음 들썩임.
+func point_finger(raise: float, bob: Vector3) -> void:
+	if _rig == null or _chain == null or not _chain.valid():
+		return
+	_drop_prop()
+	held.visible = false
+	_last_key = []
+	var wrist: Vector3 = POINT_DROP.lerp(POINT_WRIST, smoothstep(0.0, 1.0, raise)) + bob
+	var finger: Vector3 = wrist.direction_to(POINT_AT)
+	var thumb: Vector3 = Vector3.UP.slide(finger).normalized().rotated(finger, -deg_to_rad(POINT_ROLL))
+	var solved: Array[Vector3] = _solve_elbow(wrist)
+	_place_arm(wrist, Basis(thumb, finger, thumb.cross(finger)) * Grip.PALM.inverse(),
+		(solved[0] - solved[1]).normalized(), wrist_hold, POINT_HAND_SCALE)
+	arm.point_fingers()
+	_redraw()
 
 
 ## [요청 ⑤] 소품을 쥔 1인칭 손(game.gd _animate_hand 가 소품을 든 동안 매 프레임 부른다 — 다트 손 animate 대신).

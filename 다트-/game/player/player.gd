@@ -45,6 +45,8 @@ const PEEK_TAG: float = 0.6
 ## "의자에 등받이가 있는데 왜 등받이를 뚫고 캐릭터들이 뒤를 돌아보는가": 앉은 사람의 몸이 시선(yaw)을 360도 따라 돌았다.
 ## → 보이는 몸만 이 각도까지 돌고, 1인칭 시선(rotation.y)·엿보기 계산은 그대로다(다른 화면에서만 몸이 덜 돈다).
 const SEATED_TURN_LIMIT: float = 0.96
+## 가리키는 점까지의 거리(m): 눈에서 시선 방향으로 이만큼 앞을 검지가 향한다(대개 맞은편 사람·과녁 거리).
+const POINT_DISTANCE: float = 4.0
 ## 마시는 중 고개를 젖히는 각도(라디안, 약 17도). 1인칭 카메라(GameView)와 병 위치(LoungeWorld)가 같이 쓴다.
 const DRINK_LOOK_UP: float = 0.3
 ## 머리 위 이름표 높이(m). 캐릭터 키(약 1.6~1.75m) 바로 위. 앉거나 숙이면 LOW_LABEL_RATIO 만큼 내린다.
@@ -285,6 +287,7 @@ func _process(delta: float) -> void:
 	# 태클 중에는 걷기·조준·다트 쥐기를 끈다(미끄러지는 넉백 속도로 걷기 모션이 돌지 않게).
 	_rig.charge = 0.0 if tackling else hand_pull
 	_rig.carrying_dart = carrying_dart and not tackling
+	_rig.point_target = eye_position() + Basis.from_euler(Vector3(pitch, rotation.y, 0.0)) * Vector3.FORWARD * POINT_DISTANCE
 	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling)
 	_place_tackle_body()
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
@@ -450,7 +453,12 @@ func play_throw() -> void:
 
 ## 모션(춤)을 틀 수 있는가. 앉아 있어도 된다(2026-11-08 — 엉덩이·다리는 의자에 두고 윗몸만 춘다, CharacterMotion).
 func can_emote() -> bool:
-	return _rig != null and not fallen and not crouched and not aiming and drink_pose <= 0.0 \
+	return can_point() and not aiming
+
+
+## 가리킬 수 있는가. 춤과 달리 내 다트 차례에도 되고, 다트를 당기는 동안만 막는다(2026-12-15 사용자 지적).
+func can_point() -> bool:
+	return _rig != null and not fallen and not crouched and hand_pull <= 0.0 and drink_pose <= 0.0 \
 		and (seated or position.y <= 0.05)
 
 
@@ -458,6 +466,17 @@ func play_emote(index: int) -> bool:
 	return _rig != null and _rig.play_emote(index)
 
 
+## 춤이든 가리키기든 고른 몸짓을 하고 있는가.
+func emoting() -> bool:
+	return _rig != null and _rig.emoting()
+
+
+## 가리키기 진행(0~1). 내 화면의 1인칭 손(game.gd)이 같은 때에 올라오고 내려간다.
+func point_progress() -> float:
+	return _rig.point_progress if _rig != null else 0.0
+
+
+## 지금 트는 온몸 모션(춤). 가리키기는 클립이 없어 비어 있다 → 3인칭 카메라로 바뀌지 않는다.
 func emote_clip() -> String:
 	return _rig.emote_clip if _rig != null else ""
 

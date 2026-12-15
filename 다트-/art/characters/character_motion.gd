@@ -157,6 +157,13 @@ var walk_clip := WALK
 var move_direction := Vector2(0, -1)
 ## 선택한 Tripo 모션. 한 번 재생하고 기본 동작으로 돌아간다.
 var emote_clip: String = ""
+## 가리키기(MotionEmotes.POINT) 진행: 0 = 안 가리킴 → 1 = 팔을 다 뻗음. 1인칭 손(game.gd)도 이 값을 읽는다.
+var point_progress: float = 0.0
+## 가리키는 점(월드). PlayerView 가 시선에서 매 프레임 넣는다.
+var point_target := Vector3.ZERO
+## 팔을 들거나 내리는 데 걸리는 시간(초).
+const POINT_MOVE_SECONDS := 0.28
+var _point_left: float = 0.0
 ## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 겉 값(눕히기·가슴 자리)은 PlayerView 가 읽어 모델 노드에 넣는다.
 var tackle: TackleMotion
 
@@ -270,11 +277,16 @@ func play_emote(index: int) -> bool:
 	if index == MotionEmotes.STOP:
 		stop_emote()
 		return true
+	if index == MotionEmotes.POINT:
+		stop_emote()
+		_point_left = MotionEmotes.POINT_SECONDS
+		return true
 	if index < 0 or index >= MotionEmotes.CLIPS.size():
 		return false
 	var name: String = MotionEmotes.CLIPS[index]
 	if not _player.has_animation(name):
 		return false
+	stop_emote()
 	emote_clip = name
 	clip = name
 	_player.speed_scale = 1.0
@@ -285,6 +297,12 @@ func play_emote(index: int) -> bool:
 
 func stop_emote() -> void:
 	emote_clip = ""
+	_point_left = 0.0
+
+
+## 춤이든 가리키기든 고른 몸짓을 하고 있는가(팔을 내리는 중은 아니다).
+func emoting() -> bool:
+	return not emote_clip.is_empty() or _point_left > 0.0
 
 
 ## 애니메이터(온몸 모션 + 팔·머리 몸짓)를 끄거나 켠다(2026-11-15 래그돌: "맞는 순간 애니메이터를 끄고 래그돌을 켠다").
@@ -297,6 +315,7 @@ func set_animator_enabled(on: bool) -> void:
 		stop_emote()
 		_throw_time = -1.0
 	else:
+		point_progress = 0.0
 		tackle.stop()
 
 
@@ -307,12 +326,17 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	if tackle.active():
 		# 태클 중에는 감정표현·조준이 끼어들지 않는다(팔다리는 TackleMotion 이 덮어쓴다).
 		stop_emote()
+	# 내 다트 차례에 가리키면 겨누던 팔 대신 가리킨다. 다트를 당기기 시작하면 겨누기가 이겨 아래에서 바로 멈춘다.
+	if charge <= 0.0 and (_point_left > 0.0 or point_progress > 0.0):
+		aiming = false
 	var amount := 1.0 - exp(-FOLLOW * delta)
 	# 점프 중에도 다트는 쥐고 있다(팔만 허리 높이에 남는다) — 앉기·숙이기만 뺀다.
 	_standing = posture == Posture.STAND
 	# 앉아 있어도 모션은 계속된다(엉덩이·다리는 의자에 묶고 윗몸만 춘다). 숙이기·점프·조준·마시기·던지기는 멈춘다.
 	if posture == Posture.CROUCH or airborne or aiming or drinking > 0.0 or _throw_time >= 0.0:
 		stop_emote()
+	_point_left = maxf(0.0, _point_left - delta)
+	point_progress = move_toward(point_progress, 1.0 if _point_left > 0.0 else 0.0, delta / POINT_MOVE_SECONDS)
 	var pin_target: float = 1.0 if posture == Posture.SEAT and not emote_clip.is_empty() else 0.0
 	_layer.seat_pin = lerpf(_layer.seat_pin, pin_target, 1.0 - exp(-SEAT_PIN_RATE * delta))
 	_update_walk_direction(delta, speed_ratio, posture, airborne)
@@ -351,6 +375,8 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 		grip.opening = 1.0 - smoothstep(THROW_START, THROW_RELEASE, _throw_time) if _throw_time >= 0.0 else 0.0
 		# 들고 다닐 때는 촉을 살짝 아래로, 들어 올릴수록(준비 0.9초) 시선 각도를 따른다.
 		grip.pitch = lerpf(CARRY_PITCH, look_pitch, clampf(_aim_time / AIM_TIME, 0.0, 1.0)) if _aim_time > CARRY_TIME * 0.5 else CARRY_PITCH
+		grip.point = point_progress
+		grip.point_target = point_target
 		grip.mug = mug_weight
 		grip.mug_frame = mug_frame
 		_bare_drink = 0.0 if mug_weight > 0.0 else lerpf(_bare_drink, drink.x if emote_clip.is_empty() and not aiming else 0.0, amount)
@@ -534,7 +560,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 ## [2026-12-04 요청 ⑥] 다트를 쥐고 다니는 자세를 쓸 때: 서 있고(앉기·숙이기 아님 — 점프 중에는 쥔 채로) 다른 몸짓(마시기·만세·가리키기·
 ## 차렷·잔 들기)이 없을 때만. 앉아 있을 때는 손이 허벅지 위(character_seat_pose)라 그대로 둔다.
 func _carrying(aiming: bool, drink_lift: float) -> bool:
-	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and mug_weight == 0.0 and not standing_at_attention
+	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and point_progress <= 0.0 and mug_weight == 0.0 and not standing_at_attention
 	return carrying_dart and free and _standing
 
 

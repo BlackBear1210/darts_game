@@ -31,6 +31,17 @@ var pitch := 0.0
 var opening := 0.0
 ## 지금 빈손 마시기 자세를 넣고 있는가(CharacterMotion).
 var bare := false
+## 가리키기(2026-12-15 사용자 요청): 0 = 안 가리킴 → 1 = 다 뻗음, 가리키는 점(월드). CharacterMotion·PlayerView 가 넣는다.
+var point := 0.0
+var point_target := Vector3.ZERO
+## 손등이 위, 엄지가 몸 안쪽(왼쪽)으로 눕게 손을 돌리는 각(도) — 사용자 확정 시안.
+const POINT_ROLL: float = 90.0
+## 팔이 막대처럼 꼿꼿하지 않게 팔꿈치를 굽히는 정도.
+const POINT_BEND: float = 0.10
+## 팔이 갈 수 있는 범위(라디안): 왼쪽 · 오른쪽 · 위아래. 의자에서 몸보다 멀리 돌아보거나 발밑을 볼 때 팔이 몸을 뚫거나 꼬이지 않게.
+const POINT_LEFT: float = 0.9
+const POINT_RIGHT: float = 1.7
+const POINT_HEIGHT: float = 1.15
 
 func _init(skeleton: Skeleton3D, model: Node3D):
 	rig = skeleton
@@ -61,26 +72,29 @@ static func grip_mesh(source: ArrayMesh, skin: Skin, skeleton: Skeleton3D) -> Ar
 		meshes[key] = assemble_grip(source, grip_surfaces(surfaces, skin, hand_rests(skeleton)))
 	return meshes[key]
 
-## 오른손·왼손 쉬는 자세와 왼손 손바닥 방향 [r, l, left_palm](뼈대에서 한 번 읽는다).
+## 오른손·왼손 쉬는 자세와 왼손 손바닥 방향, 오른팔 [위팔, 아래팔] 원점 [r, l, left_palm, arm](뼈대에서 한 번 읽는다).
 static func hand_rests(skeleton: Skeleton3D) -> Array:
 	var r := skeleton.get_bone_global_rest(skeleton.find_bone("hand.R"))
 	var l := skeleton.get_bone_global_rest(skeleton.find_bone("hand.L"))
-	return [r, l, l.basis.inverse() * Basis.from_scale(Vector3(-1,1,1)) * r.basis * Grip.PALM]
+	var arm: Array[Vector3] = [skeleton.get_bone_global_rest(skeleton.find_bone("upper_arm.R")).origin,
+		skeleton.get_bone_global_rest(skeleton.find_bone("forearm.R")).origin]
+	return [r, l, l.basis.inverse() * Basis.from_scale(Vector3(-1,1,1)) * r.basis * Grip.PALM, arm]
 
-## 면 배열마다 [엄지 가중치를 고친 배열, 셰이프 3개]. 배열만 다룬다(스레드에서 불러도 된다). surfaces 원본은 바꾸지 않는다.
+## 면 배열마다 [엄지 가중치를 고친 배열, 셰이프 4개]. 배열만 다룬다(스레드에서 불러도 된다). surfaces 원본은 바꾸지 않는다.
 static func grip_surfaces(surfaces: Array, skin: Skin, rests: Array) -> Array:
 	var out: Array = []
 	for source: Array in surfaces:
 		if HandShapes.fits(source):
 			# 새 손: 관절에서 굽혀 구워 둔 모양을 쓴다(셰이프 순서는 같다).
 			var baked: Array[Array] = [HandShapes.shape(source, "grip"), HandShapes.shape(source, "pinch"), HandShapes.shape(source, "large"),
-				HandShapes.elbow(source, "R"), HandShapes.elbow(source, "L")]
+				HandShapes.shape(source, "point"), HandShapes.elbow(source, "R"), HandShapes.elbow(source, "L")]
 			out.append([source, baked])
 			continue
 		var a: Array = source.duplicate()
 		Grip.bind_thumb(a,skin,rests[0])
 		var shapes: Array[Array] = [Grip.surface_pose(a,skin,rests[0],false),
-			Grip.surface_pose(a,skin,rests[1],false,&"hand.L",rests[2]),Grip.surface_pose(a,skin,rests[0],true)]
+			Grip.surface_pose(a,skin,rests[1],false,&"hand.L",rests[2]),Grip.surface_pose(a,skin,rests[0],true),
+			Grip.point_pose(a,skin,rests[0],rests[3])]
 		out.append([a, shapes])
 	# 굽힌 팔 셰이프(ElbowR·ElbowL)는 팔 면에만 있다 — 다른 면은 같은 개수로 채운다(한 메시의 면은 셰이프 수가 같아야 한다).
 	var most: int = 0
@@ -94,7 +108,7 @@ static func grip_surfaces(surfaces: Array, skin: Skin, rests: Array) -> Array:
 ## grip_surfaces 결과로 메시를 붙인다(메인 스레드). 재질은 원본 것을 그대로 쓴다.
 static func assemble_grip(source: ArrayMesh, grip: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	for shape: String in (["RightGrip","LeftPinch","RightLarge","ElbowR","ElbowL"] as Array).slice(0, (grip[0][1] as Array).size()):
+	for shape: String in (["RightGrip","LeftPinch","RightLarge","RightPoint","ElbowR","ElbowL"] as Array).slice(0, (grip[0][1] as Array).size()):
 		mesh.add_blend_shape(shape)
 	mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
 	for i in range(grip.size()):
@@ -156,6 +170,25 @@ func apply(layer: SkeletonModifier3D):
 	body.set_blend_shape_value(0,maxf(mug if not wide else 0.0,maxf(dart,opening) if not large else 0.0))
 	body.set_blend_shape_value(1,card)
 	body.set_blend_shape_value(2,maxf(mug if wide else 0.0,maxf(dart,opening) if large else 0.0))
+	body.set_blend_shape_value(3,smoothstep(0.15,0.75,point))
+	if point > 0.001:
+		_point(layer,right,smoothstep(0.0,1.0,point))
+
+## 오른팔을 point_target 쪽으로 뻗는다. 어깨에서 뻗고, 검지는 손목에서 그 점을 똑바로 본다.
+func _point(layer: SkeletonModifier3D, fore: int, amount: float):
+	var upper := rig.get_bone_parent(fore)
+	var shoulder := rig.get_bone_global_pose(upper).origin
+	var want := rig.global_transform.affine_inverse()*point_target-shoulder
+	var yaw := clampf(atan2(want.x,-want.z),-POINT_LEFT,POINT_RIGHT)
+	var height := clampf(atan2(want.y,Vector2(want.x,want.z).length()),-POINT_HEIGHT,POINT_HEIGHT)
+	var dir := Vector3(sin(yaw)*cos(height),sin(height),-cos(yaw)*cos(height))
+	var goal := shoulder+dir*want.length()
+	var down := Vector3(0.5,-1,0).slide(dir).normalized()
+	layer._aim(rig,upper,fore,dir+down*POINT_BEND,amount)
+	layer._aim(rig,fore,hand_r,dir-down*POINT_BEND*0.6,amount)
+	var finger := rig.get_bone_global_pose(hand_r).origin.direction_to(goal)
+	var thumb := Vector3.UP.slide(finger).normalized().rotated(finger,-deg_to_rad(POINT_ROLL))
+	_orient(fore,hand_r,Basis(thumb,finger,thumb.cross(finger))*Grip.PALM.inverse(),amount)
 
 func _orient(fore: int, hand: int, target: Basis, amount: float):
 	# Carry the roll on the forearm; preserve its longitudinal axis.

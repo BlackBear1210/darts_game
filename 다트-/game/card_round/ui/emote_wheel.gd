@@ -1,10 +1,10 @@
 extends CanvasLayer
-## 감정표현 피자판(T). 화면 가운데에 8칸 원판이 뜨고, 마우스가 가는 방향의 칸이 밝아진다.
+## 감정표현 피자판(T). 화면 가운데에 원판(이모티콘 8칸 · 모션 9칸)이 뜨고, 마우스가 가는 방향의 칸이 밝아진다.
 ##   T 를 누른 채 방향 선택 후 떼기/왼클릭 = 실행 · 짧게 톡 누르기 = 메뉴 유지 · Esc = 취소.
 ## 열려 있는 동안만 마우스 포인터가 보인다(2026-10-28 사용자 기획: 포인터는 T·Esc 때만). 마우스 모드는 local_input.gd 가 바꾼다.
 ## 내가 보낸 감정은 화면 아래쪽에 잠깐 크게 보여 준다(내 머리 위 말풍선은 내 화면에서 안 보이므로).
 
-## 칸을 골랐다: 0~7 이모티콘, 8~14 수신 모션, 15 중지.
+## 칸을 골랐다: 0~7 이모티콘, 8~14 수신 모션, 15 중지, 16 가리키기.
 signal chosen(index: int)
 ## 피자판이 닫혔다(골랐든 안 골랐든) → 마우스를 다시 잡는다.
 signal closed
@@ -79,7 +79,7 @@ func _input(event: InputEvent) -> void:
 	# 움직임과 키 떼기가 같은 프레임에 와도 마지막 마우스 이벤트를 즉시 반영한다.
 	# 열릴 때의 포인터 중앙 이동이 OS에 반영되기 전에는 선택 없음(-1)을 유지한다.
 	if is_open and _fixed < 0 and event is InputEventMouseMotion:
-		highlighted = slice_at((event as InputEventMouseMotion).position - _center())
+		highlighted = slice_at((event as InputEventMouseMotion).position - _center(), _slices())
 
 
 ## 연다(마우스는 부르는 쪽이 보이게 하고 가운데로 옮긴다).
@@ -138,12 +138,16 @@ func show_notice(text: String) -> void:
 	_notice_at = _time
 
 
-## 가운데에서 offset 만큼 떨어진 곳이 몇 번 칸인가(가운데 빈 곳이면 -1). 0번 = 맨 위, 시계 방향.
-static func slice_at(offset: Vector2) -> int:
+## 가운데에서 offset 만큼 떨어진 곳이 몇 번 칸인가(가운데 빈 곳이면 -1). 0번 = 맨 위, 시계 방향. slices = 원판 칸 수.
+static func slice_at(offset: Vector2, slices: int) -> int:
 	if offset.length() < INNER * 0.6:
 		return -1
 	var angle: float = offset.angle() + PI * 0.5
-	return posmod(roundi(angle / (TAU / EmoteArt.COUNT)), EmoteArt.COUNT)
+	return posmod(roundi(angle / (TAU / slices)), slices)
+
+
+func _slices() -> int:
+	return EmoteArt.COUNT if page == Page.EMOJI else MotionEmotes.COUNT
 
 
 func _center() -> Vector2:
@@ -173,11 +177,11 @@ func _text(text: String, at: Vector2, size: int, color: Color) -> void:
 	_pad.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
-## 8칸 원판: 칸마다 어두운 바탕 + 그림 + 이름. 고른 칸은 금빛으로 밝고 바깥으로 조금 튀어나온다.
+## 원판: 칸마다 어두운 바탕 + 그림 + 이름. 고른 칸은 금빛으로 밝고 바깥으로 조금 튀어나온다.
 func _draw_wheel(center: Vector2) -> void:
-	var step: float = TAU / EmoteArt.COUNT
+	var step: float = TAU / _slices()
 	var font: Font = CardFaces.bold_font()
-	for i in range(EmoteArt.COUNT):
+	for i in range(_slices()):
 		var lit: bool = i == highlighted
 		var middle: float = -PI * 0.5 + i * step
 		var outer: float = OUTER + (LIFT if lit else 0.0)
@@ -224,6 +228,9 @@ func _draw_motion(index: int, at: Vector2, size: float, color: Color) -> void:
 	var arm_y: float = -0.9 if raised else 0.15
 	var points := PackedVector2Array([at + Vector2(-0.7, arm_y) * size,
 		at + Vector2(0, -0.3) * size, at + Vector2(0.7, -0.6 if index == 2 else arm_y) * size])
+	if index == MotionEmotes.POINT:
+		# 한 팔을 앞으로 곧게 뻗고 다른 팔은 내린다.
+		points = PackedVector2Array([at + Vector2(-0.35, 0.3) * size, at + Vector2(0, -0.3) * size, at + Vector2(1.0, -0.36) * size])
 	_pad.draw_polyline(points, color, 5.0, true)
 	_pad.draw_line(at + Vector2(0, -0.4) * size, at + Vector2(0, 0.35) * size, color, 5.0, true)
 	_pad.draw_polyline(PackedVector2Array([at + Vector2(-0.55, 0.9) * size,

@@ -1,6 +1,6 @@
 extends Node
 ## F5 감정표현(2026-10-31 저녁 사용자 요청: "이모티콘이 사라졌다 — T 로 골라서 마이크 없이도 쓰게").
-## T 원형 메뉴: 마우스 휠로 이모티콘 8개 / 수신 모션 7개+중지 페이지 전환.
+## T 원형 메뉴: 마우스 휠로 이모티콘 8개 / 수신 모션 7개+중지+가리키기 페이지 전환.
 ##   T 를 누른 채 방향 선택 후 떼기/왼클릭 = 실행 · 짧게 톡 누르기 = 메뉴 유지 · Esc = 취소.
 ##   보낸 감정은 그 사람 머리 위 말풍선 + 효과음(fx/emote_bubble.gd). 내 것은 내 화면 아래에 크게(ui/emote_wheel.gd show_mine).
 ## 네트워크: 손님 → 방장 "emote" 요청 → 방장이 간격(EMOTE_GAP)을 확인하고 모두에게 "emote" 이벤트. 방장은 자기 화면에도 바로 띄운다.
@@ -92,9 +92,10 @@ func handle(event: InputEvent) -> bool:
 
 ## 내가 index 감정을 보낸다.
 func request(index: int) -> void:
-	if index >= EmoteArt.COUNT and index < EmoteArt.COUNT + MotionEmotes.STOP and not _can_motion(game.controller.local_peer_id):
+	var point: bool = index == EmoteArt.COUNT + MotionEmotes.POINT
+	if index >= EmoteArt.COUNT and index != EmoteArt.COUNT + MotionEmotes.STOP and not _can_motion(game.controller.local_peer_id, point):
 		if wheel != null:
-			wheel.show_notice("조준 중·숙인 채·소품을 든 채로는 못 춰요")
+			wheel.show_notice("%s·숙인 채·소품을 든 채로는 못 해요" % ("던지는 중" if point else "조준 중"))
 		return
 	if game.session == null or game.session.is_host():
 		_accept(game.controller.local_peer_id, index)
@@ -113,10 +114,11 @@ func _accept(sender: int, index: int) -> void:
 		return
 	var motion: bool = index >= EmoteArt.COUNT
 	var stop: bool = index == EmoteArt.COUNT + MotionEmotes.STOP
+	var point: bool = index == EmoteArt.COUNT + MotionEmotes.POINT
 	var actor: PlayerView = game.actors[sender]
-	if motion and not stop and not _can_motion(sender):
+	if motion and not stop and not _can_motion(sender, point):
 		return
-	if stop and actor.emote_clip().is_empty():
+	if stop and not actor.emoting():
 		return
 	var now: float = game.controller._now()
 	if not stop and now - float(_last_sent.get(sender, -10.0)) < EMOTE_GAP:
@@ -131,7 +133,7 @@ func _accept(sender: int, index: int) -> void:
 	if not motion and game.bot_social != null and not actor.identity.is_bot:
 		game.bot_social.heard(sender, index)
 	# 싱글 플레이: 사람이 춤을 추면 봇도 몇 명 따라 춘다(2026-11-08 사용자 지적 "춤이 싱글에서 안 보인다").
-	if motion and not stop and game.bot_social != null and not actor.identity.is_bot:
+	if motion and not stop and not point and game.bot_social != null and not actor.identity.is_bot:
 		_bots_join_dance()
 
 
@@ -166,7 +168,8 @@ func show_emote(peer: int, index: int) -> void:
 	if index >= EmoteArt.COUNT:
 		var motion_index: int = index - EmoteArt.COUNT
 		actor.play_emote(motion_index)
-		if wheel != null and peer == game.controller.local_peer_id:
+		# 가리키기는 내 손이 바로 보이고, 글자가 가리키는 상대 이름표를 가려서 띄우지 않는다.
+		if wheel != null and peer == game.controller.local_peer_id and motion_index != MotionEmotes.POINT:
 			wheel.show_notice(MotionEmotes.label(motion_index))
 		return
 	if wheel == null:
@@ -196,7 +199,8 @@ func _process(_delta: float) -> void:
 	# 서버와 화면 모두 같은 자세/턴 조건으로 중단한다. 전용 서버에는 로컬 카메라가 없다.
 	if game != null:
 		for actor: PlayerView in game.actors.values():
-			if not actor.emote_clip().is_empty() and not _can_motion(actor.identity.peer_id):
+			# 클립 없이 몸짓 중이면 가리키기다.
+			if actor.emoting() and not _can_motion(actor.identity.peer_id, actor.emote_clip().is_empty()):
 				actor.play_emote(MotionEmotes.STOP)
 	_sync_motion_camera()
 	# 싱글 플레이는 bot_social.gd 가 봇 반응(놀리기·수다 포함)을 모두 맡는다.
@@ -213,12 +217,13 @@ func _process(_delta: float) -> void:
 		for entry: String in state.feed: _seen_feed[entry] = true
 
 
-func _can_motion(peer: int) -> bool:
+## 춤(온몸)은 내 다트 차례에 막고, 가리키기(point)는 다트를 당기는 동안만 막는다.
+func _can_motion(peer: int, point: bool) -> bool:
 	var actor: PlayerView = game.actors.get(peer)
 	var active: MatchPlayer = game.controller.state.active_player()
-	if active != null and active.peer_id == peer and game.controller.state.phase == MatchState.Phase.AIMING:
+	if not point and active != null and active.peer_id == peer and game.controller.state.phase == MatchState.Phase.AIMING:
 		return false
-	return actor != null and actor.can_emote() and not game._frozen(peer) \
+	return actor != null and (actor.can_point() if point else actor.can_emote()) and not game._frozen(peer) \
 		and (game.lounge == null or game.lounge.held(peer) < 0)
 
 

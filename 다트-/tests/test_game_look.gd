@@ -270,9 +270,38 @@ func _check_motion_emotes() -> void:
 		if reason == 2:
 			rig.play_throw()
 		assert(rig.emote_clip.is_empty(), "점프/조준/투척 시 모션 취소")
+	await _check_pointing(rig, model)
 	model.queue_free()
 	await process_frame
 	print("PASS: 7 motion emotes while moving, left-hand cards, stop, natural completion, gameplay interruption")
+
+
+## 가리키기: 온몸 클립 없이(= 1인칭 유지) 검지가 목표를 향하고, 시간이 지나거나 조준하면 저절로 내려온다.
+func _check_pointing(rig: CharacterMotion, model: Node3D) -> void:
+	var skeleton := model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "hand.R"
+	skeleton.add_child(hand)
+	var palm: Basis = preload("res://art/characters/approved_dart_grip.gd").PALM
+	await _animate(rig, 2.3, 0.0, CharacterMotion.Posture.STAND, false, false)
+	for posture: CharacterMotion.Posture in [CharacterMotion.Posture.STAND, CharacterMotion.Posture.SEAT]:
+		for target: Vector3 in [Vector3(0, 1.45, -4), Vector3(2.5, 2.6, -3), Vector3(-1.5, 0.4, -3)]:
+			rig.point_target = model.to_global(target)
+			assert(rig.play_emote(MotionEmotes.POINT))
+			await _animate(rig, 0.6, 1.0 if posture == CharacterMotion.Posture.STAND else 0.0, posture, false, false)
+			assert(rig.emoting() and rig.emote_clip.is_empty() and is_equal_approx(rig.point_progress, 1.0))
+			var finger: Vector3 = (hand.global_basis.orthonormalized() * palm.y).normalized()
+			assert(finger.angle_to(hand.global_position.direction_to(rig.point_target)) < 0.12, "검지가 목표를 향하지 않습니다")
+	await _animate(rig, MotionEmotes.POINT_SECONDS + 0.2, 0.0, CharacterMotion.Posture.STAND, false, false)
+	assert(not rig.emoting() and is_zero_approx(rig.point_progress), "가리키기가 저절로 끝나지 않았습니다")
+	rig.play_emote(MotionEmotes.POINT)
+	await _animate(rig, 0.5, 0.0, CharacterMotion.Posture.STAND, false, true)
+	assert(rig.emoting() and is_equal_approx(rig.point_progress, 1.0), "내 다트 차례(겨누는 자세)에도 가리킨다")
+	rig.charge = 0.2
+	await _animate(rig, 0.1, 0.0, CharacterMotion.Posture.STAND, false, true)
+	assert(not rig.emoting(), "다트를 당기면 가리키기 취소")
+	rig.charge = 0.0
+	print("PASS: pointing aims the index finger while walking and seated, ends by itself, allowed on my dart turn, cancelled by charging")
 
 
 func _worn_parts(model: Node3D) -> Array[String]:

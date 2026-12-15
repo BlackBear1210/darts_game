@@ -5,9 +5,11 @@ extends RefCounted
 
 ## character_looks.gd 가 자료를 읽은 뒤 넣어 준다(비어 있으면 새 손이 없는 것 → 예전 방식).
 static var arms: Dictionary = {}
-## 1인칭 블렌드 셰이프 순서. 앞 세 개는 예전과 같은 이름·자리, 뒤는 놓을 때 거치는 중간 모양.
-const VIEW_SHAPES: Array[StringName] = [&"RightGrip", &"RightLarge", &"RightOpen", &"GripOpen1", &"GripOpen2", &"GripOpen3", &"LargeOpen1", &"LargeOpen2", &"LargeOpen3"]
-const VIEW_KEYS: Array[String] = ["grip", "large", "open", "G1", "G2", "G3", "L1", "L2", "L3"]
+## 1인칭 블렌드 셰이프 순서. 앞 세 개는 예전과 같은 이름·자리, 뒤는 놓을 때 거치는 중간 모양, 맨 뒤는 가리키는 손.
+const VIEW_SHAPES: Array[StringName] = [&"RightGrip", &"RightLarge", &"RightOpen", &"GripOpen1", &"GripOpen2", &"GripOpen3", &"LargeOpen1", &"LargeOpen2", &"LargeOpen3", &"RightPoint"]
+const VIEW_KEYS: Array[String] = ["grip", "large", "open", "G1", "G2", "G3", "L1", "L2", "L3", "point"]
+## 가리키는 손(VIEW_SHAPES 번호).
+const POINT: int = 9
 ## 놓는 순서(VIEW_SHAPES 번호): 쥔 손 → 중간 셋 → 편 손.
 const RELEASE: Array[int] = [0, 3, 4, 5, 2]
 const RELEASE_LARGE: Array[int] = [1, 6, 7, 8, 2]

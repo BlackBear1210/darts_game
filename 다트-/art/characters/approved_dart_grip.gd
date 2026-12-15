@@ -24,6 +24,14 @@ const FLEXION: Array[Vector3] = [
 const OPEN_FLEX: Array[Vector3] = [Vector3(-16, -12, -4), Vector3(-14, -10, -4), Vector3(-10, -6, -2), Vector3(-6, -4, 0)]
 const OPEN_SPREAD := Vector4(-6, -2, 3, 8)
 const OPEN_THUMB := Vector3(-12, -18, -6)
+## 가리키는 자세(2026-12-15). 각도 표의 손가락 순서는 새끼·약지·중지·검지다(_bend 의 influences 와 같다).
+const POINT_FLEX: Array[Vector3] = [Vector3(80, 92, 45), Vector3(82, 92, 45), Vector3(82, 92, 45), Vector3(-8, -10, -4)]
+const POINT_SPREAD := Vector4(-5, -2, 1, 2)
+const POINT_THUMB := Vector3(-14, -52, -8)
+## 팔을 앞으로 뻗으면 위팔 살의 잘린 끝이 소매 밖으로 나와 톱니처럼 보인다 → 가리킬 때만 그 끝을 소매 속으로 늘인다.
+## 어깨 관절에서 팔 방향으로 잰 거리(m): x 까지는 다 늘이고 y 에서 그대로다.
+const SLEEVE_EDGE := Vector2(0.165, 0.235)
+const SLEEVE_TUCK: float = 0.07
 const FINGER_COLUMNS := Vector4(-0.042, -0.013, 0.013, 0.042)
 const SPREAD := Vector4(-8.0, -4.0, 2.0, 9.0)
 const DEPTH := Vector3(0.002, 0.011, 0.022)
@@ -112,6 +120,43 @@ static func surface_pose(arrays: Array, skin: Skin, hand_rest: Transform3D, larg
 				# The thumb pad and the two fingertips straddle the thin packet.
 				bent[0].z = lerpf(bent[0].z,0.077,thumb)
 				bent[0].z = lerpf(bent[0].z,0.063,fingers)
+			points[index] = from_palm * bent[0]
+			normals[index] = (from_palm.basis * bent[1]).normalized()
+	shape[Mesh.ARRAY_VERTEX] = points
+	shape[Mesh.ARRAY_NORMAL] = normals
+	shape[Mesh.ARRAY_TANGENT] = arrays[Mesh.ARRAY_TANGENT]
+	return shape
+
+
+## 예전 손(기본 캐릭터 3인칭)의 가리키는 모양. arm_rests = [위팔, 아래팔] 쉬는 자세 원점(소매 속으로 늘이는 방향).
+static func point_pose(arrays: Array, skin: Skin, hand_rest: Transform3D, arm_rests: Array[Vector3]) -> Array:
+	var shape: Array = []
+	shape.resize(Mesh.ARRAY_MAX)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX].duplicate()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL].duplicate()
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var hand_bind: int = _hand_bind(skin)
+	var upper_bind: int = _hand_bind(skin, &"upper_arm.R")
+	var from_palm := hand_rest * Transform3D(PALM, Vector3.ZERO)
+	var to_palm := from_palm.affine_inverse()
+	var joints: Array[Transform3D] = _joint_transforms(POINT_FLEX, POINT_SPREAD, POINT_THUMB)
+	var along: Vector3 = arm_rests[0].direction_to(arm_rests[1])
+	var influences: int = bones.size() / points.size()
+	for index in range(points.size()):
+		var hand_weight: float = 0.0
+		var upper_weight: float = 0.0
+		for offset in range(index * influences, (index + 1) * influences):
+			if bones[offset] == hand_bind:
+				hand_weight += weights[offset]
+			elif bones[offset] == upper_bind:
+				upper_weight += weights[offset]
+		if upper_weight > 0.5:
+			var depth: float = (points[index] - arm_rests[0]).dot(along)
+			points[index] -= along * SLEEVE_TUCK * (1.0 - smoothstep(SLEEVE_EDGE.x, SLEEVE_EDGE.y, depth))
+		var point: Vector3 = to_palm * points[index]
+		if hand_weight > 0.5 and point.y > 0.038:
+			var bent: PackedVector3Array = _bend(point, to_palm.basis * normals[index], joints)
 			points[index] = from_palm * bent[0]
 			normals[index] = (from_palm.basis * bent[1]).normalized()
 	shape[Mesh.ARRAY_VERTEX] = points
