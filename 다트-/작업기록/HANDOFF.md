@@ -1,3 +1,21 @@
+# 2026-12-16 · 그림자 · 프레임 제한 설정
+
+- 값과 적용은 `ui/player_preferences.gd`(shadows · frame_limit · apply_frame_limit), 줄은 `ui/settings_panel.gd` `_screen`.
+- 그림자 단계는 조명을 건드리지 않고 화면(Viewport)의 그림자 그림 크기만 바꾼다(0 = 안 그림). 새 3D 화면을 만들면 `apply_3d_quality` 를 부를 것.
+- 프레임 제한은 바로 적용되고, 저장은 다른 항목처럼 "적용"이 한다. 모니터보다 높은 값이면 수직동기화를 끈다.
+- 프레임을 재는 도구는 `Preferences.apply()` 뒤에 수직동기화를 꺼야 한다(설정을 읽을 때 다시 켜진다).
+
+---
+
+# 2026-12-16 · 안 바뀌면 다시 넣지 않기
+
+- `BoardView.show_chaos` 는 같은 모양이면 건너뛴다(`_placed`). 조각 · 숫자를 새로 만드는 코드를 더하면 **`_placed = {}` 로 비워야** 다시 놓인다. 머신은 `_place`.
+- 팔 검사는 카메라에 안 보이는 몸을 건너뛴다(`character_pose_safety.gd` `seen()`). 뼈 자리를 **판정**에 쓰는 코드를 만들면 이것 때문에 화면마다 값이 달라질 수 있다(지금은 보이기에만 쓴다).
+- 라운드 표시(`round_banner.gd`)는 `_look()` 값이 달라질 때만 그린다. 그림에 새 값을 쓰면 `_look()` 에도 넣을 것.
+- 키 안내가 보는 물건은 초당 30번 잰다(`lounge_hud.gd` LOOK_SECONDS). 벽 점수판 전구는 화면에 들어와 있을 때만 돈다.
+
+---
+
 # 2026-12-16 · 팔 검사(`character_pose_safety.gd`) 가볍게 (dev_1 커밋)
 
 - 팔 부분(위팔 · 아래팔 · 손)을 감싸는 공에 안 닿는 기둥은 미리 뺀다(`_near_capsules` → `_push`). 닿으면 예전과 같은 `_outside` 로 푼다 → **결과는 그대로**.

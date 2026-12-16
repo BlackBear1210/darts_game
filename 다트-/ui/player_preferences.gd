@@ -24,6 +24,12 @@ static var quality: int = 1
 ## 계단선 방지를 TAA(여러 장면을 겹쳐 깜빡임을 없앰)로 할지. 기본은 꺼짐 = SMAA(한 장면 안에서만 — 움직여도 번지지 않음).
 ## 2026-12-05 사용자 "다트판·좌우 안내판이 뿌옇게 보여서 어지럽다" — 아래 apply_3d_quality 설명.
 static var smooth_aa: bool = false
+## 그림자(2026-12-16): 0 끔 · 1 낮음 · 2 기본(예전 모습 그대로) · 3 높음 — 아래 SHADOW_ATLAS.
+static var shadows: int = 2
+## 프레임 제한(2026-12-16): 0 = 모니터에 맞춤(예전 그대로) · 초당 장 수 · NO_LIMIT = 제한 없음.
+const NO_LIMIT: int = -1
+const FRAME_LIMITS: Array[int] = [0, 60, 144, NO_LIMIT]
+static var frame_limit: int = 0
 ## 상호작용·착석 키(F 또는 R). 2026-10-31: Q·E 는 카드 넘기기 전용이라 E 에서 F 로 옮기고 마시기는 좌클릭이 됐다.
 static var interact_key: int = KEY_F
 ## 음성 채팅(2026-11-01). network/voice_chat.gd 가 읽는다.
@@ -51,7 +57,7 @@ static var look: Dictionary = {}
 ## 아래 가운데 키 안내 칩·카드 쓰는 법 한 줄을 보일지(2026-11-21 사용자 요청 — 배그처럼 N 키로 숨기기). 저장된다.
 static var show_key_hints: bool = true
 static var loaded: bool = false
-const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "interact_key",
+const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "shadows", "frame_limit", "interact_key",
 	"voice_enabled", "voice_mode", "voice_key", "voice_gain", "voice_sensitivity", "voice_volume", "input_device", "output_device"]
 
 static func load_saved() -> void:
@@ -73,6 +79,9 @@ static func load_saved() -> void:
 		fullscreen = bool(file.get_value("display", "fullscreen", false))
 		quality = clampi(int(file.get_value("display", "quality", 1)), 0, 2)
 		smooth_aa = bool(file.get_value("display", "smooth_aa", false))
+		shadows = clampi(int(file.get_value("display", "shadows", 2)), 0, 3)
+		frame_limit = int(file.get_value("display", "frame_limit", 0))
+		if not FRAME_LIMITS.has(frame_limit): frame_limit = 0
 		reticle_shape = clampi(int(file.get_value("display", "reticle_shape", 0)), 0, 1)
 		reticle_color = Color.from_string(str(file.get_value("display", "reticle_color", "ffe6ae")), Color("ffe6ae"))
 		reticle_color.a = 1.0
@@ -106,6 +115,9 @@ static func load_saved() -> void:
 const SCREEN_AA: Array[Viewport.ScreenSpaceAA] = [Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_SMAA, Viewport.SCREEN_SPACE_AA_SMAA]
 const MSAA: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_4X]
 const RENDER_SCALE: Array[float] = [0.65, 1.0, 1.0]
+## 그림자 단계별 그림자 그림 크기(본 화면, 픽셀)와 가장자리 다듬기. 기본 = 엔진 처음 값이라 예전과 같다. 크기 0 = 그림자를 안 그린다.
+const SHADOW_ATLAS: Array[int] = [0, 2048, 4096, 8192]
+const SHADOW_FILTER: Array[RenderingServer.ShadowQuality] = [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
 
 ## 메뉴의 3D 배경과 옷장도 경기에서 고른 렌더 해상도를 따른다. 2D 글자는 원 해상도로 남는다.
 ## turning_preview: 옷장 미리보기처럼 캐릭터가 빙글 도는 작은 화면 — TAA 잔상이 남지 않게 늘 SMAA 를 쓴다.
@@ -116,18 +128,35 @@ static func apply_3d_quality(viewport: Viewport, turning_preview: bool = false) 
 	var taa: bool = smooth_aa and quality > 0 and not turning_preview
 	viewport.use_taa = taa
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if taa else SCREEN_AA[quality]
+	# 작은 3D 화면(첫 화면 배경 · 옷장)은 엔진 처음 값이 본 화면의 절반이다 → 그 비율을 지킨다.
+	viewport.positional_shadow_atlas_size = SHADOW_ATLAS[shadows] if viewport is Window else SHADOW_ATLAS[shadows] / 2
+	RenderingServer.positional_soft_shadow_filter_set_quality(SHADOW_FILTER[shadows])
 
 
-## 화질 설정이 바뀌었는지 보는 값(화질 · TAA). 화면들이 지난 값과 다를 때만 apply_3d_quality 를 다시 부른다.
+## 화질 설정이 바뀌었는지 보는 값(화질 · TAA · 그림자). 화면들이 지난 값과 다를 때만 apply_3d_quality 를 다시 부른다.
 static func render_key() -> int:
-	return quality * 2 + int(smooth_aa)
+	return (quality * 2 + int(smooth_aa)) * SHADOW_ATLAS.size() + shadows
 
 
 static func apply() -> void:
 	apply_audio()
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	apply_frame_limit()
 	apply_devices()
+
+
+## 프레임 제한을 건다. 모니터보다 빠르게 그리려면 수직동기화를 꺼야 한다(켜 두면 모니터 주사율에서 멈춘다).
+static func apply_frame_limit() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var refresh: float = DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
+	var cap: int = frame_limit
+	# 60Hz 모니터에서 60 을 고르면 모니터에 맞춤과 같다(둘 다 걸면 가끔 한 장씩 늦는다). 주사율을 모르면 -1 이 온다.
+	if cap > 0 and absf(refresh - cap) <= 1.5: cap = 0
+	Engine.max_fps = maxi(cap, 0)
+	var sync := DisplayServer.VSYNC_ENABLED if cap == 0 or (cap > 0 and cap < refresh) else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode() != sync:
+		DisplayServer.window_set_vsync_mode(sync)
 
 ## 소리 종류별 오디오 버스(모두 Master 로 보낸다). 효과음 재생기(art/audio/sfx.gd)·주크박스·감정표현이 bus 로 고른다.
 const BUS_MUSIC: StringName = &"Music"
@@ -194,6 +223,8 @@ static func save() -> void:
 	file.set_value("display", "fullscreen", fullscreen)
 	file.set_value("display", "quality", quality)
 	file.set_value("display", "smooth_aa", smooth_aa)
+	file.set_value("display", "shadows", shadows)
+	file.set_value("display", "frame_limit", frame_limit)
 	file.set_value("display", "reticle_shape", reticle_shape)
 	file.set_value("display", "reticle_color", reticle_color.to_html(false))
 	file.set_value("display", "key_hints", show_key_hints)

@@ -45,6 +45,7 @@ const HELP := {
 	"메뉴 소리": ["메뉴와 버튼을 누를 때 나는 소리예요."],
 	"감정표현": ["감정표현을 띄울 때 나는 소리예요."],
 	"다른 창 보면 음소거": ["게임 창을 내리거나 다른 창을 보면", "게임 소리를 모두 꺼요."],
+	"프레임 제한": ["1초에 화면을 몇 장까지 그릴지 정해요.", "모니터보다 높이면 화면이 갈라져 보일 수 있어요."],
 	"음주 연출": ["술을 마시면 취해서 조준이 흔들려요."],
 	"취기": ["취했을 때 조준이 흔들리는 세기예요.", "0 = 안 흔들림 · 3 = 많이 흔들림"],
 	"라운드마다 한 잔": ["라운드마다 카드를 받을 때 모두 한 잔씩 마셔요.", "취기가 올라 조준이 더 흔들려요. 음주 연출이 켜져 있을 때만."],
@@ -387,6 +388,10 @@ func _screen() -> void:
 	_row("화질", Sign.choice(["가벼움", "기본", "높음"], Preferences.quality, func(v: int) -> void: Preferences.quality = v))
 	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.
 	_row("계단선", Sign.choice(["선명하게", "부드럽게"], int(Preferences.smooth_aa), func(v: int) -> void: Preferences.smooth_aa = v == 1))
+	_row("그림자", Sign.choice(["끔", "낮음", "기본", "높음"], Preferences.shadows, func(v: int) -> void: Preferences.shadows = v))
+	_row("프레임 제한", Sign.choice(["모니터에 맞춤", "60", "144", "없음"], Preferences.FRAME_LIMITS.find(Preferences.frame_limit), func(v: int) -> void:
+		Preferences.frame_limit = Preferences.FRAME_LIMITS[v]
+		Preferences.apply_frame_limit()))
 	_row("HUD 크기", _slider(Preferences.ui_scale * 100, 80, 130, 10, func(v: float) -> void: Preferences.ui_scale = v / 100))
 	_row("카드 효과", _switch(Preferences.visual_effects, func(v: bool) -> void: Preferences.visual_effects = v))
 	_row("움직임 줄이기", _switch(Preferences.reduced_motion, func(v: bool) -> void: Preferences.reduced_motion = v))
