@@ -391,6 +391,10 @@ func _input(event: InputEvent) -> void:
 		if _game != null and _game.close_popups():
 			get_viewport().set_input_as_handled()
 			return
+		# 첫 화면의 방 만들기·같이 하기 화면에서는 Esc 가 "뒤로"다(설정 창은 메뉴로 연다).
+		if front != null and front.visible and front.close_page():
+			get_viewport().set_input_as_handled()
+			return
 		if _account_open:
 			_account_open = false
 			_refresh_screen()

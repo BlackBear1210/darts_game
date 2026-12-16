@@ -124,9 +124,6 @@ var _result_tokens: Label
 var _result_buttons: HBoxContainer
 var _result_key: String = ""
 var _overlay: Control
-var _link_dialog: AcceptDialog
-var _url: LineEdit
-var _link_error: Label
 var _time: float = 0.0
 ## 조준 집중 정도(0 = 평소, 1 = 충전 중). 손 부채(game.gd)도 이 값을 읽어 아래로 비켜 준다.
 var _focus: float = 0.0
@@ -196,7 +193,6 @@ func _ready() -> void:
 	_choice_picker.visible = false
 	_root.add_child(_choice_picker)
 	_build_result()
-	_build_link_dialog()
 
 
 # ─────────────────────────────── 만들기 ───────────────────────────────
@@ -513,34 +509,6 @@ func _build_result() -> void:
 	column.add_child(_result_buttons)
 	Style.button(_result_buttons, "한 판 더  →", func() -> void: game.controller.restart())
 	Style.secondary(_result_buttons, "로비로 나가기", func() -> void: game.session.leave_room())
-
-
-func _build_link_dialog() -> void:
-	_link_dialog = AcceptDialog.new()
-	_link_dialog.title = "주크박스 · YouTube 링크"
-	_link_dialog.dialog_hide_on_ok = false
-	_link_dialog.min_size = Vector2i(640, 270)
-	_link_dialog.theme = Style.theme()
-	_root.add_child(_link_dialog)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 10)
-	_link_dialog.add_child(content)
-	Style.heading(content, "YouTube 링크를 붙여 넣으세요", 24)
-	_url = LineEdit.new()
-	_url.placeholder_text = "https://www.youtube.com/watch?v=…"
-	_url.max_length = 300
-	content.add_child(_url)
-	Style.label(content, "공식 플레이어가 브라우저에서 열립니다.\n각 참가자는 한 번 재생을 허용해야 소리가 나요.", 17, Style.MUTED)
-	_link_error = Style.label(content, "", 17, Style.PINK)
-	_link_dialog.confirmed.connect(func() -> void:
-		if preload("res://game/lounge/youtube_bridge.gd").video_id(_url.text).is_empty():
-			_link_error.text = "YouTube 영상 링크 형식을 확인하세요."
-			return
-		game.lounge.request("link", _url.text)
-		if game.lounge.bridge != null: game.lounge.bridge.open_player()
-		_link_dialog.hide()
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
-	_link_dialog.canceled.connect(func() -> void: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 
 
 # ─────────────────────────────── 매 프레임 ───────────────────────────────
@@ -1084,7 +1052,6 @@ func _prompt_for(focus: Dictionary) -> Array:
 		"monitor": return [[key, "방장 모니터 열기"]] if game.session.is_room_host() else [["!", "방장만 게임 규칙을 바꿀 수 있어요"]]
 		"power": return [[key, "주크박스 전원 켜기 / 끄기"]]
 		"volume": return [[key, "주크박스 볼륨 %d%% · 누를 때마다 한 단계" % roundi(float(lounge.music.volume) * 100)]]
-		"link": return [[key, "YouTube 링크 넣기"], ["B", "음악 플레이어 열기"]]
 		"prop": return [[key, "%s 잡기" % lounge.prop_name(int(focus.get("index", 0)))]]
 		# [요청 ④] 돌아다니는 손님이 든 음식·병.
 		"steal": return [[key, "손님의 %s 뺏기 · 화낼지도!" % lounge.prop_name(int(focus.get("index", 0)))]]
@@ -1144,8 +1111,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if not event is InputEventKey or not event.pressed or event.echo or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: return
 	var state: MatchState = game.controller.state
-	if event.keycode == KEY_B and game.lounge.focus(game.controller.local_peer_id).get("kind") == "link":
-		if game.lounge.bridge != null: game.lounge.bridge.open_player()
 	if event.keycode == KEY_N:
 		toggle_key_hints()
 		get_viewport().set_input_as_handled()
@@ -1218,13 +1183,6 @@ func _browse_card(me: MatchPlayer, step: int) -> void:
 	if me.hand.is_empty(): return
 	var index: int = (0 if step > 0 else me.hand.size() - 1) if me.pending_slot < 0 else posmod(me.pending_slot + step, me.hand.size())
 	game.controller.request_card("select", index)
-
-
-func open_link() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_link_error.text = ""
-	_link_dialog.popup_centered()
-	_url.grab_focus()
 
 
 func _bar(fill: Color, thickness: int) -> ProgressBar:

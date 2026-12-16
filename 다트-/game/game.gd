@@ -610,8 +610,6 @@ func _unhandled_input(event: InputEvent) -> void:
 						if session.is_room_host(): settings_requested.emit("room")
 					"power": lounge.request("power")
 					"volume": lounge.request("volume")
-					"link":
-						if lounge_hud != null: lounge_hud.open_link()
 					"claw", "gacha", "hoop": lounge.request(str(hit.kind), int(hit.get("index", 0)))
 					# 도면 v3: 종·럼주통·생맥주 통·연습 과녁·축음기 건드리기(소리 + 흔들림).
 					"touch": lounge.request("touch", int(hit.get("index", 0)))

@@ -333,8 +333,9 @@ func _build_monitor() -> void:
 
 
 ## 레트로 주크박스(2026-11-08 다시 깎음): 둥근 머리 월넛 몸통(앞에서 본 아치 모양을 깊이만큼 낸 판) + 크롬 테 +
-## 무지개 빛 전구 5개·옆 빛 관 2개(색이 천천히 돈다 — _jukebox_lights) + 노래 창 + 스피커 그릴 + 버튼 3개(전원 · 볼륨 · 링크).
-## 버튼 자리는 상호작용 좌표(focus 의 power·volume·link)와 같다. 앞면 = +Z(방 쪽).
+## 무지개 빛 전구 5개·옆 빛 관 2개(색이 천천히 돈다 — _jukebox_lights) + 노래 창 + 스피커 그릴 + 버튼 2개(전원 · 볼륨).
+## 버튼 자리는 상호작용 좌표(focus 의 power·volume)와 같다. 앞면 = +Z(방 쪽).
+## [2026-12-16 사용자 요청] YouTube 링크 넣기 버튼은 뺐다 — 노래는 자체 생성 루프만 쓴다.
 func _build_jukebox() -> void:
 	var wood := RoundKit.clay("jukebox_wood", "6a3326", 0.5)
 	var chrome := Kit.material("jukebox_chrome", "d8d8e4", 0.8)
@@ -379,7 +380,7 @@ func _build_jukebox() -> void:
 	Kit.label(self, "JukeboxTitle", "DARTY / JUKEBOX", JUKEBOX + Vector3(0, 1.9, face + 0.02), 26, Color("ffd34d"), 0.003)
 	var buttons := Kit.material("jukebox_button", "ff6b5b", 0.0, 0.6)
 	var dome := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.075, 0), Vector2(0.07, 0.03), Vector2(0.035, 0.055), Vector2(0, 0.06)]), 0.015, 3)
-	for spec in [["power", "전원", -0.48], ["volume", "볼륨", 0.0], ["link", "링크", 0.48]]:
+	for spec in [["power", "전원", -0.34], ["volume", "볼륨", 0.34]]:
 		var at: Vector3 = JUKEBOX + Vector3(float(spec[2]), 1.2, 0.42)
 		Kit.rounded_box(self, str(spec[0]) + "Plate", Vector3(0.3, 0.2, 0.1), at + Vector3(0, 0, -0.08), chrome, 0.03)
 		# 둥근 버튼(물레 깎은 돔)이 앞(+Z)을 보게 눕힌다.
@@ -578,9 +579,8 @@ func focus(peer_id: int) -> Dictionary:
 	var origin: Vector3 = actor.eye_position()
 	var forward: Vector3 = Basis(Vector3.UP, actor.rotation.y) * Basis(Vector3.RIGHT, actor.pitch) * Vector3.FORWARD
 	var candidates: Array[Dictionary] = [{"kind": "monitor", "at": MONITOR},
-		{"kind": "power", "at": JUKEBOX + Vector3(-0.48, 1.2, 0.42)},
-		{"kind": "volume", "at": JUKEBOX + Vector3(0, 1.2, 0.42)},
-		{"kind": "link", "at": JUKEBOX + Vector3(0.48, 1.2, 0.42)}]
+		{"kind": "power", "at": JUKEBOX + Vector3(-0.34, 1.2, 0.42)},
+		{"kind": "volume", "at": JUKEBOX + Vector3(0.34, 1.2, 0.42)}]
 	if _theme_id == 1:
 		candidates.append_array(Rules.focus_points())
 	else:
@@ -699,11 +699,6 @@ func _accept(sender: int, action: String, value: Variant) -> void:
 	elif action == "volume" and hit.get("kind") == "volume":
 		# 상호작용 키 한 번 = 한 단계 올리기, 가장 크면 0 으로 돌아간다(2026-10-31: 볼륨도 상호작용 키 하나로).
 		music.volume = 0.0 if float(music.volume) >= 1.0 - 0.001 else minf(1.0, snappedf(float(music.volume), VOLUME_STEP) + VOLUME_STEP)
-	elif action == "link" and hit.get("kind") == "link" and value is String:
-		var id: String = Bridge.video_id(str(value).left(300))
-		if id.is_empty(): return
-		music.video = id
-		music.playing = true
 	else: return
 	play_click()
 	session.receive_game_event.rpc("lounge_sound", {"match_id": game.controller.state.match_id})

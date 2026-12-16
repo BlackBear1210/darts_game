@@ -321,6 +321,16 @@ func _build_home() -> void:
 		_home.add_child(word)
 
 
+## Esc 로 닫을 수 있는 화면이 떠 있으면 닫는다(app/main.gd _input 이 설정 창보다 먼저 묻는다).
+## [2026-12-16 사용자 "로비에서 Esc 누르면 다른 설정이 켜진다"] 방 만들기·같이 하기 화면에서 Esc 는
+## "뒤로" 와 같아야 하는데, 아무도 받지 않아 설정 창이 대신 열렸다.
+func close_page() -> bool:
+	if _page == "home":
+		return false
+	show_home()
+	return true
+
+
 func show_home() -> void:
 	_page = "home"
 	_clear()
