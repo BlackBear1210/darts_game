@@ -1086,7 +1086,10 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 		_dart_hand.pose(maxf(shown_pull, 0.0), _throw_kick, _released_pull, reload, large, motion)
 		_dart_hand.position += tremble * _dart_hand.scale.x * 3.0
 	camera.rotation.x += FirstPersonThrow.recoil(_throw_kick) * 0.02 * motion
-	table.board.position = Vector3.UP * TableView.BOARD_CENTER.y + Vector3.FORWARD * 0.003 * _board_shake
+	# 흔들릴 때만 옮긴다 — 같은 자리라도 다시 넣으면 판 부품 약 380개의 자리를 매 프레임 새로 셈한다(2026-12-16 렉).
+	var board_at: Vector3 = Vector3.UP * TableView.BOARD_CENTER.y + Vector3.FORWARD * 0.003 * _board_shake
+	if table.board.position != board_at:
+		table.board.position = board_at
 
 
 ## [요청 ①] 투척선 알림에 이번 프레임 상태를 넣는다(보이기만 — 판정은 can_throw_from).

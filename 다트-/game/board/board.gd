@@ -182,6 +182,8 @@ var _bull_groups: Array[Node3D] = []
 var _selected_sector: int = -2
 var _choice_marks: Array[Node3D] = []
 var _shape: Dictionary = BoardChaos.rest()
+## 지금 조각·숫자를 놓아 둔 모양(빈 사전 = 다시 놓아야 함). 같은 모양이면 show_chaos 가 아무것도 옮기지 않는다.
+var _placed: Dictionary = {}
 ## 숫자 섞기 연출: 칸마다 그 숫자가 원래 있던 칸(_hop_from[칸]) · 시작 시각(초, 음수 = 연출 없음).
 var _hop_from: Array[int] = []
 var _hop_started: float = -1.0
@@ -244,6 +246,7 @@ func show_layout(data: BoardLayout) -> void:
 	_selected_sector = -2
 	_build_badges()
 	_show_values()
+	_placed = {}
 	show_chaos(_shape)
 
 
@@ -296,8 +299,10 @@ func release_victim() -> void:
 ## 아수라장 모양을 그림에 옮긴다(모든 화면에서 매 프레임). shape = BoardChaos.pose(...).
 func show_chaos(shape: Dictionary) -> void:
 	_shape = shape
-	if _spin == null:
+	# [2026-12-16 렉] 같은 자리라도 다시 넣으면 엔진이 조각 60개와 그 아래 칸·숫자 수백 개의 자리를 매 프레임 새로 셈한다.
+	if _spin == null or (shape == _placed and _hop_started < 0.0):
 		return
+	_placed = shape.duplicate()
 	_spin.rotation.z = float(shape.get("angle", 0.0))
 	var zoom := float(shape.get("scale", 1.0))
 	if not is_equal_approx(_spin.scale.x, zoom):

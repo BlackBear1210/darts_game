@@ -96,6 +96,10 @@ var _copy: Button
 var _feed: KillFeed
 var _prompt_box: HBoxContainer
 var _prompt_key: String = ""
+## 키 안내가 보는 "지금 바라보는 물건" — 후보 수십 개를 재므로 초당 30번이면 충분하다(집기 판정은 누를 때 방장이 다시 잰다).
+const LOOK_SECONDS: float = 1.0 / 30.0
+var _looked: Dictionary = {}
+var _look_at_time: float = -1.0
 var _ready_box: HBoxContainer
 var _ready_key: String = ""
 var _phase_panel: PanelContainer
@@ -895,7 +899,10 @@ func _blocked_card_reason(me: MatchPlayer) -> String:
 
 
 func _update_prompt() -> void:
-	var pairs: Array = _prompt_for(game.lounge.focus(game.controller.local_peer_id) if game.lounge != null else {})
+	if _time - _look_at_time >= LOOK_SECONDS or _look_at_time < 0.0:
+		_look_at_time = _time
+		_looked = game.lounge.focus(game.controller.local_peer_id) if game.lounge != null else {}
+	var pairs: Array = _prompt_for(_looked)
 	var room: RoomState = game.session.room
 	if not game.controller.card_test_active and room.phase == RoomState.Phase.LOBBY and game.is_seated(game.controller.local_peer_id):
 		pairs = [["Enter", "게임 참여"], ["A / D", "훔쳐보기"], ["S", "빙글빙글"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()

@@ -76,11 +76,16 @@ func build(arcade_finish: bool) -> void:
 		_cabinet.counter.show_darts(_darts_left, true)
 	else:
 		_cabinet.counter.show_caption(_counter_caption)
-	show_chaos(_shown if not _shown.is_empty() else BoardChaos.rest(), 0.0)
+	_place(_shown if not _shown.is_empty() else BoardChaos.rest())
 
 
 func show_chaos(shape: Dictionary, _delta: float) -> void:
-	if _drive == null: return
+	# 모양이 그대로면 부품을 다시 놓지 않는다(BoardView.show_chaos 와 같은 이유).
+	if _drive == null or shape == _shown: return
+	_place(shape)
+
+
+func _place(shape: Dictionary) -> void:
 	_shown = shape.duplicate()
 	_drive.show_pose(shape)
 	var move: Vector2 = shape.get("move", Vector2.ZERO)

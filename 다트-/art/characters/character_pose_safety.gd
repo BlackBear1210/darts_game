@@ -5,6 +5,7 @@ const Joints = preload("res://art/characters/character_joints.gd")
 var _rig: Skeleton3D
 var _neck: int
 var _head: int
+var _chest: int
 var _arms: Array = []
 var _capsules: Array = []
 ## 이번 프레임의 몸통·다리·소품 기둥(뼈대 좌표): 시작점 · 축 · 축 길이² · 반지름. 매 프레임 수백 번 읽어서 형이 정해진 배열로 나눠 둔다.
@@ -14,9 +15,13 @@ var _cap_length := PackedFloat64Array()
 var _cap_radius := PackedFloat64Array()
 var _legs:Array=[]
 var _model:Node3D
+var _body:MeshInstance3D
 var _physical_fall:bool=false
 static var _bounds_cache:Dictionary={}
 const NECK_LIMIT: float = 0.18
+## 몸(왕머리 · 뻗은 팔 포함)을 넉넉히 감싸는 공(뼈대 좌표, m).
+const SEEN_CENTER := Vector3(0, 1.0, 0)
+const SEEN_RADIUS: float = 2.0
 var wrist_limit: float = 1.13
 
 func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
@@ -25,14 +30,16 @@ func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 	_physical_fall=physical_fall
 	_neck=rig.find_bone("neck")
 	_head=rig.find_bone("head")
+	_chest=rig.find_bone("chest")
+	_body=model.find_child("Body",true,false) as MeshInstance3D
 	for side:String in ["L","R"]:
 		var bones:Array=[rig.find_bone("upper_arm."+side),rig.find_bone("forearm."+side),rig.find_bone("hand."+side)]
 		var points:Array=[]
-		var spheres:Array=[]
+		var boxes:Array=[]
 		for bone:int in bones:
 			points.append(_bounds(model,bone))
-			spheres.append(_box_middle(points[-1]))
-		_arms.append({"bones":bones,"points":points,"spheres":spheres})
+			boxes.append(_box(points[-1]))
+		_arms.append({"bones":bones,"points":points,"boxes":boxes})
 	var limits:Array=[["hips","spine",0.145],["spine","chest",0.17],["chest","neck",0.17],["thigh.L","shin.L",0.115],["thigh.R","shin.R",0.115]]
 	if physical_fall:
 		for c:Array in limits:c[2]=float(c[2])+0.03
@@ -42,6 +49,19 @@ func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 	for side:String in ["L","R"]:
 		var bones:Array=[rig.find_bone("thigh."+side),rig.find_bone("shin."+side),rig.find_bone("foot."+side),rig.find_bone("toe."+side)]
 		_legs.append({"bones":bones,"points":_bounds(model,bones[2],"Shoes_01")})
+
+## 지금 카메라에 이 몸이 보일 수 있는가. 자세는 매 프레임 새로 정해지므로 안 보이는 동안 검사를 건너뛰어도 다음에 보일 때 그대로다.
+## 1인칭의 내 몸은 렌더 층으로 숨겨져 있다(그림자만 남는다).
+func seen() -> bool:
+	var camera:=_rig.get_viewport().get_camera_3d()
+	if camera==null or _body==null: return true
+	if camera.cull_mask & _body.layers==0: return false
+	var place:Transform3D=_rig.global_transform
+	var center:Vector3=place*SEEN_CENTER
+	var reach:float=SEEN_RADIUS*place.basis.y.length()
+	for plane:Plane in camera.get_frustum():
+		if plane.distance_to(center)>reach: return false
+	return true
 
 func apply() -> void:
 	# 다른 체형에서 옮겨온 70도 쇄골 회전을 그대로 쓰면 소매가 귀까지 올라간다.
@@ -64,8 +84,7 @@ func apply() -> void:
 		var parent:int=_rig.get_bone_parent(_head)
 		_rig.set_bone_pose_rotation(_head,_rig.get_bone_global_pose(parent).basis.get_rotation_quaternion().inverse()*head_turn)
 	# 큰 귀가 높은 어깨를 통과하는 고개 기울기만 제한한다. 기본 얼굴/거북목은 유지한다.
-	var chest:int=_rig.find_bone("chest")
-	var expected:Quaternion=_rig.get_bone_global_pose(chest).basis.get_rotation_quaternion()*_rig.get_bone_global_rest(chest).basis.get_rotation_quaternion().inverse()*_rig.get_bone_global_rest(_head).basis.get_rotation_quaternion()
+	var expected:Quaternion=_rig.get_bone_global_pose(_chest).basis.get_rotation_quaternion()*_rig.get_bone_global_rest(_chest).basis.get_rotation_quaternion().inverse()*_rig.get_bone_global_rest(_head).basis.get_rotation_quaternion()
 	var delta:Quaternion=_rig.get_bone_global_pose(_head).basis.get_rotation_quaternion()*expected.inverse()
 	var euler:Vector3=Basis(delta).get_euler()
 	var limited:=Vector3(clampf(euler.x,-0.35,0.35),clampf(euler.y,-1.0,1.0),clampf(euler.z,-0.22,0.22))
@@ -231,26 +250,28 @@ func _outside(point:Vector3,radius:float) -> Vector3:
 			p=near+(delta/distance if distance>0.00001 else Vector3.FORWARD)*minimum
 	return p
 
-## 팔 부분 상자(_bounds 의 점들)의 가운데와 네 대각선 반쪽. 뼈 자세로 옮기면 상자를 감싸는 공이 된다(_near_capsules).
-func _box_middle(points:Array) -> Array:
+## 팔 부분 상자(_bounds 의 점들)의 가운데와 반쪽 크기.
+func _box(points:Array) -> Array[Vector3]:
 	var lower:Vector3=points[0]
 	var upper:Vector3=points[-1]
-	var half:Vector3=(upper-lower)*0.5
-	return [(lower+upper)*0.5,half,Vector3(-half.x,half.y,half.z),Vector3(half.x,-half.y,half.z),Vector3(half.x,half.y,-half.z)]
+	return [(lower+upper)*0.5,(upper-lower)*0.5]
 
 ## 이 팔 부분에 닿을 수 있는 기둥 번호. 예전에는 팔 하나에 점 40개를 모든 기둥과 쟀다(5명이면 프레임마다 4ms, 2026-12-16 측정).
-## 공에 안 닿는 기둥은 어느 점도 밀지 못하므로 빼도 결과가 똑같다.
-func _near_capsules(pose:Transform3D,sphere:Array,radius:float) -> PackedInt32Array:
-	var center:Vector3=pose*(sphere[0] as Vector3)
-	var reach:float=0.0
-	for i in range(1,5):reach=maxf(reach,(pose.basis*(sphere[i] as Vector3)).length_squared())
-	reach=sqrt(reach)+radius+0.0001
+## 상자 가운데에서 기둥 축까지 가장 짧은 방향으로 상자가 뻗은 만큼을 빼도 떨어져 있으면 어느 점도 밀지 못한다 → 빼도 결과가 똑같다.
+func _near_capsules(pose:Transform3D,box:Array[Vector3],radius:float) -> PackedInt32Array:
+	var center:Vector3=pose*box[0]
+	var half:Vector3=box[1]
+	var side_x:Vector3=pose.basis.x*half.x
+	var side_y:Vector3=pose.basis.y*half.y
+	var side_z:Vector3=pose.basis.z*half.z
 	var found:=PackedInt32Array()
 	for i in range(_cap_from.size()):
 		var a:Vector3=_cap_from[i]
 		var axis:Vector3=_cap_axis[i]
-		var limit:float=reach+_cap_radius[i]
-		if (center-a-axis*clampf((center-a).dot(axis)/_cap_length[i],0.0,1.0)).length_squared()<limit*limit:found.append(i)
+		var away:Vector3=center-a-axis*clampf((center-a).dot(axis)/_cap_length[i],0.0,1.0)
+		var distance:float=away.length()
+		# 양쪽에 distance 를 곱해 나눗셈을 없앤 식.
+		if distance*(distance-_cap_radius[i]-radius-0.0001)<absf(away.dot(side_x))+absf(away.dot(side_y))+absf(away.dot(side_z)):found.append(i)
 	return found
 
 ## 점을 밀어낼 거리. near 의 기둥에 하나도 안 닿으면 0, 하나라도 닿으면 모든 기둥으로 제대로 구한다.
@@ -276,20 +297,20 @@ func _protect_arm(arm:Dictionary) -> bool:
 	var facing:Quaternion=hand_pose.basis.get_rotation_quaternion()
 	var target:Vector3=wrist
 	# 손끝과 손바닥도 검사해 손목만 옷 밖에 있고 손끝은 안으로 들어가는 경우를 막는다.
-	var near:PackedInt32Array=_near_capsules(hand_pose,arm.spheres[2],0.012)
+	var near:PackedInt32Array=_near_capsules(hand_pose,arm.boxes[2],0.012)
 	if not near.is_empty():
 		for p:Vector3 in arm.points[2]:
 			var sample:Vector3=hand_pose*p+target-wrist
 			# 손이 한 번 밀리면 처음에 멀던 기둥에도 닿을 수 있다 → 그때부터는 모두 본다.
 			target+=_push(sample,0.012,near) if target==wrist else _outside(sample,0.012)-sample
 	var elbow_target:Vector3=_outside(elbow,0.04)
-	near=_near_capsules(upper_pose,arm.spheres[0],0.006)
+	near=_near_capsules(upper_pose,arm.boxes[0],0.006)
 	if not near.is_empty():
 		for p:Vector3 in arm.points[0]:
 			var push:Vector3=_push(upper_pose*p,0.006,near)
 			elbow_target+=push
 			target+=push*0.5
-	near=_near_capsules(fore_pose,arm.spheres[1],0.012)
+	near=_near_capsules(fore_pose,arm.boxes[1],0.012)
 	if not near.is_empty():
 		for p:Vector3 in arm.points[1]:
 			var push:Vector3=_push(fore_pose*p,0.012,near)

@@ -374,7 +374,9 @@ func _turn_body_in_chair(delta: float) -> void:
 	if in_chair:
 		var body_offset: float = wrapf(rotation.y + model_turn - chair_yaw, -PI, PI)
 		model_turn += clampf(body_offset, -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT) - body_offset
-	_model.rotation.y = model_turn
+	# 그대로면 다시 넣지 않는다(몸 · 옷 · 손패의 자리를 모두 다시 셈한다). 벡터는 32비트라 거의 같은지로 본다.
+	if not is_equal_approx(_model.rotation.y, model_turn):
+		_model.rotation.y = model_turn
 
 
 ## 이름표 왼쪽 마이크 표시(2026-11-15). GameView 가 매 프레임 넣는다.
@@ -573,7 +575,9 @@ func _landing_in() -> float:
 
 ## 조작은 방장만 넣는다. 사람은 자기 입력(GameView._accept_controls), 봇은 GameView._drive_bot 이 만든 값이다.
 func simulate(delta: float, controls: Dictionary) -> void:
-	rotation.y = float(controls.get("yaw", rotation.y))
+	var yaw: float = float(controls.get("yaw", rotation.y))
+	if not is_equal_approx(rotation.y, yaw):
+		rotation.y = yaw
 	pitch = float(controls.get("pitch", pitch))
 	crouched = bool(controls.get("crouch", false)) and not seated
 	# [요청 ⑥] 충전 정도(보이기만 — 투척 판정은 throw 요청의 timing 그대로). 쓰러져 있으면 0.
@@ -587,7 +591,9 @@ func simulate(delta: float, controls: Dictionary) -> void:
 	elif seated:
 		velocity = Vector3.ZERO
 		knockback = Vector3.ZERO
-		position = TableView.seat_spot(identity.seat)
+		var chair: Vector3 = TableView.seat_spot(identity.seat)
+		if position != chair:
+			position = chair
 	else:
 		var axis: Vector2 = controls.get("move", Vector2.ZERO)
 		var direction := Basis(Vector3.UP, rotation.y) * Vector3(axis.x, 0, axis.y)
@@ -608,8 +614,10 @@ func simulate(delta: float, controls: Dictionary) -> void:
 			velocity.y = 0
 		move_and_slide()
 		# 추가 좌표 경계는 네트워크 입력과 접촉 오차에도 경기장을 벗어나지 않게 한다(ㄱ자 방 두 칸).
-		position = TableView.clamp_floor(position)
-		position.y = maxf(position.y, 0)
+		var spot: Vector3 = TableView.clamp_floor(position)
+		spot.y = maxf(spot.y, 0)
+		if position != spot:
+			position = spot
 	update_posture()
 
 
@@ -617,10 +625,14 @@ func update_posture() -> void:
 	# 충돌 캡슐은 예전처럼 0.58배로 줄인다. 보이는 몸은 _process 의 몸짓이 따로 낮춘다.
 	var height_scale: float = 0.58 if crouched or seated else 1.0
 	# 앉아도 스툴 위라 머리 높이가 그대로다 → 숙일 때만 이름표를 내린다.
-	_label.position.y = LABEL_HEIGHT * (LOW_LABEL_RATIO if crouched else 1.0) * body_scale
+	var label_height: float = LABEL_HEIGHT * (LOW_LABEL_RATIO if crouched else 1.0) * body_scale
+	if not is_equal_approx(_label.position.y, label_height):
+		_label.position.y = label_height
+	# 자세가 바뀔 때만 캡슐을 바꾼다(값을 넣을 때마다 물리 엔진이 충돌 모양을 새로 만든다).
 	var shape := _collision.shape as CapsuleShape3D
-	shape.height = 1.7 * height_scale
-	_collision.position.y = shape.height * 0.5
+	if not is_equal_approx(shape.height, 1.7 * height_scale) or not is_equal_approx(_collision.position.y, 0.85 * height_scale):
+		shape.height = 1.7 * height_scale
+		_collision.position.y = shape.height * 0.5
 
 
 func to_motion() -> Dictionary:

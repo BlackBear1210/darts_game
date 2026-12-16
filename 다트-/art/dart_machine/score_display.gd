@@ -146,6 +146,8 @@ var _clock := 0.0
 var _tick := 0.0
 ## 차례 테두리(전구) 층 — 이 노드의 자식이라 판 위에 같은 좌표로 그려진다.
 var _bulbs: _Bulbs
+## 이 판이 지금 카메라에 들어와 있는가(엔진이 알려 준다).
+var _on_screen: VisibleOnScreenNotifier3D
 ## 전구 한 알 그림(흰 동그라미, 가장자리 1px 부드럽게). 색은 그릴 때 곱한다. 모든 점수 화면이 같이 쓴다.
 static var _disk: ImageTexture
 ## 영문 간판 글꼴(logo + 자간). 처음 한 번만 만든다.
@@ -181,6 +183,9 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float =
 	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	screen.position = at
 	parent.add_child(screen)
+	_on_screen = VisibleOnScreenNotifier3D.new()
+	_on_screen.aabb = AABB(Vector3(-dimensions.x * 0.5, -dimensions.y * 0.5, -0.05), Vector3(dimensions.x, dimensions.y, 0.1))
+	screen.add_child(_on_screen)
 
 
 ## 2D 그림판 그림을 멀리서도 지글거리지 않게 붙이는 재질(CRISP_SHADER). 남은 다트 창(dart_counter.gd)도 같이 쓴다.
@@ -229,6 +234,9 @@ func _process(delta: float) -> void:
 	_tick += delta
 	if _tick >= 1.0 / MARQUEE_FPS:
 		_tick = 0.0
+		# 등 뒤에 있는 판의 전구는 돌리지 않는다(점수가 바뀌면 _redraw 가 안 보여도 그려 둔다).
+		if _on_screen != null and not _on_screen.is_on_screen():
+			return
 		if _bulbs != null:
 			_bulbs.queue_redraw()
 		_update_surface()

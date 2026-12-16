@@ -1542,7 +1542,8 @@ func _process(delta: float) -> void:
 			if _fly_seen.has(index):
 				_fly_seen.erase(index)
 				_fly_error.erase(index)
-			visual.position = target if visual.position.distance_to(target) > 1.5 else visual.position.lerp(target, minf(1.0, delta * 20.0))
+			var spot: Vector3 = target if visual.position.distance_to(target) > 1.5 else visual.position.lerp(target, minf(1.0, delta * 20.0))
+			if visual.position != spot: visual.position = spot
 			# 내려앉으면 방장이 정한 각도로 살며시 맞춘다(따로 돌리던 각도에서 툭 바뀌지 않게).
 			if _shown_spin.has(index):
 				var settle: float = lerp_angle(float(_shown_spin[index]), spin, minf(1.0, delta * 12.0))
@@ -1550,12 +1551,15 @@ func _process(delta: float) -> void:
 				else:
 					_shown_spin[index] = settle
 					spin = settle
+		var turn := Vector3.ZERO
 		if bool(object.get("lying", false)):
-			visual.rotation = Vector3(0, float(object.slot) * 1.3, PI / 2)
+			turn = Vector3(0, float(object.slot) * 1.3, PI / 2)
 		elif object.kind == "cue" and object.position == object.home:
-			visual.rotation = Vector3(0, 0, 0.12)
-		else:
-			visual.rotation = Vector3(spin, 0, 0) if speed >= 0.0 or spin > 0.0 or _shown_spin.has(index) else Vector3.ZERO
+			turn = Vector3(0, 0, 0.12)
+		elif speed >= 0.0 or spin > 0.0 or _shown_spin.has(index):
+			turn = Vector3(spin, 0, 0)
+		# 가만히 있는 소품에는 같은 값을 다시 넣지 않는다(넣을 때마다 소품 부품 자리와 그림자를 다시 셈한다).
+		if visual.rotation != turn: visual.rotation = turn
 	# 장난 효과: 왕머리.
 	for peer_id in game.actors:
 		var view: PlayerView = game.actors[peer_id]

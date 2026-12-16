@@ -140,8 +140,10 @@ func shown_count(seat: int) -> int:
 func _process(delta: float) -> void:
 	for seat: int in _piles:
 		var pile: Pile = _piles[seat]
-		# 인원수에 맞춰 자리가 돌면(TableView.seat_spot) 더미도 같이 돈다.
-		pile.root.transform = _seat_transform(seat)
+		# 인원수에 맞춰 자리가 돌면(TableView.seat_spot) 더미도 같이 돈다. 그대로면 넣지 않는다(토큰 수십 개의 자리를 다시 셈한다).
+		var spot: Transform3D = _seat_transform(seat)
+		if pile.root.transform != spot:
+			pile.root.transform = spot
 		if pile.queue.is_empty():
 			continue
 		pile.wait -= delta

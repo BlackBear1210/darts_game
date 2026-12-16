@@ -164,7 +164,7 @@ func _process_modification() -> void:
 		_reach_right_hand(rig)
 	if tackle != null and tackle.weight > 0.001:
 		tackle.apply_bones(self)
-	if pose_safety != null:
+	if pose_safety != null and pose_safety.seen():
 		pose_safety.apply()
 	if seat_pose != null and seat_hands > 0.001:
 		seat_pose.hands(self, Vector2(1.0 - maxf(left.weight, prop_grip.card), 1.0 - maxf(right.weight, prop_grip.mug)) * seat_hands)

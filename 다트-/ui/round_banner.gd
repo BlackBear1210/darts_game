@@ -41,6 +41,8 @@ var _phase_title: String = ""
 var _phase_age: float = PHASE_SECONDS
 var _time: float = 0.0
 var _last_tick: int = -1
+## 지금 그려 둔 그림의 값(_look).
+var _drawn: Array = []
 
 
 func _ready() -> void:
@@ -65,7 +67,18 @@ func show_state(round_number: int, total_rounds: int, phase: String, seconds: fl
 	if whole <= TICK_SECONDS and whole > 0 and whole != _last_tick:
 		_last_tick = whole
 		Sfx.play(self, "tick", -10.0, 1.0 + (TICK_SECONDS - whole) * 0.08, Preferences.BUS_GAME)
-	queue_redraw()
+	# 숫자·막대가 실제로 달라질 때만 다시 그린다(2026-12-16 렉: 매 프레임 그리면 0.5ms).
+	var look: Array = _look()
+	if look != _drawn:
+		_drawn = look
+		queue_redraw()
+
+
+## 그림을 정하는 값. 단계 판이 떠 있거나 급한 초(맥박)면 매 프레임 달라진다. 막대는 반 픽셀 단위로 본다.
+func _look() -> Array:
+	var moving: bool = _left <= URGENT_SECONDS and _left > 0.0
+	return [_round, _total, _big, _phase_title, ceili(_left), _left if moving else 0.0, minf(_phase_age, PHASE_SECONDS),
+		roundi(BAR_WIDTH * 2.0 * clampf(_left / _limit, 0.0, 1.0)) if _big else 0]
 
 
 ## 단계 판이 떠 있는가(시험·다른 HUD 가 겹치지 않게 볼 때).

@@ -244,6 +244,9 @@ func _corner_items() -> void:
 
 
 func _process(delta: float) -> void:
+	# 경기 중에는 첫 화면이 안 보인다 — 매 프레임 글자색을 다시 넣지 않는다.
+	if not is_visible_in_tree() and _popups.is_empty():
+		return
 	var tip := get_node_or_null("BoardTip") as Label
 	if tip != null:
 		tip.visible = _page == "home" and _backdrop != null and not _covered
