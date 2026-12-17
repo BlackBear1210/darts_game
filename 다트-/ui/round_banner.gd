@@ -6,11 +6,14 @@ extends Control
 ##   단계 판     단계가 바뀔 때 가운데에 "카드 충전 / 2 라운드" 같은 판을 잠깐(PHASE_SECONDS).
 ## 차례·남은 다트는 다트 머신 LED·다트 창이 보여 주므로 여기에 쓰지 않는다(정보마다 한 곳만).
 ## [붙이는 법] 화면 전체 크기 Control 로 add_child 하고 매 프레임 show_state() 를 부른다(ui/lounge_hud.gd).
+## [2026-12-17 사용자 "라운드 판이랑 시간 상자도 스티커 모양으로"] 반투명 어두운 판 → 크림색 스티커(진한 갈색 테 + 아래 그림자)
+## — 차례 알림(ui/turn_hud.gd) · 메뉴 스티커 모양(ui/ui_look.gd)과 같은 색. 자리 · 크기는 그대로(차례 알림이 이 아래 끝을 쓴다).
 
 const Style = preload("res://ui/lounge_style.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const EffectIcons = preload("res://ui/effect_icons.gd")
+const Look = preload("res://ui/ui_look.gd")
 
 ## 이 초 이하면 급하다(빨강 · 맥박), 이 초부터 째깍 소리.
 const URGENT_SECONDS: float = 5.0
@@ -30,7 +33,11 @@ const BAR_WIDTH: float = 168.0
 const PHASE_TOP: float = 170.0
 const PHASE_SIZE := Vector2(460, 100)
 const PHASE_SECONDS: float = 1.8
-const URGENT := Color8(226, 104, 92)
+const URGENT := Look.TOMATO
+## 스티커 테 굵기 · 아래 그림자 · 단계 판 기울기(차례 알림과 반대쪽으로 살짝).
+const EDGE: int = 3
+const DROP: float = 4.0
+const PHASE_TILT: float = 0.03
 
 var _round: int = 1
 var _total: int = 5
@@ -43,6 +50,8 @@ var _time: float = 0.0
 var _last_tick: int = -1
 ## 지금 그려 둔 그림의 값(_look).
 var _drawn: Array = []
+## 스티커 판 모양(색 · 테 · 둥글기마다 하나).
+var _boxes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -94,46 +103,50 @@ func _draw() -> void:
 	var middle: float = size.x * 0.5
 	var heading: Font = Style.font("heading")
 	var urgent: bool = _left <= URGENT_SECONDS
-	var seconds_color: Color = URGENT if urgent else Style.CREAM
-	# 라운드 점 판.
+	var seconds_color: Color = URGENT if urgent else Look.INK
+	# 라운드 점 판: 크림색 스티커. 지난 라운드 = 옅은 잉크 · 지금 = 토마토(잉크 테) · 남은 것 = 잉크 테.
 	var dots: int = _shown_rounds()
 	var width: float = 26.0 + dots * DOT_STEP + 50.0 + (SMALL_TIMER_WIDTH if not _big else 0.0)
 	var pill := Rect2(Vector2(middle - width * 0.5, PILL_TOP), Vector2(width, PILL_HEIGHT))
-	draw_style_box(_plate(20), pill)
+	_sticker(pill, Look.PAPER, 20)
 	var center_y: float = PILL_TOP + PILL_HEIGHT * 0.5
 	for index in range(dots):
 		var dot := Vector2(pill.position.x + 26.0 + index * DOT_STEP, center_y)
 		if index < _round - 1:
-			EffectIcons.draw_diamond(self, dot, DOT, Color(EffectIcons.SOFT, 0.78))
+			EffectIcons.draw_diamond(self, dot, DOT, Color(Look.INK, 0.35))
 		elif index == _round - 1:
-			EffectIcons.draw_diamond(self, dot, DOT, EffectIcons.GOOD)
+			EffectIcons.draw_diamond(self, dot, DOT + 1.5, Look.INK)
+			EffectIcons.draw_diamond(self, dot, DOT - 1.0, Look.TOMATO)
 		else:
-			EffectIcons.draw_diamond(self, dot, DOT, Color(EffectIcons.SOFT, 0.6), false)
+			EffectIcons.draw_diamond(self, dot, DOT, Color(Look.INK, 0.7), false)
 	var count_x: float = pill.position.x + 26.0 + dots * DOT_STEP - 4.0
 	var count: String = "%d/%d" % [_round, _total] if _total > 0 else str(_round)
-	draw_string(heading, Vector2(count_x, center_y + 6), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, EffectIcons.SOFT)
+	draw_string(heading, Vector2(count_x, center_y + 7), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Look.INK)
 	if not _big:
 		var divider: float = pill.end.x - SMALL_TIMER_WIDTH
-		draw_line(Vector2(divider, PILL_TOP + 8), Vector2(divider, PILL_TOP + PILL_HEIGHT - 8), Color(EffectIcons.SOFT, 0.35), 2.0)
-		_draw_seconds(heading, Vector2(divider + SMALL_TIMER_WIDTH * 0.5, center_y + 9), 26, seconds_color, urgent)
+		draw_line(Vector2(divider, PILL_TOP + 8), Vector2(divider, PILL_TOP + PILL_HEIGHT - 8), Color(Look.INK, 0.4), 2.0)
+		_draw_seconds(heading, Vector2(divider + SMALL_TIMER_WIDTH * 0.5, center_y + 10), 28, seconds_color, urgent)
 	else:
-		# 큰 남은 초 + 얇은 막대.
+		# 큰 남은 초 + 막대: 크림색 스티커 안 잉크 숫자, 급하면 숫자 · 막대가 토마토.
 		var big := Rect2(Vector2(middle - BIG_SIZE.x * 0.5, BIG_TOP), BIG_SIZE)
-		draw_style_box(_plate(14), big)
+		_sticker(big, Look.PAPER, 16)
 		_draw_seconds(heading, Vector2(middle, BIG_TOP + 50), BIG_FONT, seconds_color, urgent)
-		var bar := Rect2(Vector2(middle - BAR_WIDTH * 0.5, BIG_TOP + 64), Vector2(BAR_WIDTH, 5))
-		draw_rect(bar, Color(1, 1, 1, 0.2))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(_left / _limit, 0.0, 1.0), bar.size.y)), URGENT if urgent else EffectIcons.GOOD)
-	# 단계 판.
+		var bar := Rect2(Vector2(middle - BAR_WIDTH * 0.5, BIG_TOP + 61), Vector2(BAR_WIDTH, 8))
+		draw_style_box(_box(Color(Look.INK, 0.16), Color.TRANSPARENT, 0, 4), bar)
+		var fill := Rect2(bar.position, Vector2(bar.size.x * clampf(_left / _limit, 0.0, 1.0), bar.size.y))
+		if fill.size.x > 1.0:
+			draw_style_box(_box(URGENT if urgent else Look.MUSTARD, Color.TRANSPARENT, 0, 4), fill)
+	# 단계 판: 머스터드색 스티커가 통 튀어나왔다가 사라진다(살짝 기울어짐).
 	if _phase_age < PHASE_SECONDS:
 		var alpha: float = clampf(_phase_age / 0.15, 0.0, 1.0) * clampf((PHASE_SECONDS - _phase_age) / 0.4, 0.0, 1.0)
-		var plate := Rect2(Vector2(middle - PHASE_SIZE.x * 0.5, PHASE_TOP), PHASE_SIZE)
-		var box: StyleBoxFlat = _plate(18)
-		box.bg_color.a *= alpha
-		box.shadow_color.a *= alpha
-		draw_style_box(box, plate)
-		_draw_centered(heading, Vector2(middle, PHASE_TOP + 58), _phase_title, 54, Color(Style.CREAM, alpha))
-		_draw_centered(heading, Vector2(middle, PHASE_TOP + 88), "%d 라운드" % _round, 19, Color(EffectIcons.SOFT, alpha))
+		var grow: float = clampf(_phase_age / 0.26, 0.0, 1.0)
+		var pop: float = 1.0 + 2.70158 * pow(grow - 1.0, 3.0) + 1.70158 * pow(grow - 1.0, 2.0)
+		var center := Vector2(middle, PHASE_TOP + PHASE_SIZE.y * 0.5)
+		draw_set_transform(center, PHASE_TILT, Vector2.ONE * lerpf(0.6, 1.0, pop))
+		_sticker(Rect2(-PHASE_SIZE * 0.5, PHASE_SIZE), Color(Look.MUSTARD, alpha), 20, alpha, 6.0)
+		_draw_centered(heading, Vector2(0, 8), _phase_title, 54, Color(Look.INK, alpha))
+		_draw_centered(heading, Vector2(0, 38), "%d 라운드" % _round, 21, Color(Look.INK, 0.72 * alpha))
+		draw_set_transform(Vector2.ZERO)
 
 
 ## 남은 초. 급하면 초가 바뀌는 순간 1.25배로 톡 커졌다 돌아온다.
@@ -148,11 +161,25 @@ func _draw_centered(font: Font, baseline_center: Vector2, text: String, font_siz
 	draw_string(font, baseline_center - Vector2(width * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
-func _plate(radius: int) -> StyleBoxFlat:
+## 스티커 판: 아래로 떨어진 잉크 그림자 + 채움 + 잉크 테두리(ui/turn_hud.gd _plate 와 같은 모양).
+func _sticker(rect: Rect2, fill: Color, radius: int, alpha: float = 1.0, drop: float = DROP) -> void:
+	draw_style_box(_box(Color(Look.INK, alpha), Color.TRANSPARENT, 0, radius), Rect2(rect.position + Vector2(0, drop), rect.size))
+	draw_style_box(_box(fill, Color(Look.INK, alpha), EDGE, radius), rect)
+
+
+func _box(fill: Color, edge: Color, border: int, radius: int) -> StyleBoxFlat:
+	var key := "%s|%s|%d|%d" % [fill.to_html(), edge.to_html(), border, radius]
+	if _boxes.has(key):
+		return _boxes[key]
+	if _boxes.size() > 48:
+		_boxes.clear()
 	var box := StyleBoxFlat.new()
-	box.bg_color = EffectIcons.PLATE
+	box.bg_color = fill
 	box.set_corner_radius_all(radius)
-	box.shadow_color = Color(0, 0, 0, 0.25)
-	box.shadow_size = 2
-	box.shadow_offset = Vector2(0, 2)
+	box.corner_detail = 8
+	box.anti_aliasing = true
+	if border > 0:
+		box.border_color = edge
+		box.set_border_width_all(border)
+	_boxes[key] = box
 	return box

@@ -16,6 +16,7 @@ signal leave_requested
 signal developer_changed(on: bool)
 const Style = preload("res://ui/lounge_style.gd")
 const Sign = preload("res://ui/sign_parts.gd")
+const Look = preload("res://ui/ui_look.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
@@ -182,6 +183,15 @@ func _ready() -> void:
 	# 설정 창이 열려 있는 동안은 방이 없어도 마이크를 열어 테스트 막대를 움직인다.
 	if _voice() != null: _voice().monitoring = true
 	_render()
+
+
+## 메뉴 모양을 바꿨다: 창 전체(제목 · 탭 · 아래 줄 · 줄)를 새 모양으로 다시 만든다. 보던 탭은 그대로.
+func _relook() -> void:
+	_tabs.clear()
+	if is_instance_valid(_root):
+		remove_child(_root)
+		_root.queue_free()
+	_ready()
 
 
 ## 방 안(라운지 · 경기)에서 연 창인가. 아래 버튼(계속하기 · 방 나가기)과 뒤 화면 흐림이 달라진다.
@@ -384,6 +394,11 @@ func _sound_changed(bus: StringName, sample: String) -> void:
 
 
 func _screen() -> void:
+	# 2026-12-17 메뉴 모양 보기(팀 의견을 모으는 동안만 — 하나로 정하면 이 줄을 지운다). 고르면 이 창이 바로 그 모양으로 다시 그려진다.
+	_row("메뉴 모양", Sign.choice(Look.NAMES, Look.current(), func(v: int) -> void:
+		if v != Preferences.ui_look:
+			Preferences.ui_look = v
+			_relook.call_deferred()))
 	_row("전체 화면", _switch(Preferences.fullscreen, func(v: bool) -> void: Preferences.fullscreen = v))
 	_row("화질", Sign.choice(["가벼움", "기본", "높음"], Preferences.quality, func(v: int) -> void: Preferences.quality = v))
 	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.
@@ -392,7 +407,8 @@ func _screen() -> void:
 	_row("프레임 제한", Sign.choice(["모니터에 맞춤", "60", "144", "없음"], Preferences.FRAME_LIMITS.find(Preferences.frame_limit), func(v: int) -> void:
 		Preferences.frame_limit = Preferences.FRAME_LIMITS[v]
 		Preferences.apply_frame_limit()))
-	_row("HUD 크기", _slider(Preferences.ui_scale * 100, 80, 130, 10, func(v: float) -> void: Preferences.ui_scale = v / 100))
+	# 2026-12-17: 처음 값이 115% 라 5 칸씩(80 ~ 130).
+	_row("HUD 크기", _slider(Preferences.ui_scale * 100, 80, 130, 5, func(v: float) -> void: Preferences.ui_scale = v / 100))
 	_row("카드 효과", _switch(Preferences.visual_effects, func(v: bool) -> void: Preferences.visual_effects = v))
 	_row("움직임 줄이기", _switch(Preferences.reduced_motion, func(v: bool) -> void: Preferences.reduced_motion = v))
 	_reticle_rows()

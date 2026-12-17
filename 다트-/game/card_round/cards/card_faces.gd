@@ -13,8 +13,23 @@ const CREAM := Color("f3e9d2")
 const BACK_RED := Color("7d2a26")
 const BRASS := Color("d7bb7f")
 
+## [2026-12-17 고친 뒤 — 설문 F "어떤 카드가 남에게 쓰는 건지 헷갈린다"] 카드 아래 체크무늬 띠 위에 "남에게 · 나에게" 스티커를 붙인다.
+## 대상은 CardCatalog.turn_rule(남의 차례에만 = 남에게 · 내 차례에만 = 나에게). 그림 파일(art/cards)은 그대로 두고 굽는 동안 위에 덧칠한다.
+## false = 붙이지 않는다(예전 그대로).
+const SIDE_STAMP: bool = true
+const STAMP_INK := Color("2e1b10")
+const STAMP_PAPER := Color("fff3d6")
+const STAMP_COLORS := {"others": Color("ef5b3c"), "mine": Color("3f9c6d")}
+## 스티커 자리(카드 그림 400×600 기준): 아래 체크무늬 띠 위, 가운데에서 조금 오른쪽 · 조금 기울여 붙인 느낌.
+const STAMP_RECT := Rect2(150, 506, 200, 74)
+const STAMP_TILT_DEGREES: float = -5.0
+## 한 프레임에 덧칠하는 카드 수(방에 들어가는 순간 한꺼번에 하면 멈칫한다 — docs/개발_주의사항_렉과_핑.md).
+const STAMPS_PER_FRAME: int = 6
+
 static var _faces: Dictionary = {}
 static var _back: Texture2D
+## 굽는 중(두 곳에서 동시에 bake 를 불러도 한 번만 굽고, 늦게 부른 쪽은 끝날 때까지 기다린다).
+static var _baking: bool = false
 
 
 ## 굵은 한글 글꼴. HUD 제목도 같이 쓴다.
@@ -39,8 +54,11 @@ static func back() -> Texture2D:
 
 ## host 아래에 SubViewport 를 잠깐 만들어 그린 뒤 텍스처로 바꾼다. 이미 구웠으면 바로 끝난다.
 static func bake(host: Node) -> void:
+	while _baking:
+		await RenderingServer.frame_post_draw
 	if _back != null:
 		return
+	_baking = true
 	var jobs: Dictionary = {}
 	for type in range(CardCatalog.count()):
 		var art: String = CardCatalog.card(type).art
@@ -49,6 +67,10 @@ static func bake(host: Node) -> void:
 		else:
 			jobs[type] = _viewport(host, _draw_face(type))
 	jobs[-1] = _viewport(host, _draw_back())
+	var stamps: Dictionary = {}
+	if SIDE_STAMP:
+		for side: String in STAMP_COLORS:
+			stamps[side] = _viewport(host, _draw_stamp(side))
 	var headless: bool = DisplayServer.get_name() == "headless"
 	if not headless:
 		# 추가한 프레임에 그려지고, 그다음 프레임에 읽는다.
@@ -69,6 +91,26 @@ static func bake(host: Node) -> void:
 		else:
 			_faces[key] = texture
 		viewport.queue_free()
+	if not stamps.is_empty():
+		var marks: Dictionary = {}
+		for side: String in stamps:
+			var viewport: SubViewport = stamps[side]
+			if not headless:
+				var mark: Image = viewport.get_texture().get_image()
+				if mark != null and not mark.is_empty():
+					mark.convert(Image.FORMAT_RGBA8)
+					marks[side] = mark
+			viewport.queue_free()
+		var done: int = 0
+		for type in range(CardCatalog.count()):
+			var side: String = CardCatalog.turn_rule(type)
+			if not marks.has(side):
+				continue
+			_faces[type] = _stamped(_faces[type], marks[side])
+			done += 1
+			if done % STAMPS_PER_FRAME == 0:
+				await RenderingServer.frame_post_draw
+	_baking = false
 
 
 ## 그림 한 장을 굽는 화면 밖 캔버스(SubViewport). content 를 담아 host 아래에 잠깐 붙인다.
@@ -109,6 +151,43 @@ static func _draw_face(type: int) -> Control:
 	title.size = plate.size
 	plate.add_child(title)
 	return root
+
+
+## "남에게 · 나에게" 스티커 한 장(카드 그림 크기의 투명한 판 위). 종이 색 글자 · 잉크 테두리 · 아래로 떨어진 잉크 그림자.
+static func _draw_stamp(side: String) -> Control:
+	var root := Control.new()
+	root.size = Vector2(SIZE)
+	var holder := Control.new()
+	holder.position = STAMP_RECT.position
+	holder.size = STAMP_RECT.size
+	holder.pivot_offset = STAMP_RECT.size * 0.5
+	holder.rotation_degrees = STAMP_TILT_DEGREES
+	root.add_child(holder)
+	holder.add_child(_panel(Vector2(0, 7), STAMP_RECT.size, STAMP_INK, 20))
+	var plate := _panel(Vector2.ZERO, STAMP_RECT.size, STAMP_COLORS[side], 20, STAMP_INK, 5)
+	holder.add_child(plate)
+	var label := _text("남에게" if side == "others" else "나에게", 44, STAMP_PAPER, STAMP_INK, 10)
+	label.size = STAMP_RECT.size
+	plate.add_child(label)
+	return root
+
+
+## 카드 그림 위에 스티커 그림을 덧칠한 새 그림. 그림을 못 읽으면 그대로 돌려준다.
+static func _stamped(texture: Texture2D, mark: Image) -> Texture2D:
+	var image: Image = texture.get_image() if texture != null else null
+	if image == null or image.is_empty():
+		return texture
+	if image.is_compressed() and image.decompress() != OK:
+		return texture
+	image.clear_mipmaps()
+	image.convert(Image.FORMAT_RGBA8)
+	var overlay: Image = mark
+	if overlay.get_size() != image.get_size():
+		overlay = mark.duplicate()
+		overlay.resize(image.get_width(), image.get_height(), Image.INTERPOLATE_BILINEAR)
+	image.blend_rect(overlay, Rect2i(Vector2i.ZERO, overlay.get_size()), Vector2i.ZERO)
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
 
 
 ## 트럼프 카드 같은 뒷면: 크림 테두리 · 짙은 빨강 · 놋쇠 격자 · 가운데 D 메달.

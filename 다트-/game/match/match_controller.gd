@@ -7,6 +7,19 @@ signal changed
 signal dart_thrown(data: Dictionary)
 ## 날아가는 다트에 궤적 카드가 걸려 꽂히는 자리가 바뀌었다. {target, remaining}
 signal dart_redirected(data: Dictionary)
+## [2026-12-17 고친 뒤] 누가 카드를 썼다(모든 화면). {caster, target, type, text} — target 0 = 사람이 아님(모두 · 판 초기화).
+## 화면이 카드가 대상에게 날아가 꽂히는 연출과 "하린 → 지우 · 딸꾹질!" 알림을 띄운다(ui/turn_hud.gd).
+signal card_played(data: Dictionary)
+
+## [2026-12-17 고친 뒤 — 플레이테스트 설문 · 바탕화면 고칠것_12가지] 예전 결정을 바꾼 것들. 팀 결정 전까지 여기 한 곳에서 되돌린다.
+## 남의 차례에 다트 던지기(2026-11-15 "라운드당 다트"). false = 던지는 사람만 좌클릭으로 다트를 던진다
+## (남의 차례 좌클릭 = 꺼내 든 카드 쓰기 · GameView). 카드 던지기 카드는 그대로 던질 수 있다.
+const OTHERS_TURN_DARTS: bool = false
+## 라운드 사이 테이블 집합(2026-10-26). false = 모이지 않고 서 있는 자리에서 바로 카드를 받는다.
+const TABLE_BETWEEN_ROUNDS: bool = false
+## 방해 시간: 차례가 시작되면 던지는 사람은 이만큼(초) 기다리고, 그동안 다른 사람이 카드를 쓴다. 0 = 없음.
+## 설문 "카드를 읽고 쓸 시간이 모자라요"(D · E · F) — 테이블 모임을 빼면 쉬는 시간이 없어져 같이 넣는다. 2초 · 3초 시험 → 시연값 2.5.
+const DISRUPT_SECONDS: float = 2.5
 
 @export var config: MatchConfig = preload("res://game/match/default_match.tres")
 
@@ -43,6 +56,10 @@ var card_test_active: bool = false
 var notice: String = ""
 var _turn_end: float = 0.0
 var _phase_end: float = 0.0
+## 방해 시간이 끝나 던지는 사람이 다트를 던질 수 있게 되는 시각(방장 시계).
+var _throw_open_at: float = 0.0
+## 손님: 방장이 마지막으로 보낸 "남은 방해 시간"(초). 받은 뒤 흐른 시간을 빼서 쓴다(disrupt_left).
+var _remote_disrupt: float = 0.0
 var _received_at: float = 0.0
 var _remote_seconds: float = 0.0
 var _pending_hit: Dictionary = {}
@@ -152,6 +169,23 @@ func start() -> void:
 		_begin_cards()
 
 
+## 남은 방해 시간(초) — 던지는 사람이 아직 못 던지고 다른 사람이 카드를 쓰는 때. 조준 단계가 아니면 0.
+func disrupt_left() -> float:
+	if state.phase != MatchState.Phase.AIMING:
+		return 0.0
+	if multiplayer.is_server():
+		return maxf(0.0, _throw_open_at - _now())
+	return maxf(0.0, _remote_disrupt - (_now() - _received_at))
+
+
+## [방장] 카드를 썼다고 모든 화면에 알린다(MatchCards._after_use). 손님은 _receive_event "card" 로 받는다.
+func announce_card(data: Dictionary) -> void:
+	data["match_id"] = state.match_id
+	if session != null:
+		session.receive_game_event.rpc("card", data)
+	card_played.emit(data)
+
+
 func remaining_seconds() -> float:
 	if multiplayer.is_server():
 		return maxf(0, (_turn_end if state.phase == MatchState.Phase.AIMING else _phase_end) - _now())
@@ -196,6 +230,8 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		_play_throw(data)
 	elif kind == "redirect":
 		_play_redirect(data)
+	elif kind == "card" and int(data.get("match_id", -1)) == state.match_id:
+		card_played.emit(data)
 
 
 func _accept_throw(sender: int, match_id: int, turn_id: int, request_id: int, aim: Vector2, charge: float) -> void:
@@ -204,7 +240,7 @@ func _accept_throw(sender: int, match_id: int, turn_id: int, request_id: int, ai
 		return
 	if sender != active.peer_id or match_id != state.match_id or turn_id != state.turn_id:
 		return
-	if state.darts_left <= 0 or _now() >= _turn_end:
+	if state.darts_left <= 0 or _now() >= _turn_end or _now() < _throw_open_at:
 		return
 	if not aim.is_finite() or not is_finite(charge) or absf(aim.x) > 20 or absf(aim.y) > 20:
 		return
@@ -234,6 +270,11 @@ func _accept_stray(sender: int, match_id: int, request_id: int, charge: float) -
 	var active := state.active_player()
 	var mine: bool = active != null and active.peer_id == sender
 	if mine and state.phase != MatchState.Phase.AIMING:
+		return
+	# [2026-12-17] 남의 차례에는 다트를 못 던진다(카드 던지기 카드만). 방해 시간에는 던지는 사람도 기다린다.
+	if not OTHERS_TURN_DARTS and not mine and not card_ready:
+		return
+	if mine and _now() < _throw_open_at and not card_ready:
 		return
 	if _card_throw(sender, charge):
 		_last_requests[sender] = request_id
@@ -293,7 +334,7 @@ func bot_throw(aim: Vector2, charge: float) -> void:
 	var active := state.active_player()
 	if active == null or not active.is_bot:
 		return
-	if state.darts_left <= 0 or _now() >= _turn_end:
+	if state.darts_left <= 0 or _now() >= _turn_end or _now() < _throw_open_at:
 		return
 	if not aim.is_finite() or not is_finite(charge) or charge < 0 or charge > 1:
 		return
@@ -600,7 +641,11 @@ func _begin_turn() -> void:
 		add_feed(feed_entry("dart", thrower, "다트가 없어 차례를 넘김"))
 		_set_phase(MatchState.Phase.SETTLING, config.settle_seconds)
 		return
-	_set_phase(MatchState.Phase.AIMING, config.turn_seconds)
+	# 방해 시간(벌칙 차례는 카드가 없어 빼고): 던질 수 있는 때를 늦추고, 그만큼 차례 시간을 늘린다.
+	var window: float = 0.0 if punishing or card_test_active else DISRUPT_SECONDS
+	_throw_open_at = _now() + window
+	_turn_end = _throw_open_at + config.turn_seconds
+	_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
 
 
 func _timeout_turn() -> void:
@@ -823,6 +868,10 @@ func _begin_table() -> void:
 	_pending_hit.clear()
 	for player in state.players:
 		player.speed_scale = 1.0
+	if not TABLE_BETWEEN_ROUNDS:
+		# [2026-12-17] 테이블에 모이지 않는다 — 서 있는 자리에서 바로 다음 라운드 카드를 받는다(테이블은 앉고 싶은 사람만).
+		_begin_cards()
+		return
 	_set_phase(MatchState.Phase.TABLE, config.table_seconds)
 
 
@@ -1055,6 +1104,7 @@ func _publish() -> void:
 	var snapshot := state.to_snapshot()
 	snapshot["config"] = config.to_snapshot()
 	snapshot["seconds"] = remaining_seconds()
+	snapshot["disrupt"] = disrupt_left()
 	snapshot["notice"] = notice
 	snapshot["chaos"] = board_ages()
 	if session != null:
@@ -1068,6 +1118,7 @@ func _receive_state(snapshot: Dictionary) -> void:
 	state = MatchState.from_snapshot(snapshot)
 	config = MatchConfig.from_snapshot(snapshot.config)
 	_remote_seconds = snapshot.seconds
+	_remote_disrupt = float(snapshot.get("disrupt", 0.0))
 	_received_at = _now()
 	notice = snapshot.notice
 	var chaos: Variant = snapshot.get("chaos", {})

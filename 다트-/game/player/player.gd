@@ -290,6 +290,7 @@ func _process(delta: float) -> void:
 	_rig.point_target = eye_position() + Basis.from_euler(Vector3(pitch, rotation.y, 0.0)) * Vector3.FORWARD * POINT_DISTANCE
 	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling)
 	_place_tackle_body()
+	_card_gesture(delta, tackling)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
 	if tagged != _peek_tagged and identity != null:
@@ -416,6 +417,63 @@ func play_tackle(seconds: float, hit_at: float = -1.0, windup: float = 0.0, miss
 
 func tackling() -> bool:
 	return _rig != null and _rig.tackle.active()
+
+
+## [2026-12-17 고친 뒤 — 설문 "누가 무슨 카드에 당했는지 몰라요"] 걸린 카드 효과를 몸짓으로 모든 화면에 보인다.
+## 어지러움 = 몸이 빙글빙글 기운다 · 졸림 = 앞으로 꾸벅꾸벅 · 딸꾹질 = 박자마다 몸이 툭 튄다 · 조작 반전 = 도리도리 떨림.
+## 경기 상태(card_effects)만 읽어 손님 화면도 같게 보인다. 태클 중에는 태클 몸짓(_place_tackle_body)이 모델을 맡는다.
+## 내 몸은 내 카메라에 안 보이므로 남들 눈에만 보인다(내 화면에는 화면 효과가 따로 있다).
+const GESTURE_DIZZY_ROLL: float = 0.12
+const GESTURE_DIZZY_PITCH: float = 0.06
+const GESTURE_DIZZY_SPEED: float = 2.4
+const GESTURE_NOD: float = 0.2
+const GESTURE_NOD_SPEED: float = 1.1
+const GESTURE_HICCUP_EVERY: float = 1.5
+const GESTURE_HICCUP_HOP: float = 0.07
+const GESTURE_SHAKE: float = 0.035
+var _gesture_time: float = 0.0
+var _gesture_on: bool = false
+
+
+func _card_gesture(delta: float, tackling: bool) -> void:
+	if identity == null or tackling or _model == null:
+		return
+	var effects: Dictionary = identity.card_effects
+	var kinds: Array = effects.get("active_kinds", [])
+	var mods: Array = effects.get("active_mods", [])
+	var dizzy: bool = kinds.has("dizzy") or kinds.has("all_dizzy") or kinds.has("body_dizzy")
+	var drowsy: bool = bool(effects.get("drowsy", false)) or kinds.has("drowsy")
+	var hiccup: bool = bool(effects.get("hiccup", false)) or mods.has("hiccup")
+	var shaky: bool = kinds.has("reverse")
+	if not (dizzy or drowsy or hiccup or shaky):
+		if _gesture_on:
+			_gesture_on = false
+			_gesture_time = 0.0
+			_model.rotation.x = 0.0
+			_model.rotation.z = 0.0
+			_model.position = Vector3.ZERO
+		return
+	_gesture_on = true
+	_gesture_time += delta
+	var t: float = _gesture_time
+	var roll: float = 0.0
+	var lean: float = 0.0
+	var hop: float = 0.0
+	if dizzy:
+		roll += sin(t * GESTURE_DIZZY_SPEED) * GESTURE_DIZZY_ROLL
+		lean += cos(t * GESTURE_DIZZY_SPEED) * GESTURE_DIZZY_PITCH
+	if drowsy:
+		# 천천히 숙였다가 퍼뜩 든다(사인 세제곱 = 숙이는 시간이 짧고 깨어 있는 시간이 길다).
+		lean -= pow(maxf(0.0, sin(t * GESTURE_NOD_SPEED)), 3.0) * GESTURE_NOD
+	if shaky:
+		roll += sin(t * 11.0) * GESTURE_SHAKE
+	if hiccup:
+		var beat: float = fmod(t, GESTURE_HICCUP_EVERY)
+		if beat < 0.22:
+			hop = sin(beat / 0.22 * PI) * GESTURE_HICCUP_HOP
+	_model.rotation.x = lean
+	_model.rotation.z = roll
+	_model.position = Vector3(0.0, hop * body_scale, 0.0)
 
 
 ## 태클 겉 값을 모델 노드에 넣는다: 가슴 점(쉬는 자세 높이 CHEST_REST)이 chest 자리로 가게 눕히고 옮긴다. 끝나면 되돌린다.

@@ -32,6 +32,9 @@ func check(value: bool, message: String) -> void:
 
 
 func _run() -> void:
+	# 2026-12-17: 이 시험은 예전 차례 규칙(내 차례에 방해 카드를 쓰면 대상은 나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
+	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
+	Catalog.turn_by_target = false
 	Preferences.reduced_motion = false
 	await _start(3, 17941)
 	var me: int = controller.local_peer_id

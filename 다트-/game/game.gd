@@ -498,7 +498,7 @@ func _sync_hand_fan() -> void:
 	var thrower: MatchPlayer = controller.state.active_player() if controller.state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT] else null
 	if me != null and thrower != null:
 		for slot in range(hand.size()):
-			if hand[slot] >= 0 and not CardCatalog.usable_on_turn(hand[slot], thrower == me): dimmed.append(slot)
+			if hand[slot] >= 0 and not controller.card_test_active and not CardCatalog.usable_on_turn(hand[slot], thrower == me): dimmed.append(slot)
 	_fan.dimmed_slots = dimmed
 	var pending_slot: int = me.pending_slot if me != null else -1
 	if pending_slot != _fan.lifted_slot:
@@ -575,6 +575,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				lounge.request("drink")
 				get_viewport().set_input_as_handled()
 				return
+			# [2026-12-17 고친 뒤] 남의 차례 좌클릭 = 꺼내 든 카드 쓰기(F 와 같다). 다트는 던지는 사람만 던진다(MatchController.OTHERS_TURN_DARTS).
+			# 다트를 던질 수 있는 동안(throw_input.enabled)은 투척 입력이 먼저 받아 여기까지 오지 않는다.
+			if event.button_index == MOUSE_BUTTON_LEFT and not throw_input.enabled and lounge_hud != null and lounge_hud.has_method("click_card"):
+				if lounge_hud.click_card():
+					get_viewport().set_input_as_handled()
+					return
 			if event.button_index == MOUSE_BUTTON_RIGHT and lounge.held(id) >= 0:
 				# 우클릭을 누르는 동안 힘을 모은다(놓을 때 던진다). 짧게 누르면 살짝 놓기.
 				_prop_charge_from = Time.get_ticks_msec() / 1000.0
@@ -753,6 +759,9 @@ func _drive_bot(actor: PlayerView, delta: float) -> void:
 	if state.phase == MatchState.Phase.AIMING:
 		controls["pull"] = clampf(1.0 - (_bot_ready_at - controller._now()) / BOT_WINDUP, 0.0, 1.0)
 	actor.simulate(delta, controls)
+	# 방해 시간에는 던지지 않고 기다린다(방장도 거부한다). 끝나면 그때부터 조준 시간을 센다.
+	if state.phase == MatchState.Phase.AIMING and controller.disrupt_left() > 0.0:
+		_bot_ready_at = maxf(_bot_ready_at, controller._now() + controller.disrupt_left() + BOT_WINDUP)
 	if state.phase == MatchState.Phase.AIMING and controller._now() >= _bot_ready_at:
 		controller.bot_throw(BotDriver.random_aim(), BotDriver.random_charge())
 		_bot_ready_at = controller._now() + BotDriver.AIM_SECONDS
@@ -1263,12 +1272,16 @@ func _process(delta: float) -> void:
 		marked_sector = int(state.active_player().card_effects.get("marked_sector", -1))
 	table.board.show_choice(marked_sector)
 	# 다트 홀 밖(라운지)에서는 조준·충전 자체를 잠근다 — 방장도 같은 조건으로 거부한다.
-	var can_aim: bool = own_turn and state.phase == MatchState.Phase.AIMING and can_throw_from(controller.local_peer_id)
+	# [2026-12-17] 방해 시간(MatchController.DISRUPT_SECONDS)에는 던지는 사람도 기다린다 — 방장도 같은 조건으로 거부한다.
+	var disrupting: bool = own_turn and controller.disrupt_left() > 0.0
+	var can_aim: bool = own_turn and state.phase == MatchState.Phase.AIMING and can_throw_from(controller.local_peer_id) and not disrupting
 	# 라운드당 다트(2026-11-15): 다트 단계에 다트가 남아 있으면 차례가 아니어도 아무 데나 던질 수 있다(점수 없음 · 사람이 맞으면 2번에 쓰러짐).
 	# 내 다트가 날아가는 중(비행·정산)에는 막는다 — 방장도 같은 조건으로 거부한다(MatchController._accept_stray).
 	var dart_phase: bool = state.phase in MatchController.DART_PHASES and not (own_turn and state.phase != MatchState.Phase.AIMING)
 	# 카드 던지기 카드가 걸려 있으면 다트가 없어도 던질 수 있다(카드가 날아간다).
-	var can_stray: bool = dart_phase and (local.identity.darts > 0 or bool(local.identity.card_effects.get("card_throw", false)))
+	# [2026-12-17] 남의 차례 다트는 MatchController.OTHERS_TURN_DARTS 가 켜져 있을 때만(지금은 꺼짐 — 좌클릭은 카드 쓰기).
+	var card_throw: bool = bool(local.identity.card_effects.get("card_throw", false))
+	var can_stray: bool = dart_phase and (card_throw or (local.identity.darts > 0 and not disrupting and (own_turn or MatchController.OTHERS_TURN_DARTS)))
 	var hands_free: bool = lounge == null or (lounge.held(controller.local_peer_id) < 0 and not lounge.is_stunned(controller.local_peer_id))
 	throw_input.enabled = (can_aim or can_stray) and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true

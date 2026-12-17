@@ -5,6 +5,10 @@ var game: GameView
 var _shots: bool = false
 var _output: String = "res://.godot/lounge_render"
 
+## 2026-12-17: 예전 차례 규칙으로 돌리기 위한 카드 목록(_run 첫 줄).
+const OldRuleCatalog = preload("res://game/card_round/rules/card_catalog.gd")
+
+
 func _initialize() -> void:
 	_shots = OS.get_cmdline_user_args().has("--render")
 	_run.call_deferred()
@@ -23,6 +27,9 @@ func capture(name: String) -> void:
 	root.get_texture().get_image().save_png(_output.path_join(name + ".png"))
 
 func _run() -> void:
+	# 2026-12-17: 이 시험은 예전 차례 규칙(방해·도움 카드를 아무 차례에나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
+	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
+	OldRuleCatalog.turn_by_target = false
 	main = load("res://app/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -94,6 +101,9 @@ func _run() -> void:
 	game.actors[1].seated = false
 	game.actors[1].position = Vector3(0, 0, TableView.THROW_LINE_Z + 0.6)
 	await physics_frame
+	# 2026-12-17: 차례 첫 방해 시간(MatchController.DISRUPT_SECONDS)에는 던지는 사람도 못 던진다 → 끝날 때까지 기다린다.
+	while game.controller.disrupt_left() > 0.0:
+		await process_frame
 	# 날아가는 다트에 쓴 궤적 카드(무거운 다트)는 꽂히는 자리를 바꾼다.
 	game.controller.request_card("select", 0)
 	await create_timer(1.3).timeout

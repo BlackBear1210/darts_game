@@ -17,6 +17,12 @@ const Style = preload("res://ui/lounge_style.gd")
 const ScoreDisplay = preload("res://art/dart_machine/score_display.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
+## 2026-12-17 메뉴 모양 보기(스티커 · 칠판 · 나무판 · 간판). 간판(NEON)이 아니면 부품마다 아래 그리기 대신 Look 의 그리기를 쓴다.
+const Look = preload("res://ui/ui_look.gd")
+## 정해진 낱말 그림(art/ui/sign/) 이름 → 글자. 간판이 아닌 모양은 그림 대신 이 글자를 그 자리에서 그린다.
+const WORDS := {"apply": "적용", "back": "뒤로", "controls": "조작", "create": "방 만들기", "dev": "개발자", "enter": "입장",
+	"join": "참가", "leave": "방 나가기", "quit": "나가기", "resume": "계속하기", "rules": "방 규칙", "screen": "화면",
+	"settings": "설정", "solo": "혼자 하기", "sound": "소리", "title": "설정", "together": "같이 하기", "voice": "음성"}
 
 const DIR := "res://art/ui/sign/"
 ## 켜진 글자 뒤 빛 번짐 색(시안 HALO).
@@ -50,6 +56,7 @@ const BLUR_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform float dim = 0.4;
+uniform vec3 tint = vec3(0.04, 0.027, 0.02);
 void fragment() {
 	vec2 px = 1.0 / vec2(textureSize(screen_tex, 0));
 	vec3 sum = vec3(0.0);
@@ -58,7 +65,7 @@ void fragment() {
 			sum += textureLod(screen_tex, SCREEN_UV + vec2(float(x), float(y)) * px * 5.0, 2.5).rgb;
 		}
 	}
-	COLOR = vec4(sum / 25.0 * dim + vec3(0.04, 0.027, 0.02), 1.0);
+	COLOR = vec4(sum / 25.0 * dim + tint, 1.0);
 }
 """
 
@@ -96,6 +103,8 @@ static func field(text: String, placeholder: String = "", secret: bool = false, 
 		box.shadow_size = 5
 		box.shadow_offset = Vector2(0, 3)
 		edit.add_theme_stylebox_override(state, box)
+	if not Look.neon():
+		Look.style_field(edit)
 	return edit
 
 
@@ -107,6 +116,9 @@ static func blur_backdrop(dim: float = 0.4) -> ColorRect:
 	var material := ShaderMaterial.new()
 	material.shader = _blur_shader()
 	material.set_shader_parameter("dim", dim)
+	if not Look.neon():
+		var tint := Look.backdrop_tint()
+		material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	blur.material = material
 	return blur
 
@@ -170,12 +182,20 @@ class Kit:
 		item.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 		item.add_theme_constant_override("shadow_offset_x", 1)
 		item.add_theme_constant_override("shadow_offset_y", 3)
+		if not Look.neon():
+			var kind := "row"
+			if color == MUTED: kind = "muted"
+			elif color == LED: kind = "accent"
+			Look.style_label(item, font_size, kind)
 		if parent != null:
 			parent.add_child(item)
 		return item
 
 	## 어두운 유리 안 7세그먼트 숫자 창(벽 점수판과 같은 숫자).
 	static func draw_led_window(canvas: CanvasItem, rect: Rect2, text: String, cells: int, digit_height: float) -> void:
+		if not Look.neon():
+			Look.draw_number(canvas, rect, text, false, false, false)
+			return
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color("0a0806")
 		box.border_color = Color("54422e")
@@ -212,6 +232,8 @@ class LitButton extends BaseButton:
 	var passive: bool = false
 	var _flick: float = -1.0
 	var _was_hovered: bool = false
+	## 간판이 아닌 모양: 마우스를 올린 뒤 흐른 초(통통 튀는 흔들림, -1 = 끝남).
+	var _pop: float = -1.0
 
 	func _init() -> void:
 		focus_mode = Control.FOCUS_NONE
@@ -230,9 +252,24 @@ class LitButton extends BaseButton:
 		var hovered := is_hovered() and not disabled and not passive
 		if hovered and not _was_hovered and light < 0.99:
 			_flick = 0.0
+			_pop = 0.0
 			Sfx.play(self, "tick", -14.0, randf_range(0.95, 1.1), Preferences.BUS_UI)
 		_was_hovered = hovered
 		var before := light
+		if not Look.neon():
+			# 깜빡이는 네온 대신 부드럽게 켜지고, 처음 0.5초는 통통 튄다(Look.begin_pop).
+			_flick = -1.0
+			light = move_toward(light, 1.0 if wants_light() else 0.0, delta * (9.0 if wants_light() else 5.0))
+			if _pop >= 0.0:
+				_pop += delta
+				if _pop > 0.6:
+					_pop = -1.0
+				queue_redraw()
+			if light != before:
+				queue_redraw()
+			elif _pop < 0.0 and not hovered and light <= 0.0 and not selected:
+				set_process(false)
+			return
 		if wants_light():
 			if _flick >= 0.0:
 				_flick += delta
@@ -264,6 +301,9 @@ class SignWord extends LitButton:
 	var _glow: Texture2D
 	## 빛 번짐 세기(제목은 조금 더).
 	var glow_gain: float = 1.0
+	## 간판이 아닌 모양에서 그릴 글자 · 크기(그림 높이에 맞춘다 — 자리 잡기가 그림 크기를 그대로 쓴다).
+	var _text: String = ""
+	var _font_size: int = 40
 
 	func _init(key: String, scale_by: float = 1.0) -> void:
 		super()
@@ -271,10 +311,27 @@ class SignWord extends LitButton:
 		_on = load(DIR + key + "_on.png")
 		_glow = load(DIR + key + "_glow.png")
 		var shown := _off.get_size() * 0.5 * scale_by
+		if not Look.neon():
+			_text = str(WORDS.get(key, key))
+			_font_size = roundi(shown.y * (0.92 if Look.current() == Look.CHALK else 0.74))
+			var font := Look.word_font()
+			var pad := Look.word_pad()
+			shown = Vector2(ceilf(font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x) + pad.x * 2.0, ceilf(font.get_height(_font_size)) + pad.y * 2.0)
 		custom_minimum_size = shown
 		size = shown
 
 	func _draw() -> void:
+		if not Look.neon():
+			var font := Look.word_font()
+			var pad := Look.word_pad()
+			var tab := toggle_mode and not passive
+			Look.begin_pop(self, size, light, _pop, Look.wobble_of(_text) * 0.03 if selected and tab else 0.0)
+			if not passive:
+				Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, selected and tab, disabled, _text)
+			var at := Vector2(pad.x, (size.y - font.get_height(_font_size)) * 0.5 + font.get_ascent(_font_size))
+			Look.draw_word(self, font, at, _text, _font_size, light, selected and tab, disabled, passive)
+			Look.end_pop(self)
+			return
 		var k := size.x / (_off.get_width() * 0.5)
 		if light > 0.01:
 			var pad := (Vector2(_glow.get_size()) - _off.get_size() * 0.5) * 0.5 * k
@@ -295,15 +352,16 @@ class SignText extends LitButton:
 	func _init(value: String, size_px: int = 28) -> void:
 		super()
 		text = value
-		font_size = size_px
+		font_size = size_px if Look.neon() else roundi(size_px * Look.text_scale())
 		_measure()
 
 	func _measure() -> void:
-		var font := Style.font("sign")
+		var font := Style.font("sign") if Look.neon() else Look.word_font()
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		if not tag.is_empty():
 			width += 10 + font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6)).x
-		custom_minimum_size = Vector2(ceilf(width) + PAD.x * 2 + 4, ceilf(font.get_height(font_size)) + PAD.y * 2)
+		var pad := PAD if Look.neon() else Look.word_pad()
+		custom_minimum_size = Vector2(ceilf(width) + pad.x * 2 + 4, ceilf(font.get_height(font_size)) + pad.y * 2)
 
 	func set_tag(value: String) -> void:
 		tag = value
@@ -311,6 +369,21 @@ class SignText extends LitButton:
 		queue_redraw()
 
 	func _draw() -> void:
+		if not Look.neon():
+			var look_font := Look.word_font()
+			var pad := Look.word_pad()
+			var arrow := text in ["‹", "›"]
+			var picked := selected and toggle_mode
+			Look.begin_pop(self, size, light, _pop, Look.wobble_of(text) * 0.03 if picked else 0.0)
+			if not arrow:
+				Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, picked, disabled, text)
+			var spot := Vector2(pad.x + 2, (size.y - look_font.get_height(font_size)) * 0.5 + look_font.get_ascent(font_size))
+			Look.draw_word(self, look_font, spot, text, font_size, light, picked, disabled)
+			if not tag.is_empty():
+				var x := spot.x + look_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
+				draw_string(look_font, Vector2(x, spot.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6), Look.text_color("muted"))
+			Look.end_pop(self)
+			return
 		var font := Style.font("sign")
 		var at := Vector2(PAD.x, (size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size))
 		var face := FACE_OFF.lerp(FACE_ON, light)
@@ -388,6 +461,8 @@ class LevelBar extends HBoxContainer:
 		plate.set_content_margin_all(8)
 		plate.content_margin_left = 10
 		plate.content_margin_right = 10
+		if not Look.neon():
+			plate = Look.track_box()
 		track.add_theme_stylebox_override("panel", plate)
 		track.custom_minimum_size = TRACK
 		track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -464,6 +539,10 @@ class LevelCell extends BaseButton:
 	func _draw() -> void:
 		var count := bar.cell_count()
 		var height := size.y * (0.35 + 0.65 * float(index + 1) / count) if bar.rising else size.y
+		if not Look.neon():
+			var preview := not bar.is_lit(index) and bar.aim >= 0 and index <= bar.aim
+			Look.draw_cell(self, Rect2(0, size.y - height, size.x, height), bar.is_lit(index), preview, bar.aim == index and not disabled)
+			return
 		var color := LED_OFF
 		if bar.is_lit(index):
 			color = LED
@@ -551,6 +630,15 @@ class LedEntry extends Control:
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)
 		var editing := _edit.has_focus()
+		if not Look.neon():
+			if editing:
+				Look.draw_number(self, rect, _edit.text, false, false, true)
+				draw_rect(Rect2(size.x - 12, (size.y - 26) * 0.5, 2.5, 26), Look.text_color("accent"))
+			elif bar.aim >= 0:
+				Look.draw_number(self, rect, bar.text_for(bar.cell_value(bar.aim)), false, true, false)
+			else:
+				Look.draw_number(self, rect, bar.text_for(bar.value), false, false, _hovered)
+			return
 		if editing:
 			Kit.draw_led_window(self, rect, _edit.text, bar.cells, 26.0)
 		elif bar.aim >= 0:
@@ -626,6 +714,10 @@ class NumberTile extends BaseButton:
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)
 		var on := owner_pick.value == number
+		if not Look.neon():
+			modulate.a = 0.45 if disabled else 1.0
+			Look.draw_number(self, rect, str(number), on, false, is_hovered() and not disabled)
+			return
 		Kit.draw_led_window(self, rect, "", 1, 26.0)
 		var digit := LED if on else (LED_OFF if disabled else TILE_DIGIT)
 		# 꺼진 8 자(유령)는 창이 이미 그렸다 → 같은 자리에 숫자만 얹는다.
@@ -718,7 +810,10 @@ class HelpMark extends Control:
 			return
 		_lit = on
 		if _label != null:
-			_label.add_theme_color_override("font_color", FACE_ON if on else ROW_TEXT)
+			if Look.neon():
+				_label.add_theme_color_override("font_color", FACE_ON if on else ROW_TEXT)
+			else:
+				_label.add_theme_color_override("font_color", Look.text_color("accent") if on else Look.text_color("row"))
 		queue_redraw()
 
 	func _show_tip() -> void:
@@ -736,7 +831,7 @@ class HelpMark extends Control:
 			glass.content_margin_right = 18
 			glass.content_margin_top = 12
 			glass.content_margin_bottom = 14
-			_tip.add_theme_stylebox_override("panel", glass)
+			_tip.add_theme_stylebox_override("panel", glass if Look.neon() else Look.tip_box())
 			_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_tip.z_index = 50
 			_tip.visible = false
@@ -744,9 +839,19 @@ class HelpMark extends Control:
 			column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			column.add_theme_constant_override("separation", 4)
 			_tip.add_child(column)
-			Kit.label(column, title, 20, LED)
+			var tip_title := Kit.label(column, title, 20, LED)
+			var tip_lines: Array[Label] = []
 			for line in lines:
-				Kit.label(column, line, 20, ROW_TEXT)
+				tip_lines.append(Kit.label(column, line, 20, ROW_TEXT))
+			if not Look.neon():
+				# 설명 창 바탕이 밝은 모양(스티커 종이)도 있어 글자 테두리 · 그림자를 걷고 창 색에 맞춘다.
+				var colors := Look.tip_colors()
+				var items: Array[Label] = [tip_title]
+				items.append_array(tip_lines)
+				for item: Label in items:
+					item.add_theme_constant_override("outline_size", 0)
+					item.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+					item.add_theme_color_override("font_color", colors[0] if item == tip_title else colors[1])
 			_host.add_child(_tip)
 		if _tip.visible:
 			return
@@ -775,6 +880,9 @@ class HelpMark extends Control:
 	func _draw() -> void:
 		var lit := _lit
 		var c := size * 0.5
+		if not Look.neon():
+			Look.draw_help(self, c, RADIUS, lit)
+			return
 		if lit:
 			draw_texture_rect(Kit.glow_dot(), Rect2(c - Vector2.ONE * RADIUS * 2.4, Vector2.ONE * RADIUS * 4.8), false, Color(GLOW, 0.35))
 		draw_circle(c, RADIUS, Color(0, 0, 0, 0.35), true, -1, true)

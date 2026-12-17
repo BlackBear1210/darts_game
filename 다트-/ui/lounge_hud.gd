@@ -35,6 +35,7 @@ const EffectIcons = preload("res://ui/effect_icons.gd")
 const CardAlert = preload("res://ui/card_alert.gd")
 const DartFormula = preload("res://ui/dart_formula.gd")
 const MatchRoster = preload("res://ui/match_roster.gd")
+const TurnHud = preload("res://ui/turn_hud.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 ## 경기 중 카드 고르기 키 안내를 보여 줄 횟수(카드를 꺼내 들 때마다 하나씩 준다).
 const CARD_HINT_TIMES: int = 3
@@ -42,6 +43,8 @@ const CARD_HINT_TIMES: int = 3
 const CARD_PANEL_RIGHT: float = 30.0
 const CARD_PANEL_BOTTOM: float = 80.0
 const CARD_PANEL_WIDTH: float = 490.0
+## 첫 판 안내(좌클릭 = 다트 / 카드)를 붙이는 라운드 수(_prompt_for).
+const FIRST_GUIDE_ROUNDS: int = 1
 ## 대상 칩 안 자리 기호: 칩 왼쪽 끝에서 기호 가운데까지(px) · 반지름.
 const TARGET_BADGE_LEFT: float = 20.0
 const TARGET_BADGE_RADIUS: float = 10.0
@@ -82,6 +85,8 @@ var _left_column: VBoxContainer
 var _phase_title: Label
 var _phase_detail: Label
 var _roster: MatchRoster
+## [2026-12-17 고친 뒤] 경기 중 점수 목록 · 차례 알림 · 카드 날리기(ui/turn_hud.gd).
+var _turns: TurnHud
 var _effect_icons: EffectIcons
 var _alert: CardAlert
 var _formula: DartFormula
@@ -184,6 +189,10 @@ func _ready() -> void:
 	_roster.name = "MatchRoster"
 	_roster.position = Vector2(22, 22)
 	_root.add_child(_roster)
+	_turns = TurnHud.new()
+	_turns.name = "TurnHud"
+	_turns.game = game
+	_root.add_child(_turns)
 	_build_room_corner()
 	_build_bottom()
 	_build_turn_popup()
@@ -317,7 +326,7 @@ func _build_card_panel() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.add_child(column)
 	_card_name = Style.heading(column, "", 34, Style.CREAM)
-	_card_line = Style.hud_label(column, "", 20, EffectIcons.SOFT)
+	_card_line = Style.hud_label(column, "", 24, EffectIcons.SOFT)
 	_choice_label = Style.hud_label(column, "", 18, Style.GOLD)
 	var chips := HBoxContainer.new()
 	chips.add_theme_constant_override("separation", 10)
@@ -330,7 +339,7 @@ func _build_card_panel() -> void:
 	chips.add_child(_card_unit)
 	# "대상" 글자(작고 흐리게) + 칩[자리 기호 · 이름] — 2026-12-03 사용자 결정: 화살표("→ 이름")보다 "대상"이 한눈에 읽힌다.
 	Style.hud_label(chips, "대상", 16, Color(EffectIcons.SOFT, 0.75))
-	_card_target = Style.hud_label(chips, "", 18, Style.CREAM)
+	_card_target = Style.hud_label(chips, "", 22, Style.CREAM)
 	_card_target.draw.connect(func() -> void:
 		if _card_target_seat >= 0:
 			EffectIcons.draw_seat_badge(_card_target, Vector2(TARGET_BADGE_LEFT, _card_target.size.y * 0.5), _card_target_seat, TARGET_BADGE_RADIUS))
@@ -538,6 +547,10 @@ func _process(delta: float) -> void:
 	if _roster.visible:
 		_roster.show_players(state.players, null if waiting else state.active_player(), game.controller.local_peer_id)
 	_left_column.position.y = _roster.position.y + _roster.size.y + LEFT_GAP if waiting else TOP
+	_turns.game = game
+	# 위 라운드 표시 아래 끝: "2 라운드" 단계 판이 떠 있으면 그 아래, 아니면 내 차례 큰 초 칸 아래(남의 차례에도 같은 자리 — 위치가 흔들리지 않게).
+	var top_clear: float = RoundBanner.PHASE_TOP + RoundBanner.PHASE_SIZE.y if _banner.phase_showing() else RoundBanner.BIG_TOP + RoundBanner.BIG_SIZE.y
+	_turns.refresh(state, game.controller.local_peer_id, Vector2(width, height), ratio, not waiting and not finished, delta, top_clear)
 	_update_turn_popup(state, width, height, delta)
 	_update_picker(state.find_player(game.controller.local_peer_id))
 	# 오른쪽 위: 방 정보 → 초대 버튼 → 킬로그.
@@ -859,7 +872,7 @@ func _blocked_card_reason(me: MatchPlayer) -> String:
 	if active == null or me.pending_card < 0: return ""
 	var kind: int = int(Catalog.card(me.pending_card).target)
 	var picked: int = _pick_target(state, me) if kind == Catalog.Target.PICK else 0
-	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, picked)
+	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, picked, game.controller.card_test_active)
 	if not context.is_empty(): return context + " · 다른 카드를 선택하세요"
 	# 효과가 걸릴 사람의 지금 효과로 중복을 본다(나 = 카드 사용자 카드, 고른 사람 = PICK, 나머지 = 던지는 사람).
 	var aimed: MatchPlayer = me if kind == Catalog.Target.CASTER else (state.find_player(picked) if kind == Catalog.Target.PICK else active)
@@ -873,7 +886,8 @@ func _update_prompt() -> void:
 	var pairs: Array = _prompt_for(_looked)
 	var room: RoomState = game.session.room
 	if not game.controller.card_test_active and room.phase == RoomState.Phase.LOBBY and game.is_seated(game.controller.local_peer_id):
-		pairs = [["Enter", "게임 참여"], ["A / D", "훔쳐보기"], ["S", "빙글빙글"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
+		# 2026-12-17: 안내 칩은 앞의 두 개만 보인다(아래 slice) → "Space 일어서기" 가 늘 잘렸다(설문). 일어서기를 둘째로 올렸다.
+		pairs = [["Enter", "게임 참여"], ["Space", "일어서기"], ["A / D", "훔쳐보기"], ["S", "빙글빙글"], ["T", "감정표현"]] + _voice_keys()
 	var stunned: bool = game.lounge != null and game.lounge.is_stunned(game.controller.local_peer_id)
 	if stunned:
 		pairs = [["✦", "잠깐 어질어질…"]]
@@ -1073,6 +1087,11 @@ func _prompt_for(focus: Dictionary) -> Array:
 	var card_keys: Array = []
 	if me != null and _card_phase(state) and not me.hand.is_empty() and me.pending_card < 0 and _card_hints_left > 0:
 		card_keys = [["휠", "카드 고르기"]]
+	# [2026-12-17 고친 뒤 — 첫 판 안내(설문 A·B·D·F 가 처음에 헤맸다)] 첫 FIRST_GUIDE_ROUNDS 라운드 동안
+	# 좌클릭이 지금 무엇인지 앞에 붙인다: 내 차례(방해 시간 뒤) = 다트 · 남의 차례 · 방해 시간 = 카드.
+	if me != null and _card_phase(state) and state.round_number <= FIRST_GUIDE_ROUNDS and state.punish_target == 0:
+		var throwing: bool = state.active_player() == me and game.controller.disrupt_left() <= 0.0
+		card_keys = [["좌클릭", "다트 던지기" if throwing else "카드 쓰기"]] + card_keys
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
 	# 카드를 들고 있으면 F 는 카드 쓰기라 "착석" 칩은 뺀다(한 키에 두 안내가 겹치지 않게).
@@ -1167,6 +1186,20 @@ func use_lifted_card() -> bool:
 	var value: int = active.peer_id if active != null else 0
 	if kind == Catalog.Target.PICK: value = _pick_target(state, me)
 	game.controller.request_card("use", value)
+	return true
+
+
+## [2026-12-17 고친 뒤] 남의 차례 좌클릭(GameView): 꺼내 든 카드가 있으면 쓴다. 없으면 "휠로 카드 고르기" 를 잠깐 띄운다.
+## 다트 단계가 아니면 false(좌클릭은 원래 하던 일 — 마우스 잡기 등 — 로 넘어간다).
+func click_card() -> bool:
+	if game == null: return false
+	var state: MatchState = game.controller.state
+	if not _card_phase(state): return false
+	if use_lifted_card(): return true
+	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
+	if me == null or me.hand.is_empty(): return false
+	_hint_toast.text = "휠로 카드 고르기"
+	_hint_toast_until = _time + HINT_TOAST_SECONDS
 	return true
 
 

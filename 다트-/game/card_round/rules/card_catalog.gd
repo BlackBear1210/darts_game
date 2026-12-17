@@ -228,8 +228,32 @@ static func target_text(type: int) -> String:
 
 ## 차례 제한(2026-11-28): "others" = 남의 차례에만(가로채기·반띵·타이머 감소), "mine" = 내 차례에만(재도전), "" = 아무 때나.
 ## 화면(손패 어둡게·카드 설명)과 방장 검사(MatchCardActions.context_problem)가 같은 값을 읽는다.
+## [2026-12-17 고친 뒤 — 설문 "내 턴에 나한테 안좋은 카드들을 쓰긴 했다"(F)] 카드에 "turn" 이 따로 없으면 대상으로 정한다:
+##   상대에게 거는 방해 카드(OPPONENT) = 남의 차례에만 · 나를 돕는 카드(SELF) = 내 차례에만. 고르는 카드(PICK) · 나(CASTER) · 모두(ALL)는 언제나.
+##   효과는 늘 지금 던지는 사람에게 걸리므로, 이러면 방해 카드를 내 차례에 써서 내가 당하는 일이 없다.
+##   turn_by_target = false 면 예전처럼 "turn" 을 적은 카드(가로채기 · 반띵 · 타이머 감소 · 재도전)만 막는다.
+##   예전 규칙(아무 차례나)을 전제로 짠 팀 시험은 시작할 때 false 로 놓고 돈다(2026-12-17 · 시험마다 한 줄).
+static var turn_by_target: bool = true
+
+
 static func turn_rule(type: int) -> String:
-	return str(CARDS[type].get("turn", "")) if type >= 0 and type < CARDS.size() else ""
+	if type < 0 or type >= CARDS.size():
+		return ""
+	var written: String = str(CARDS[type].get("turn", ""))
+	if not written.is_empty() or not turn_by_target:
+		return written
+	match int(CARDS[type].target):
+		Target.OPPONENT: return "others"
+		Target.SELF: return "mine"
+	return ""
+
+
+## 카드 앞면 · 설명판에 붙이는 짧은 대상 글(남에게 · 나에게). 고르는 카드 · 모두 카드는 빈 글자.
+static func side_text(type: int) -> String:
+	match turn_rule(type):
+		"others": return "남에게"
+		"mine": return "나에게"
+	return ""
 
 
 ## 지금 차례(내 차례인가)에 이 카드를 쓸 수 있는가 — 차례 제한만 본다.

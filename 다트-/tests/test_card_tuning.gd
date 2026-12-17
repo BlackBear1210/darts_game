@@ -25,6 +25,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# 2026-12-17: 아래 _aim_then_use 등은 예전 차례 규칙(방해 카드를 내 차례에도)을 전제로 짰다 → 새 규칙은 _turn_rules 에서만 켜서 본다.
+	Catalog.turn_by_target = false
 	_half_and_steal()
 	_turn_rules()
 	_hiccup_rhythm()
@@ -67,7 +69,15 @@ func _turn_rules() -> void:
 		_check(not Catalog.turn_text(type).is_empty(), "%s 카드 설명에 차례 제한 글" % id)
 	var retry: int = Catalog.type_of("retry")
 	_check(Catalog.usable_on_turn(retry, true) and not Catalog.usable_on_turn(retry, false), "재도전은 내 차례에만")
-	_check(Catalog.usable_on_turn(Catalog.type_of("wind"), true) and Catalog.usable_on_turn(Catalog.type_of("wind"), false), "바람은 아무 차례나")
+	_check(Catalog.usable_on_turn(Catalog.type_of("wind"), true) and Catalog.usable_on_turn(Catalog.type_of("wind"), false), "바람은 아무 차례나(예전 규칙)")
+	# 2026-12-17 고친 뒤: "turn" 을 적지 않은 카드는 대상으로 차례가 정해진다(남에게 = 남의 차례 · 나에게 = 내 차례 · 고르기/모두/나 = 언제나).
+	Catalog.turn_by_target = true
+	_check(not Catalog.usable_on_turn(Catalog.type_of("wind"), true) and Catalog.usable_on_turn(Catalog.type_of("wind"), false), "새 규칙: 바람(남에게)은 남의 차례에만")
+	_check(Catalog.usable_on_turn(Catalog.type_of("power_up"), true) and not Catalog.usable_on_turn(Catalog.type_of("power_up"), false), "새 규칙: 투척 힘 증가(나에게)는 내 차례에만")
+	_check(Catalog.usable_on_turn(Catalog.type_of("big_head"), true) and Catalog.usable_on_turn(Catalog.type_of("big_head"), false), "새 규칙: 왕머리(고르기)는 아무 차례나")
+	_check(Catalog.side_text(Catalog.type_of("wind")) == "남에게" and Catalog.side_text(Catalog.type_of("power_up")) == "나에게", "새 규칙: 카드 스티커 글")
+	_check(Catalog.turn_rule(Catalog.type_of("steal")) == "others" and Catalog.turn_rule(Catalog.type_of("retry")) == "mine", "적어 둔 turn 이 먼저다")
+	Catalog.turn_by_target = false
 	# '나에게' 카드 안내는 "지금 던지는 사람"이어야 한다(예전 "대상: 나").
 	_check("지금 던지는 사람" in Catalog.target_text(Catalog.type_of("random_math")), "나에게 카드 대상 = 지금 던지는 사람")
 	_check("나도" in Catalog.target_text(Catalog.type_of("big_head")), "왕머리는 나도 고를 수 있다고 적는다")

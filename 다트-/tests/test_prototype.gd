@@ -180,6 +180,7 @@ func _run() -> void:
 	_game.controller.state.turn_index = 0
 	_game.controller._refill_darts()
 	_game.controller._begin_turn()
+	_game.controller._throw_open_at = 0.0  # 2026-12-17: 방해 시간(DISRUPT_SECONDS)을 건너뛰고 바로 던진다 — 여기는 투척·마감 규칙 검사다.
 	assert(not local.seated)
 	# 라운지(테이블 쪽)에서는 방장이 투척을 거부한다 — 다트 홀로 들어와야 던질 수 있다.
 	local.position = TableView.SEATS[local.identity.seat]
@@ -216,6 +217,7 @@ func _run() -> void:
 	assert(_game.controller.state.find_player(1).score == 150)
 	_game.controller._refill_darts()
 	_game.controller._begin_turn()
+	_game.controller._throw_open_at = 0.0  # 2026-12-17: 방해 시간(DISRUPT_SECONDS)을 건너뛰고 바로 던진다 — 여기는 투척·마감 규칙 검사다.
 	_game.controller._turn_end = _game.controller._now()
 	_game.controller.submit_throw(Vector2.ZERO, 1)
 	assert(_game.controller.state.phase == MatchState.Phase.AIMING)
@@ -225,6 +227,7 @@ func _run() -> void:
 	assert(_game.controller.state.find_player(1).score == 150)
 	_game.controller._refill_darts()
 	_game.controller._begin_turn()
+	_game.controller._throw_open_at = 0.0  # 2026-12-17: 방해 시간(DISRUPT_SECONDS)을 건너뛰고 바로 던진다 — 여기는 투척·마감 규칙 검사다.
 	_game.controller._turn_end = _game.controller._now() + 0.1
 	_game.controller.submit_throw(Vector2.ZERO, 1)
 	_game.controller._turn_end = _game.controller._now() - 1
@@ -232,48 +235,65 @@ func _run() -> void:
 	assert(_game.controller.state.phase == MatchState.Phase.FLIGHT)
 	await create_timer(1.2).timeout
 	assert(_game.controller.state.find_player(1).score == 200)
-	# 라운드 사이 테이블 집합: 제한시간 안에 앉지 않으면 자동 착석 + 다음 라운드 슬로우. 봇은 늘 앉아 있다.
-	var controller := _game.controller
-	controller.config.table_seconds = 0.3
-	# 집합 뒤에도 카드 나눠 주기를 거치므로 그 시간도 짧게 둔다.
-	controller.config.card_seconds = 0.1
-	controller.state.turn_index = 3
-	controller.state.round_number = 1
-	controller._refill_darts()
-	controller._begin_turn()
-	controller._timeout_turn()
-	controller._advance_turn()
-	assert(controller.state.phase == MatchState.Phase.TABLE and controller.state.round_number == 2)
-	assert(controller.state.turn_index == 0 and not local.seated)
-	await create_timer(0.7).timeout
-	assert(controller.state.phase == MatchState.Phase.AIMING and local.seated)
-	assert(local.position == TableView.SEATS[local.identity.seat])
-	assert(controller.state.find_player(1).speed_scale == controller.config.slow_speed_scale)
-	for bot in bots:
-		assert(bot.identity.speed_scale == 1.0)
-	assert("지각" in controller.notice and "[슬로우]" in _hud._score.text)
-	# 슬로우는 방장의 실제 이동 속도에 적용된다.
-	_game.request_seat()
-	assert(not local.seated)
-	_game.send_controls(Vector2(1, 0), 0, 0, false, false)
-	await physics_frame
-	await physics_frame
-	assert(is_equal_approx(Vector2(local.velocity.x, local.velocity.z).length(), PlayerView.SPEED * controller.config.slow_speed_scale))
-	_game.send_controls(Vector2.ZERO, 0, 0, false, false)
-	# 다음 집합이 시작되면 슬로우가 풀리고, 전원 앉아 있으면 기다리지 않고 바로 다음 라운드다.
-	_game.force_seat(1)
-	controller.state.turn_index = 3
-	controller._refill_darts()
-	controller._begin_turn()
-	controller._timeout_turn()
-	controller._advance_turn()
-	assert(controller.state.find_player(1).speed_scale == 1.0)
-	controller._process(0)
-	# 집합이 닫히면 카드 나눠 주기 → 그 시간이 지나야 다트다.
-	assert(controller.state.phase == MatchState.Phase.CARDS)
-	await create_timer(0.15).timeout
-	controller._process(0)
-	assert(controller.state.phase == MatchState.Phase.AIMING and controller.state.round_number == 3)
+	# 2026-12-17: 라운드 사이 테이블 집합은 MatchController.TABLE_BETWEEN_ROUNDS 로 켜고 끈다(지금 시연값 = 끔).
+	# 켜져 있을 때만 예전 집합 · 지각 슬로우 검사를 하고, 꺼져 있으면 라운드가 끝나자마자 카드 나눠 주기로 가는지 본다.
+	if MatchController.TABLE_BETWEEN_ROUNDS:
+		# 라운드 사이 테이블 집합: 제한시간 안에 앉지 않으면 자동 착석 + 다음 라운드 슬로우. 봇은 늘 앉아 있다.
+		var controller := _game.controller
+		controller.config.table_seconds = 0.3
+		# 집합 뒤에도 카드 나눠 주기를 거치므로 그 시간도 짧게 둔다.
+		controller.config.card_seconds = 0.1
+		controller.state.turn_index = 3
+		controller.state.round_number = 1
+		controller._refill_darts()
+		controller._begin_turn()
+		controller._timeout_turn()
+		controller._advance_turn()
+		assert(controller.state.phase == MatchState.Phase.TABLE and controller.state.round_number == 2)
+		assert(controller.state.turn_index == 0 and not local.seated)
+		await create_timer(0.7).timeout
+		assert(controller.state.phase == MatchState.Phase.AIMING and local.seated)
+		assert(local.position == TableView.SEATS[local.identity.seat])
+		assert(controller.state.find_player(1).speed_scale == controller.config.slow_speed_scale)
+		for bot in bots:
+			assert(bot.identity.speed_scale == 1.0)
+		assert("지각" in controller.notice and "[슬로우]" in _hud._score.text)
+		# 슬로우는 방장의 실제 이동 속도에 적용된다.
+		_game.request_seat()
+		assert(not local.seated)
+		_game.send_controls(Vector2(1, 0), 0, 0, false, false)
+		await physics_frame
+		await physics_frame
+		assert(is_equal_approx(Vector2(local.velocity.x, local.velocity.z).length(), PlayerView.SPEED * controller.config.slow_speed_scale))
+		_game.send_controls(Vector2.ZERO, 0, 0, false, false)
+		# 다음 집합이 시작되면 슬로우가 풀리고, 전원 앉아 있으면 기다리지 않고 바로 다음 라운드다.
+		_game.force_seat(1)
+		controller.state.turn_index = 3
+		controller._refill_darts()
+		controller._begin_turn()
+		controller._timeout_turn()
+		controller._advance_turn()
+		assert(controller.state.find_player(1).speed_scale == 1.0)
+		controller._process(0)
+		# 집합이 닫히면 카드 나눠 주기 → 그 시간이 지나야 다트다.
+		assert(controller.state.phase == MatchState.Phase.CARDS)
+		await create_timer(0.15).timeout
+		controller._process(0)
+		assert(controller.state.phase == MatchState.Phase.AIMING and controller.state.round_number == 3)
+	else:
+		var flow := _game.controller
+		flow.config.card_seconds = 0.1
+		flow.state.turn_index = 3
+		flow.state.round_number = 1
+		flow._refill_darts()
+		flow._begin_turn()
+		flow._timeout_turn()
+		flow._advance_turn()
+		assert(flow.state.phase == MatchState.Phase.CARDS and flow.state.round_number == 2, "테이블 집합 없이 바로 카드 나눠 주기")
+		assert(flow.state.find_player(1).speed_scale == 1.0, "모이지 않으니 지각 슬로우도 없다")
+		await create_timer(0.15).timeout
+		flow._process(0)
+		assert(flow.state.phase == MatchState.Phase.AIMING and flow.state.round_number == 2)
 	# 마지막 차례 이탈은 다음 라운드 첫 차례가 되고, 종료 후 이탈은 경기를 재개하지 않는다.
 	var room: RoomState = _main.get_node("NetworkSession").room
 	_game.controller.state.turn_index = 3

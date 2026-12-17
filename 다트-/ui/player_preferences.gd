@@ -13,7 +13,8 @@ static var emote_volume: float = 0.8
 static var mute_unfocused: bool = false
 ## 지금 게임 창이 앞에 있는가(app/main.gd 가 창 알림으로 바꾼다). 저장하지 않는다.
 static var window_focused: bool = true
-static var ui_scale: float = 1.0
+## [2026-12-17 고친 뒤 — 설문 F "너무 다 작다" · E "대상 표시가 작다"] 처음 값 100% → 115%. 이미 저장한 사람은 저장값 그대로.
+static var ui_scale: float = 1.15
 static var sensitivity: float = 1.0
 static var reticle_shape: int = 0
 static var reticle_color: Color = Color("ffe6ae")
@@ -56,6 +57,9 @@ static var voice_people: Dictionary = {}
 static var look: Dictionary = {}
 ## 아래 가운데 키 안내 칩·카드 쓰는 법 한 줄을 보일지(2026-11-21 사용자 요청 — 배그처럼 N 키로 숨기기). 저장된다.
 static var show_key_hints: bool = true
+## 메뉴 모양 보기(2026-12-17 팀 의견 "UI 가 너무 미래적"): 0 스티커 · 1 칠판 · 2 나무판 · 3 간판(12-11 섞은 안). ui/ui_look.gd.
+## 팀이 하나로 정하면 이 값과 설정 줄을 지운다.
+static var ui_look: int = 0
 static var loaded: bool = false
 const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "shadows", "frame_limit", "interact_key",
 	"voice_enabled", "voice_mode", "voice_key", "voice_gain", "voice_sensitivity", "voice_volume", "input_device", "output_device"]
@@ -72,7 +76,7 @@ static func load_saved() -> void:
 		ui_sfx = clampf(float(file.get_value("audio", "ui_sfx", 0.7)), 0, 1)
 		emote_volume = clampf(float(file.get_value("audio", "emote", 0.8)), 0, 1)
 		mute_unfocused = bool(file.get_value("audio", "mute_unfocused", false))
-		ui_scale = clampf(float(file.get_value("display", "ui_scale", 1.0)), 0.8, 1.3)
+		ui_scale = clampf(float(file.get_value("display", "ui_scale", 1.15)), 0.8, 1.3)
 		sensitivity = clampf(float(file.get_value("display", "sensitivity", 1.0)), 0.3, 2.0)
 		visual_effects = bool(file.get_value("display", "visual_effects", true))
 		reduced_motion = bool(file.get_value("display", "reduced_motion", false))
@@ -101,6 +105,7 @@ static func load_saved() -> void:
 		var saved_look: Variant = file.get_value("outfit", "look", {})
 		if saved_look is Dictionary: look = saved_look
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
+		ui_look = clampi(int(file.get_value("display", "ui_look", 0)), 0, 3)
 	apply()
 
 ## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검 → 2026-12-05 다시 고침).
@@ -228,6 +233,7 @@ static func save() -> void:
 	file.set_value("display", "reticle_shape", reticle_shape)
 	file.set_value("display", "reticle_color", reticle_color.to_html(false))
 	file.set_value("display", "key_hints", show_key_hints)
+	file.set_value("display", "ui_look", ui_look)
 	file.set_value("keys", "interact", interact_key)
 	file.set_value("voice", "enabled", voice_enabled)
 	file.set_value("voice", "mode", voice_mode)

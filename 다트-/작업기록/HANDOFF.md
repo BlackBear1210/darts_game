@@ -1,3 +1,16 @@
+# 2026-12-17 · 메뉴 모양 · 경기 규칙 스위치 · 스티커 HUD (dev_1 커밋)
+
+- **메뉴 모양**은 `ui/ui_look.gd` 한 곳(`current()` · `neon()`). `ui/sign_parts.gd` 부품은 `Look.neon()` 이 아니면 Look 그리기로 간다 — 새 부품을 만들면 두 갈래 다 그릴 것.
+  팀이 하나로 정하면 설정 "메뉴 모양" 줄(`settings_panel.gd _screen`)을 빼고 나머지 모양을 지운다.
+- **경기 규칙 스위치**(`match_controller.gd` 위쪽 상수): `OTHERS_TURN_DARTS` · `TABLE_BETWEEN_ROUNDS` · `DISRUPT_SECONDS`, 카드 차례 `CardCatalog.turn_by_target`.
+  방해 시간 동안은 `_accept_throw` · `bot_throw` · `_accept_stray` 가 거절한다. 시험에서 바로 던지려면 `_begin_turn()` 뒤 `_throw_open_at = 0.0`.
+  카드 효과만 보는 시험은 `Catalog.turn_by_target = false` 로 예전 차례 규칙을 고정해 둔다(test_card_plan 등).
+- **카드 알림**은 `MatchController.announce_card()` → 신호 `card_played` + 방장 "card" 이벤트. 화면은 `ui/turn_hud.gd` 가 그린다.
+- **왼쪽 위 흐린 판**(`TurnHud` 자식 `ScoreFrost`)은 화면 복사 셰이더라 경기 중 계속 켜져 있다. 프레임을 잴 때 이것도 넣어서 볼 것.
+- `round_banner.gd` 는 그리기만 스티커로 바뀌었다. 자리 상수는 그대로 — `TurnHud` 차례 판이 `PHASE_TOP + PHASE_SIZE.y` / `BIG_TOP + BIG_SIZE.y` 아래에 선다.
+
+---
+
 # 2026-12-16 · 그림자 · 프레임 제한 설정
 
 - 값과 적용은 `ui/player_preferences.gd`(shadows · frame_limit · apply_frame_limit), 줄은 `ui/settings_panel.gd` `_screen`.

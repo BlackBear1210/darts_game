@@ -165,6 +165,9 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 	# 쓰는 순간 결과가 나오는 카드·무작위 값·판 초기화는 다른 곳에 안 보이므로 "card" 로 남긴다(2026-12-03 HUD 시안).
 	var plain: bool = card_text == str(data.big)
 	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
+	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 카드가 날아가 꽂히는 연출 · 알림(ui/turn_hud.gd).
+	var aimed: int = 0 if result.has("wiped") or effect.target < 0 else peers[effect.target]
+	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text})
 	_apply_now(effect)
 	if str(data.effect) == "random_card":
 		_random_card(player, seat, value)
@@ -217,7 +220,7 @@ func _use(seat: int, type: int, value: int) -> Dictionary:
 		return {}
 	if str(Catalog.card(type).effect) == "retry" and peers[seat] != controller.state.active_player().peer_id:
 		return {}
-	if not Actions.context_problem(type, peers[seat], controller.state, peers[target]).is_empty():
+	if not Actions.context_problem(type, peers[seat], controller.state, peers[target], _any_turn or controller.card_test_active).is_empty():
 		return {}
 	if not duplicate_reason(type, modifiers(peers[target]), peers[seat]).is_empty():
 		return {}
@@ -426,6 +429,10 @@ func disrupt(peer_id: int) -> String:
 ## [개발자 모드] 손패와 상관없이 카드 한 장을 바로 쓴다(방장 전용 치트, ui/settings_panel.gd 의 카드 시험대).
 ## 진짜 사용 경로(_use → _after_use)를 그대로 지나므로 시험대에서 본 것이 경기에서 보는 것과 같다.
 ## 돌려주는 글자: 빈 글자 = 썼음, 아니면 못 쓴 이유.
+## developer_play 가 _use 를 부르는 동안만 true(차례 제한을 건너뛴다).
+var _any_turn: bool = false
+
+
 func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	var seat: int = peers.find(peer_id)
 	var player: MatchPlayer = controller.state.find_player(peer_id)
@@ -440,7 +447,10 @@ func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	var card = rules.new_card(type)
 	rules.place(seat, free[0], card)
 	rules.lift(seat, free[0], controller._now())
+	# 개발자 카드는 차례 제한(CardCatalog.turn_rule)을 보지 않는다 — 내 차례에 방해 카드를 나에게 걸어 보는 도구다.
+	_any_turn = true
 	var result: Dictionary = _use(seat, type, target_peer)
+	_any_turn = false
 	if result.is_empty():
 		rules._remove_card(seat, card)
 		_sync()

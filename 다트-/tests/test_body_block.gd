@@ -52,6 +52,12 @@ func _run() -> void:
 	controller._phase_end = controller._now()
 	await create_timer(0.2).timeout
 	assert(controller.state.phase == MatchState.Phase.AIMING and controller.state.active_player().peer_id == 1)
+	# 2026-12-17: 차례 첫 방해 시간(MatchController.DISRUPT_SECONDS)에는 던지는 사람도 못 던진다 → 끝날 때까지 기다린다.
+	# 기다리는 동안 봇이 방해 카드를 쓰지 않게 먼저 막는다(바람 등이 걸리면 궤적이 바뀐다).
+	for peer: int in controller.cards._bot_plans.keys():
+		controller.cards._bot_plans[peer] = -1.0
+	while controller.disrupt_left() > 0.0:
+		await process_frame
 	var local := game.actors[1] as PlayerView
 	local.position = Vector3(0, 0, TableView.THROW_LINE_Z + 0.4)
 	await physics_frame

@@ -40,6 +40,9 @@ func _math(rules: Rules, add: float, multiplier: float, label: String) -> void:
 
 
 func _run() -> void:
+	# 2026-12-17: 이 시험은 예전 차례 규칙(방해·도움 카드를 아무 차례에나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
+	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
+	Catalog.turn_by_target = false
 	var rules := _rules()
 	_math(rules, -8, 1, "−8")
 	_math(rules, 0, 3, "×3")

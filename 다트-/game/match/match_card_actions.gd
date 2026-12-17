@@ -29,7 +29,8 @@ func _init(owner) -> void:
 
 
 ## 이 카드를 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). caster = 쓰는 사람, target = Tab 으로 고른 사람(PICK 카드만).
-static func context_problem(type: int, caster: int, state: MatchState, target: int = 0) -> String:
+## any_turn = 차례 제한을 보지 않는다(개발자 카드 · 혼자 카드 시험 — 나 혼자 던지므로 남에게 카드도 나에게 걸어 본다, 2026-12-17).
+static func context_problem(type: int, caster: int, state: MatchState, target: int = 0, any_turn: bool = false) -> String:
 	if type < 0 or type >= Catalog.count():
 		return ""
 	var data: Dictionary = Catalog.card(type)
@@ -40,8 +41,8 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 	var mine: bool = active.peer_id == caster
 	var aiming: bool = state.phase == MatchState.Phase.AIMING
 	# 차례 제한은 카드 목록의 "turn" 한 곳에서 온다(손패를 어둡게 하는 화면 안내와 같은 값, 2026-11-28).
-	if Catalog.turn_rule(type) == "others" and mine: return "내 차례에는 쓸 수 없어요"
-	if Catalog.turn_rule(type) == "mine" and not mine: return "내 차례에만 쓸 수 있어요"
+	if Catalog.turn_rule(type) == "others" and mine and not any_turn: return "내 차례에는 쓸 수 없어요"
+	if Catalog.turn_rule(type) == "mine" and not mine and not any_turn: return "내 차례에만 쓸 수 있어요"
 	match str(data.effect):
 		"timer_cut":
 			if not aiming: return "조준 중일 때만 쓸 수 있어요"
