@@ -102,6 +102,9 @@ const CANCEL_DIP: float = 0.35
 ## 가리키기: 진행이 여기까지면 다트를 든 손을 이만큼(m) 내리고, 그 뒤로 가리키는 손을 올린다(다트가 눈앞에서 뿅 사라지지 않게).
 const POINT_SWAP: float = 0.4
 const POINT_LOWER: float = 0.45
+## [2026-12-18 에임 흔들림] 1인칭 3D 손의 tremble 값 1 = 화면 높이 / 이 값(px) — art/characters/first_person_hand_view.gd animate 의 약속.
+## 흔들린 조준점 픽셀(DartThrowController.sway_offset)을 이 단위로 바꿔 손도 같은 만큼 옮긴다.
+const HAND_SHIFT_SCREEN: float = 923.0
 ## 걸음 들썩임(마인크래프트처럼 아주 작게): 걸은 1m 당 위상(한 걸음 약 0.75m 에 반 바퀴) · 좌우 · 위아래 폭(m).
 const BOB_PER_METER: float = 4.2
 const BOB_SIDE: float = 0.010
@@ -1087,7 +1090,9 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	elif _hand.visible:
 		# 비행 중에는 입력이 잠겨도 여분이 있으면 0.52초부터 다음 다트를 들어 올린다.
 		var next_dart: bool = me.darts > 0 if _throw_kick > 0.0 else reload
-		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble, carry,
+		# 에임 흔들림: 다트를 쥔 손이 조준점과 같이 떠다닌다(놓을 때 다트 촉 자리 release_start 도 따라간다).
+		var sway: Vector2 = throw_input.sway_offset() * HAND_SHIFT_SCREEN / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble + sway, carry,
 			_walk_bob(delta, motion) + Vector3.DOWN * POINT_LOWER * smoothstep(0.0, POINT_SWAP, pointing))
 	elif _dart_hand.visible:
 		_dart_hand.pose(maxf(shown_pull, 0.0), _throw_kick, _released_pull, reload, large, motion)
@@ -1313,7 +1318,7 @@ func _process(delta: float) -> void:
 		actor.aiming = turn and (BotDriver.arrived(actor.position, BotDriver.throw_spot()) if actor.identity.is_bot else TableView.in_throw_zone(actor.position))
 		actor.carrying_dart = _carries_dart(actor)
 	if throw_input.enabled:
-		throw_input.aim = throw_input.aim_at(get_viewport().get_visible_rect().size * 0.5)
+		throw_input.aim = throw_input.aim_at(throw_input.aim_screen())
 	if state.phase == MatchState.Phase.FINISHED and not _was_finished:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_was_finished = state.phase == MatchState.Phase.FINISHED

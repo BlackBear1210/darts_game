@@ -1,3 +1,20 @@
+# 2026-12-18 · 과녁 크기 카드 = 판 전체 배율
+
+- `BoardChaos.fit_window` 는 이제 `petal = 0`, `scale = 배율`(최대 WINDOW_RADIUS / PRINT_RADIUS ≈ 1.565). 칸을 벌리는 확대 연출은 없앴다.
+  `petal` 키 · `_locate_pizza` 의 petal 갈래 · `dart_drive.gd` 의 보조판 잎은 남아 있다(값이 0 이라 아무것도 하지 않는다). 다시 벌리고 싶으면 사용자에게 먼저 물을 것 — 0점 틈이 생긴다.
+
+# 2026-12-18 · 에임 흔들림
+
+- 값은 `DartThrowController` 위쪽 상수 한 곳: `SWAY_STRENGTH`(0 = 끔 · 세기 배율) · `SWAY_YAW` / `SWAY_PITCH`(라디안, 초당 번) · `SWAY_FADE_IN`.
+  각도는 `sway_angles()`(정적 · 시험용), 화면 픽셀은 `sway_offset()`, 조준점 자리는 `aim_screen()`. 누르고 있을 때(`charging`)만 0 이 아니다.
+- 조준값을 화면 가운데로 다시 재는 곳은 `aim_at(aim_screen())` 를 쓸 것 — 가운데를 직접 쓰면 조준점과 꽂히는 자리가 어긋난다.
+  예외: `lounge_hud._aimed_sector`(구역 카드 칸 고르기)는 가운데 그대로(누르고 있을 때 고르지 않는다).
+- 1인칭 3D 손은 `art/` 를 건드리지 않고 `game.gd _animate_hand` 가 tremble 에 흔들림을 더해 옮긴다(`HAND_SHIFT_SCREEN` = 손 화면 단위 923).
+- 정확한 자리에 꽂혀야 하는 시험은 `throw_input.sway_enabled = false`. 직접 `controller.submit_throw()` 를 부르는 시험은 영향 없다.
+- 실제 화면 확인 때 봇이 쓴 화면 확대 카드(망원경 등)가 걸리면 같은 각도라도 픽셀이 커 보인다 — 촬영 도구는 `cards._bot_plans.clear()` 로 봇 카드를 끈다.
+
+---
+
 # 2026-12-17 · 메뉴 모양 · 경기 규칙 스위치 · 스티커 HUD (dev_1 커밋)
 
 - **메뉴 모양**은 `ui/ui_look.gd` 한 곳(`current()` · `neon()`). `ui/sign_parts.gd` 부품은 `Look.neon()` 이 아니면 Look 그리기로 간다 — 새 부품을 만들면 두 갈래 다 그릴 것.

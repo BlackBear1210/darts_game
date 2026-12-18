@@ -597,6 +597,11 @@ func _process(delta: float) -> void:
 	elif game.has_method("prop_charge") and game.prop_charge() >= 0.0: charge = game.prop_charge()
 	_reticle.refresh(charge)
 	_reticle.visible = not finished
+	# [2026-12-18 에임 흔들림] 누르고 있는 동안 조준점이 실제로 겨누는 자리(DartThrowController.sway_offset)로 떠다닌다.
+	# 충전 막대는 화면 가운데 그대로 둔다(같이 흔들리면 막대 읽기가 어렵다).
+	var reticle_at: Vector2 = (Vector2(width, height) - _reticle.size) * 0.5 + game.throw_input.sway_offset() / ratio
+	if _reticle.position != reticle_at:
+		_reticle.position = reticle_at
 	_charge.visible = charge >= 0.0
 	_charge.value = charge * 100.0
 	_charge.position = Vector2((width - 180) / 2, height / 2 + 34)

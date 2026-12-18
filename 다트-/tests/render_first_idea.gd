@@ -57,6 +57,8 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	assert(not local.seated and _game.throw_input.enabled and _hud._charge.visible)
+	# 아래는 실제 누름 · 놓음으로 한가운데(50점)에 꽂히는지 본다 → 에임 흔들림(2026-12-18)을 끈다. 흔들림은 test_aim_sway.gd.
+	_game.throw_input.sway_enabled = false
 	var aim_direction: Vector3 = (TableView.BOARD_CENTER - local.eye_position()).normalized()
 	_game._yaw = atan2(-aim_direction.x, -aim_direction.z)
 	_game._pitch = asin(aim_direction.y)

@@ -38,7 +38,16 @@ func _run() -> void:
 						_check(BoardChaos.locate(projected, posed).distance_to(a) < 0.0001, "분리·확대 역변환")
 	var before := BoardChaos.from_ages({"board_zoom": 0.3, "scale": 1.35})
 	var after := BoardChaos.from_ages({"board_zoom": 1.2, "scale": 1.35})
-	_check(float(before.insert) == 0 and float(after.insert) == 1 and float(after.petal) > 0, "확장 후 보조판 도킹")
+	_check(float(before.insert) == 0 and float(after.insert) == 1, "확장 후 보조판 도킹")
+	# [2026-12-18] 과녁 크게·작게는 판 전체를 그대로 키운다 — 칸이 벌어지지 않고, 판 안 어디를 맞혀도 0점 틈이 없다.
+	for zoom in [0.5, 1.35, 1.5]:
+		var zoomed := BoardChaos.from_ages({"board_zoom": 2.0, "scale": zoom})
+		_check(float(zoomed.petal) == 0.0 and is_equal_approx(float(zoomed.scale), zoom), "확대 배율 그대로 %s" % zoom)
+		for ring in range(1, 200):
+			for spoke in range(180):
+				var original := Vector2.from_angle(TAU * (spoke + 0.37) / 180.0) * (ring / 200.0)
+				var seen: Vector2 = original * zoom
+				_check(BoardChaos.score(seen, zoomed, layout) == BoardScorer.score(original, layout), "확대 %s 틈 없음 %s" % [zoom, original])
 	var rest: Dictionary = BoardChaos.rest()
 	for point: Vector2 in [Vector2.ZERO, Vector2(0, 0.3), Vector2(0.3, 0), Vector2(-0.45, -0.2), Vector2(0, 0.6)]:
 		_check(BoardChaos.score(point, rest, layout) == BoardScorer.score(point, layout), "제자리 점수 %s" % point)
