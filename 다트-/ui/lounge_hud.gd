@@ -37,6 +37,15 @@ const DartFormula = preload("res://ui/dart_formula.gd")
 const MatchRoster = preload("res://ui/match_roster.gd")
 const TurnHud = preload("res://ui/turn_hud.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
+const CardGuide = preload("res://ui/card_guide_line.gd")
+const CardWorld = preload("res://game/match/card_world.gd")
+## [2026-12-18 유도선] 화면 밖 대상 화살촉이 멈추는 가장자리 여백(px, 높이 1080 기준) · 대상 고리 반지름(m) · 고리 점 수 ·
+## 선 끝이 가슴에서 비켜나는 몸 반 너비(m). 나(왼쪽 위 점수 줄) 고리는 TurnHud.GUIDE_RADIUS.
+const GUIDE_EDGE: float = 48.0
+const GUIDE_RING_STANDING: float = 0.42
+const GUIDE_RING_SEATED: float = 0.38
+const GUIDE_RING_POINTS: int = 36
+const GUIDE_BODY_HALF: float = 0.28
 ## 경기 중 카드 고르기 키 안내를 보여 줄 횟수(카드를 꺼내 들 때마다 하나씩 준다).
 const CARD_HINT_TIMES: int = 3
 ## 카드 설명판: 화면 오른쪽·아래와의 거리 · 너비.
@@ -162,6 +171,8 @@ var _use_after_pick: int = -1
 var _use_after_sector: int = -1
 ## 값 고르기 두 칸(정밀 조정 +5/−5 · 홀짝 홀/짝).
 var _choice_picker: ChoicePicker
+## 꺼내 든 카드 → 대상 유도선(2026-12-18). HUD 배율이 걸리지 않게 _root 바깥, 맨 아래에 둔다.
+var _guide: CardGuide
 ## 구역 카드를 든 동안 조준점이 가리키는 과녁 칸(0~19, -1 = 과녁 칸이 아님). 2026-11-28 사용자 요청
 ## "구역 고르는 HUD 가 불편하다" → 과녁의 칸을 조준하면 그 칸이 파랗게 켜지고 F 로 바로 쓴다(판 팝업 없이).
 var aim_sector: int = -1
@@ -169,6 +180,10 @@ var aim_sector: int = -1
 
 func _ready() -> void:
 	layer = 10
+	_guide = CardGuide.new()
+	_guide.name = "CardGuide"
+	_guide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_guide)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -563,6 +578,7 @@ func _process(delta: float) -> void:
 	_feed.show_feed(state.feed, delta)
 	_feed.position = Vector2(width - EDGE - _feed.size.x, TOP + _room.size.y + (72 if _copy.visible else 14))
 	_update_cards(state, waiting, finished)
+	_update_guide(state, delta)
 	# 라운드와 남은 시간은 위 배너 한 곳에 둔다.
 	_phase_title.visible = waiting
 	_phase_detail.visible = waiting
@@ -751,6 +767,83 @@ func _update_cards(state: MatchState, waiting: bool, finished: bool) -> void:
 	if me.pending_card >= 0:
 		# 카드를 꺼내 들면 오른쪽 아래 설명판이 이름·대상·[F] 를 다 보여 준다 → 아래 키 안내는 숨긴다(겹침 방지).
 		_show_card_panel(me)
+
+
+## [2026-12-18 유도선] 꺼내 든 카드에서 걸릴 사람까지 점선(ui/card_guide_line.gd). 설명판이 떠 있을 때만, 좌클릭 충전 중에는 옅어져 숨는다.
+func _update_guide(state: MatchState, delta: float) -> void:
+	var quad := PackedVector2Array()
+	var targets: Array = []
+	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
+	var card: Node3D = game.lifted_card() if _card_panel.visible and me != null and me.pending_card >= 0 else null
+	var camera: Camera3D = game.camera
+	if card != null and camera != null:
+		for corner in card.face_corners():
+			quad.append(camera.unproject_position(corner))
+		var start: Vector2 = CardGuide.start_point(quad)
+		for peer in _guide_peers(state, me):
+			var target: Dictionary = _guide_target(peer, me, camera, start)
+			if not target.is_empty(): targets.append(target)
+	_guide.refresh(quad, targets, 1.0 - _focus, delta)
+	var mine: bool = false
+	for target: Dictionary in targets:
+		if int(target.key) == game.controller.local_peer_id: mine = true
+	_turns.show_guide_ring(game.controller.local_peer_id if mine and _focus < 0.5 else 0)
+
+
+## 유도선이 갈 사람들: 무효 = 없음, 모두 = 나까지 전원, 겨누는 카드 = 지금 조준선에 걸린 사람, 나머지 = 설명판 대상 칩과 같은 사람.
+func _guide_peers(state: MatchState, me: MatchPlayer) -> Array[int]:
+	var peers: Array[int] = []
+	var card: Dictionary = Catalog.card(me.pending_card)
+	if str(card.effect) == "nullify":
+		return peers
+	if int(card.target) == Catalog.Target.ALL:
+		for player in state.players: peers.append(player.peer_id)
+		return peers
+	if bool(card.get("aim", false)):
+		var caster: PlayerView = game.actors.get(me.peer_id)
+		if caster != null and game.card_world != null:
+			var aimed: PlayerView = game.card_world.aimed_player(caster, caster.eye_position(), CardWorld.look_direction(caster))
+			if aimed != null: peers.append(aimed.peer_id)
+		return peers
+	var who: MatchPlayer = _target_player(state, me)
+	if who != null: peers.append(who.peer_id)
+	return peers
+
+
+## 한 사람의 선 끝 · 고리(화면 좌표). 나 = 왼쪽 위 점수 줄의 내 자리 표시, 화면 밖 = 가장자리 + 화살촉. 못 그리면 빈 사전.
+func _guide_target(peer: int, me: MatchPlayer, camera: Camera3D, start: Vector2) -> Dictionary:
+	var extent: Vector2 = get_viewport().get_visible_rect().size
+	var unit: float = extent.y / 1080.0
+	if peer == me.peer_id:
+		var badge: Vector2 = _turns.row_badge(peer)
+		if not badge.is_finite(): return {}
+		# 선은 점수 판 밑으로 들어가고, 고리는 TurnHud 가 판 위에 그린다(show_guide_ring).
+		var radius: float = TurnHud.GUIDE_RADIUS * Preferences.ui_scale
+		return {"key": peer, "end": badge + (start - badge).normalized() * (radius + 6.0 * unit), "edge": false}
+	var actor: PlayerView = game.actors.get(peer)
+	if actor == null or not actor.visible: return {}
+	var body: float = actor.body_scale
+	var chest: Vector3 = actor.eye_position() - Vector3.UP * 0.35 * body if actor.seated else actor.global_position + Vector3.UP * 1.1 * body
+	var area := Rect2(Vector2.ZERO, extent).grow(-GUIDE_EDGE * unit)
+	var point: Vector2 = camera.unproject_position(chest)
+	if camera.is_position_behind(chest) or not area.has_point(point):
+		# 화면 밖: 카메라 기준 좌우 · 위아래 방향으로 가장자리까지(뒤에 있으면 주로 좌우를 가리킨다).
+		var local: Vector3 = camera.global_transform.affine_inverse() * chest
+		var toward := Vector2(local.x, -local.y * (0.3 if local.z > 0.0 else 1.0))
+		if local.z < 0.0: toward = point - area.get_center()
+		return {"key": peer, "end": CardGuide.edge_point(area, toward), "edge": true}
+	var half: float = camera.unproject_position(chest + camera.global_basis.x * GUIDE_BODY_HALF * body).distance_to(point)
+	var center: Vector3 = actor.global_position + Vector3.UP * (CharacterRig.HIP_HEIGHT * body if actor.seated else 0.02)
+	var radius: float = (GUIDE_RING_SEATED if actor.seated else GUIDE_RING_STANDING) * body
+	var ring := PackedVector2Array()
+	for index in range(GUIDE_RING_POINTS):
+		var angle: float = TAU * index / GUIDE_RING_POINTS
+		var spot: Vector3 = center + Vector3(cos(angle), 0.0, sin(angle)) * radius
+		if camera.is_position_behind(spot):
+			ring.clear()
+			break
+		ring.append(camera.unproject_position(spot))
+	return {"key": peer, "end": point + (start - point).normalized() * half, "ring": ring, "edge": false}
 
 
 ## 카드를 쓸 수 있는 때 = 다트 턴(조준·비행). 2026-10-31부터 따로 카드 턴은 없다.

@@ -391,6 +391,13 @@ func begin_match(room: RoomState) -> void:
 
 
 ## 1인칭 왼손 카드 부채를 카메라에 붙인다. 화면이 없는 서버·검사에서는 만들지 않는다.
+## [2026-12-18 유도선] 1인칭 손패에서 꺼내 든 카드(CardView). 없거나 아직 부채가 없으면(헤드리스) null.
+func lifted_card() -> Node3D:
+	if _fan == null or not _fan.cards.has(_fan.lifted_slot):
+		return null
+	return _fan.cards[_fan.lifted_slot]
+
+
 func _prepare_hand_fan() -> void:
 	if DisplayServer.get_name() == "headless":
 		return

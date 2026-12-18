@@ -97,6 +97,16 @@ func _init() -> void:
 	show_face(false)
 
 
+## [2026-12-18 유도선] 앞면 네 모서리(세상 좌표, 한 바퀴 순서). HUD 유도선(ui/card_guide_line.gd)이 화면에 투영해
+## 선이 "카드 뒤에서 윗변을 뚫고 나오는" 자리를 정한다.
+func face_corners() -> PackedVector3Array:
+	var box: AABB = _face.get_aabb()
+	var y: float = box.get_center().y
+	var at: Transform3D = _face.global_transform
+	return PackedVector3Array([at * Vector3(box.position.x, y, box.position.z), at * Vector3(box.end.x, y, box.position.z),
+		at * Vector3(box.end.x, y, box.end.z), at * Vector3(box.position.x, y, box.end.z)])
+
+
 ## 카드 종류를 바꾸고 앞면 그림을 다시 입힌다.
 func set_type(card_type: int) -> void:
 	type = card_type

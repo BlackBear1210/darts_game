@@ -1,3 +1,12 @@
+# 2026-12-18 · 카드 유도선
+
+- 그리기는 `ui/card_guide_line.gd` 한 곳(LoungeHud 의 CanvasLayer 바로 아래 · `_root` 밖 · HUD 배율 없음 · 뷰포트 픽셀 좌표).
+  색 · 굵기 · 점 간격 · 흐름 빠르기 · 휘는 높이는 파일 위 상수(높이 1080 기준 px). 매 프레임 `draw_multiline` 두 번(그림자 · 크림)만 쓴다 — 원을 찍지 말 것(렉 규칙 8).
+- 누구에게 긋는지는 `LoungeHud._guide_peers`(설명판 대상 칩 `_target_player` 와 같은 규칙), 화면 자리는 `_guide_target`.
+  나에게 걸리면 선은 왼쪽 위 점수 판 밑으로 들어가고 고리는 `TurnHud.show_guide_ring` 이 판 위에 그린다(바뀔 때만 다시 그림).
+- 선이 "카드 뒤에서 나오는" 것은 앞면 네 모서리(`CardView.face_corners`)를 화면에 투영해 그 안쪽을 잘라서 만든다. 손패 배치를 바꿔도 따라간다.
+- 다음 작업(카드 날아가는 모션)에서 같은 곡선을 쓰려면 `CardGuide.curve_points(start, end, s)` 를 부르면 된다.
+
 # 2026-12-18 · 과녁 크기 카드 = 판 전체 배율
 
 - `BoardChaos.fit_window` 는 이제 `petal = 0`, `scale = 배율`(최대 WINDOW_RADIUS / PRINT_RADIUS ≈ 1.565). 칸을 벌리는 확대 연출은 없앴다.
