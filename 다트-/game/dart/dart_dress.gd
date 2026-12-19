@@ -10,7 +10,7 @@ extends Node3D
 ##   pierce 관통         촉이 드릴로 바뀌어 돈다
 ##   rubber 고무         촉에 분홍 고무공
 ##   repeat 좌표 고정    촉에 말굽자석
-##   card   카드 던지기  다트 대신 카드 한 장
+##   card   카드 던지기  다트 대신 카드 한 장(꺼내 든 동안 오른손에 — held_look)
 ##   dynamite 강제 발사  다이너마이트 세 자루가 묶이고 심지가 타들어 간다(남은 시간 = fuse)
 ##   large  크기 증가    몸매만 바뀐다(dart.gd GIANT)
 ## class_name 을 만들지 않는다 — preload 로 부른다.
@@ -19,6 +19,7 @@ const Clay = preload("res://art/characters/outfit_clay.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const RoundKit = preload("res://art/pub/round_kit.gd")
+const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 
 const STEEL := Color("aab4bd")
 const DARK_STEEL := Color("59636d")
@@ -92,7 +93,7 @@ var _clock: float = 0.0
 static func look(effects: Dictionary) -> Dictionary:
 	var out := {}
 	for pair: Array in [["power", "power"], ["triple", "triple"], ["pierce", "pierce"], ["rubber", "rubber"],
-			["repeat", "repeat"], ["card_throw", "card"], ["large", "large"], ["hot_potato", "dynamite"]]:
+			["repeat", "repeat"], ["large", "large"], ["hot_potato", "dynamite"]]:
 		if bool(effects.get(pair[0], false)):
 			out[pair[1]] = true
 	if absf(float(effects.get("drop", 0.0))) > 0.001:
@@ -100,6 +101,17 @@ static func look(effects: Dictionary) -> Dictionary:
 	if absf(float(effects.get("push", 0.0))) > 0.001:
 		out["wind"] = true
 	return out
+
+
+## 손에 든 것의 겉모습. "카드 던지기"를 꺼내 들었으면 다트 대신 그 카드를 던질 자세로 든다(클릭하면 그대로 날아간다).
+static func held_look(player: MatchPlayer) -> Dictionary:
+	return {"card": true} if holds_throw_card(player) else look(player.card_effects)
+
+
+## 지금 "카드 던지기" 카드를 꺼내 들고 있는가.
+static func holds_throw_card(player: MatchPlayer) -> bool:
+	return player != null and player.pending_card >= 0 and player.pending_card < CardCatalog.count() \
+		and str(CardCatalog.card(player.pending_card).effect) == "card_throw"
 
 
 func build(parts: Dictionary, twins: Callable) -> void:

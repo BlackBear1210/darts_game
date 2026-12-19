@@ -1,4 +1,14 @@
-# 2026-12-19 밤 · 조명 · 1인칭 팔 색 · 정전 과녁 (커밋 전)
+# 2026-12-20 · 카드 새 조작과 카드 몸짓을 합친 뒤의 규칙 (로컬 dev_1 병합 · 푸시 전)
+
+- 카드가 누구에게 가는지는 방장에게 온 `target` 하나다. 예전의 `victim` 따로 보내기는 없앴다.
+- `CardWorld.host_action`: `bind` · `pull` · `tackle` · `card_throw` 는 `target` 이 있어야 한다. `blast`(강제 발사 터짐)만 대상이 없어 먼저 처리한다.
+- 사람 몸의 `material_overlay` 는 메시마다 하나뿐이다. 겨눈 사람 금색 윤곽선(`ui/card_aim.gd`)이 먼저이고, 카드 그을음 · 빛(`art/characters/card_gear.gd _cover`)은 비어 있을 때만 쓴다. 새 덧칠을 더할 때도 같은 규칙을 지킨다.
+- 손에 든 것의 겉모습은 `DartDress.held_look(player)` 로 묻는다(카드 던지기를 꺼내 들었으면 카드). 날아가는 다트는 `DartDress.look(card_effects)`.
+- 정전(`GameView.lights_out`) 동안에는 화면 글에 사람 이름을 쓰지 않는다.
+
+---
+
+# 2026-12-19 밤 · 조명 · 1인칭 팔 색 · 정전 과녁 (dev_1 커밋 bff1289)
 
 - **1인칭 손은 방과 다른 세계(SubViewport)에 그린다.** 손의 빛은 `art/characters/hand_light.gd` 가 방 등을 복제해 카메라 기준 자리로 옮긴 것이다. `first_person_hand_view.tscn` 의 RoomLight · FillLight 는 실행 중에 꺼진다 — 그 값을 고쳐도 화면에 안 보인다.
   방 등을 새로 만들거나 지우면 `game.gd refresh_lights()` 를 불러야 손에도 반영된다. 6cm 걷거나 4도 돌면 다시 맞추고, 등 세기는 0.1초마다 본다.
@@ -7,9 +17,9 @@
 
 ---
 
-# 2026-12-19 저녁 · 새 카드 4장 · 조명 조절 · 밧줄 · 낚싯대 (커밋 전)
+# 2026-12-19 저녁 · 새 카드 4장 · 조명 조절 · 밧줄 · 낚싯대 (dev_1 커밋 bff1289)
 
-- **조준점은 `DartThrowController.aim_point()` 하나다**(화면 가운데 + `jitter`). 조준 · 구역 고르기 · 조준점 그림이 모두 이 값을 쓴다. 화면 가운데를 직접 쓰면 수전증 카드에서 어긋난다.
+- **조준점은 `DartThrowController.aim_screen()` 하나다**(화면 가운데 + 에임 흔들림 + `jitter`). 조준 · 구역 고르기 · 조준점 그림이 모두 이 값을 쓴다. 화면 가운데를 직접 쓰면 수전증 카드에서 어긋난다.
 - **강제 발사 타이머**는 방장이 센다(`MatchController._tick_fuse` · `_blow_dart`). 손님은 스냅샷 `"fuse"`(남은 초, 없으면 −1)만 본다. 겉모습의 남은 시간은 `DartDress.fuse` 한 곳이다.
 - **전단지**(`ui/flyer_popups.gd`)가 붙어 있는 동안만 마우스가 풀린다. 빈 곳을 누르면 조준, Esc 로 다시 떼기. 설정 창이 떠 있으면 마우스를 잡지 않는다(묶음 이름 `settings_panel`).
   `draw_colored_polygon` 은 그림을 붙잡아 두지 않는다 — 그림은 변수에 들고 있어야 한다(안 그러면 하얗게 빈다).
@@ -20,7 +30,7 @@
 
 ---
 
-# 2026-12-19 · 카드 몸짓 · 정전 흰 선 · 다트 겉모습 (커밋 전)
+# 2026-12-19 · 카드 몸짓 · 정전 흰 선 · 다트 겉모습 (dev_1 커밋 bff1289)
 
 - **새 카드를 만들 때**: 몸에 보일 것 = `card_motion.gd`(`_goals()` 에 상태를 더하고 `_이름()` 자세를 쓴다. 쓴 사람 손짓은 `CASTER`, 맞은 사람은 `VICTIM` 표),
   몸에 붙을 소품 = `card_props.gd`(`_wants()` · `_build_이름` · `_move_이름`), 다트 모양 = `dart_dress.gd`(`look()` 에 효과 이름).
@@ -33,7 +43,7 @@
 
 ---
 
-# 2026-12-18 · 펍 색 (12-19 병초록 확정 · 커밋 전)
+# 2026-12-18 · 펍 색 (12-19 병초록 확정 · dev_1 커밋 bff1289)
 
 - **펍 색은 `art/pub/pub_colors.gd` 의 `LOOK` 이 덮는다.** 방 생성기(`art/pub/room/*.gd`)의 색을 고쳐도 화면에는 안 보인다 → 색은 여기서 고칠 것.
   재질 이름(`resource_name`)과 물체 이름(`parts`)으로 찾으므로 그 이름을 바꾸면 색이 안 입혀진다.
@@ -41,6 +51,46 @@
 - **색을 고칠 때**: 나무 · 무대 · 러그를 밝게 하지 말 것(안개 낀 듯 번진다). 등 배율(`lights`)을 크게 올리지 말 것(벽이 하얗게 탄다). 화면의 1/3 쯤은 어두워야 한다.
 - 오락실은 방 그림을 칠하지 않고 머신 · 과녁 · 점수판만 같은 색을 따른다.
 - 과녁 배율은 `BoardChaos.BOARD_SCALE` 하나뿐이다. 바꾸면 방 그림을 다시 만들고(`pub_builder.gd -- --game-room-only`), 점프 높이(`test_body_block`)와 받침 높이(`DECK_DROP`)를 같이 볼 것.
+
+
+---
+
+# 2026-12-19 · 카드 새 조작 규칙
+
+- 대상 종류는 `CardCatalog.reach` 하나에서 온다(BOARD · NONE · OTHERS · ANYONE). 새 카드는 `NO_TARGET_EFFECTS` · `NOT_ON_SELF_EFFECTS` 만 보면 된다. 예전 "turn" 규칙은 없앴다.
+- 화면: `ui/card_aim.gd` 가 겨눈 사람(`target`, 0 = 없음 · 봇은 음수)을 고르고 `LoungeHud._click_target` → `request_card("use", peer ID)`. 방장은 `MatchCards._use` 에서 다시 검사한다.
+- 다트 · 카드 바꿔 들기: `pending_card >= 0` 이면 `GameView` 가 `throw_input.enabled` 를 끈다(손의 다트도 같이 내려감). Q = `request_card("lower")`.
+- 아래 "유도선" 항목들은 이 변경으로 없어졌다(파일은 커밋 76ffb89 에 있음).
+
+# 2026-12-18 · 유도선 대상 규칙
+
+- 대상 칩 · 유도선은 `LoungeHud._target_player` 하나에서 온다. 지금 차례에 쓸 수 없는 카드(`_wrong_turn`, 카드 목록 `turn_rule`)는 대상 없음.
+- 겨누는 카드는 `_guide_peers` 가 아니라 `_aim_guide` 가 선 끝을 만든다 — `CardWorld._aim_card · _tackle` 의 출발점 · 방향 · 거리를 바꾸면 여기도 같이 바꿀 것.
+  사람에 안 걸린 선 끝의 열쇠는 `GUIDE_AIM_KEY`(-1000000, 봇 peer ID 가 음수라 -1 을 못 쓴다).
+
+# 2026-12-18 · 카드 유도선
+
+- 그리기는 `ui/card_guide_line.gd` 한 곳(LoungeHud 의 CanvasLayer 바로 아래 · `_root` 밖 · HUD 배율 없음 · 뷰포트 픽셀 좌표).
+  색 · 굵기 · 점 간격 · 흐름 빠르기 · 휘는 높이는 파일 위 상수(높이 1080 기준 px). 매 프레임 `draw_multiline` 두 번(그림자 · 크림)만 쓴다 — 원을 찍지 말 것(렉 규칙 8).
+- 누구에게 긋는지는 `LoungeHud._guide_peers`(설명판 대상 칩 `_target_player` 와 같은 규칙), 화면 자리는 `_guide_target`.
+  나에게 걸리면 선은 왼쪽 위 점수 판 밑으로 들어가고 고리는 `TurnHud.show_guide_ring` 이 판 위에 그린다(바뀔 때만 다시 그림).
+- 선이 "카드 뒤에서 나오는" 것은 앞면 네 모서리(`CardView.face_corners`)를 화면에 투영해 그 안쪽을 잘라서 만든다. 손패 배치를 바꿔도 따라간다.
+- 다음 작업(카드 날아가는 모션)에서 같은 곡선을 쓰려면 `CardGuide.curve_points(start, end, s)` 를 부르면 된다.
+
+# 2026-12-18 · 과녁 크기 카드 = 판 전체 배율
+
+- `BoardChaos.fit_window` 는 이제 `petal = 0`, `scale = 배율`(최대 WINDOW_RADIUS / PRINT_RADIUS ≈ 1.565). 칸을 벌리는 확대 연출은 없앴다.
+  `petal` 키 · `_locate_pizza` 의 petal 갈래 · `dart_drive.gd` 의 보조판 잎은 남아 있다(값이 0 이라 아무것도 하지 않는다). 다시 벌리고 싶으면 사용자에게 먼저 물을 것 — 0점 틈이 생긴다.
+
+# 2026-12-18 · 에임 흔들림
+
+- 값은 `DartThrowController` 위쪽 상수 한 곳: `SWAY_STRENGTH`(0 = 끔 · 세기 배율) · `SWAY_YAW` / `SWAY_PITCH`(라디안, 초당 번) · `SWAY_FADE_IN`.
+  각도는 `sway_angles()`(정적 · 시험용), 화면 픽셀은 `sway_offset()`, 조준점 자리는 `aim_screen()`. 누르고 있을 때(`charging`)만 0 이 아니다.
+- 조준값을 화면 가운데로 다시 재는 곳은 `aim_at(aim_screen())` 를 쓸 것 — 가운데를 직접 쓰면 조준점과 꽂히는 자리가 어긋난다.
+  예외: `lounge_hud._aimed_sector`(구역 카드 칸 고르기)는 가운데 그대로(누르고 있을 때 고르지 않는다).
+- 1인칭 3D 손은 `art/` 를 건드리지 않고 `game.gd _animate_hand` 가 tremble 에 흔들림을 더해 옮긴다(`HAND_SHIFT_SCREEN` = 손 화면 단위 923).
+- 정확한 자리에 꽂혀야 하는 시험은 `throw_input.sway_enabled = false`. 직접 `controller.submit_throw()` 를 부르는 시험은 영향 없다.
+- 실제 화면 확인 때 봇이 쓴 화면 확대 카드(망원경 등)가 걸리면 같은 각도라도 픽셀이 커 보인다 — 촬영 도구는 `cards._bot_plans.clear()` 로 봇 카드를 끈다.
 
 ---
 

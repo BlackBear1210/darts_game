@@ -41,8 +41,8 @@ var _shuffles_running: int = 0
 var _retired: Array = []
 ## 이미 재생한 라운드("match_id:round"). 같은 라운드 스냅샷이 여러 번 와도 한 번만 돈다.
 var _played_key: String = ""
-## 지난 스냅샷의 자리별 손패 장수. 이번에 늘어난 칸 = 새로 받은 카드.
-var _last_sizes: Dictionary = {}
+## 지난 스냅샷의 자리별 손패. 이번 손패와 견줘 새로 받은 칸을 안다(new_slots).
+var _last_hands: Dictionary = {}
 ## 스냅샷을 한 번이라도 봤는지(늦게 들어온 화면은 첫 스냅샷에서 연출하지 않는다).
 var _seen: bool = false
 ## 지금 도는 연출 번호. 다트 단계가 먼저 오면 번호를 올려 남은 단계를 건너뛴다.
@@ -77,8 +77,18 @@ func sync(state: MatchState) -> void:
 	elif state.phase != MatchState.Phase.CARDS and _playing:
 		_finish()
 	for player in state.players:
-		_last_sizes[player.seat] = player.hand.size()
+		_last_hands[player.seat] = player.hand.duplicate()
 	_seen = true
+
+
+## 새로 받은 카드가 놓인 칸들. 손패는 계열끼리 묶여 놓이므로(CardCatalog.hand_before) 새 카드가 중간에도 끼어든다.
+static func new_slots(before: Array, after: Array) -> Array[int]:
+	var kept: Array = before.duplicate()
+	var fresh: Array[int] = []
+	for index in range(after.size()):
+		if after[index] in kept: kept.erase(after[index])
+		else: fresh.append(index)
+	return fresh
 
 
 ## 이번 충전에서 늘어난 칸을 나눠 주는 순서대로: 한 바퀴에 자리마다 한 장씩(Vector2i(자리, 칸)).
@@ -86,9 +96,9 @@ func _new_cards(state: MatchState) -> Array[Vector2i]:
 	var per_seat: Dictionary = {}
 	var seats: Array[int] = []
 	for player in state.players:
-		var before: int = int(_last_sizes.get(player.seat, player.hand.size()))
-		if player.hand.size() > before:
-			per_seat[player.seat] = range(before, player.hand.size())
+		var before: Array = _last_hands.get(player.seat, player.hand)
+		if player.hand.size() > before.size():
+			per_seat[player.seat] = new_slots(before, player.hand)
 			seats.append(player.seat)
 	seats.sort()
 	var plan: Array[Vector2i] = []

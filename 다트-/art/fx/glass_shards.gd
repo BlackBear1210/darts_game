@@ -37,7 +37,34 @@ const EDGE_STEPS: int = 3
 ##   basis  = 병 기준 조각 방향(이 방향으로 놓으면 원래 병 모양이 된다)
 ##   lie    = 바닥에 누웠을 때의 회전(x, z — y 는 그대로). lift = 누웠을 때 바닥에서 원점까지 높이(m)
 ##   kind   = "glass" | "paper" | "cap" — BurstFx 가 재질을 고른다
+## [2026-12-19 사용자 "병 집어서 던지면 순간 프레임이 확 떨어진다"] 깰 때마다 조각 50여 개를 새로 깎느라
+## 한 번에 4~9ms 가 들었고, 처음 한 번은 재질까지 만드느라 더 들었다(실측 41ms). 조각 묶음을 LAYOUTS 벌만
+## 미리 만들어 두고 돌려 쓴다 — 깨질 때마다 기울기(BurstFx._build_glass 의 turn)와 튀는 속도가 달라 같은 묶음인 줄 모른다.
+const LAYOUTS: int = 3
+static var _layouts: Array = []
+
+
 static func pieces(rng: RandomNumberGenerator) -> Array[Dictionary]:
+	while _layouts.size() < LAYOUTS:
+		_build_layout()
+	return _layouts[rng.randi() % _layouts.size()]
+
+
+## 묶음 한 벌을 미리 만든다(app/asset_warmup.gd 가 로딩 중에 한 프레임에 하나씩 부른다). 더 만들 게 없으면 false.
+static func prewarm_step() -> bool:
+	if _layouts.size() >= LAYOUTS:
+		return false
+	_build_layout()
+	return true
+
+
+static func _build_layout() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	_layouts.append(_make(rng))
+
+
+static func _make(rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var grid := _jittered_grid(rng)
 	for i in range(SECTORS):

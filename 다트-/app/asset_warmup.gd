@@ -24,6 +24,7 @@ const GAME_SCENE := "res://game/game.tscn"
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
+const GlassShards = preload("res://art/fx/glass_shards.gd")
 ## 손에 드는 소품(prop_looks.gd make → "res://art/props/%s.tscn"). 펍·오락실 모두 경기 방에 처음부터 놓인다.
 const PROP_DIR := "res://art/props/%s.tscn"
 const PROP_KINDS: Array[String] = ["bottle", "mug", "ball", "cue", "hoop_ball", "plush", "capsule"]
@@ -87,6 +88,9 @@ static func poll() -> bool:
 	if DisplayServer.get_name() == "headless":
 		return false
 	if CharacterLooks.prewarm_step():
+		return true
+	# 유리 파편 묶음도 미리 깎아 둔다 — 안 하면 처음 병이 깨질 때 그 프레임이 41ms 멈춘다(2026-12-19 실측).
+	if GlassShards.prewarm_step():
 		return true
 	if _sound_index < Sfx.SECONDS.size():
 		Sfx.stream(Sfx.SECONDS.keys()[_sound_index])

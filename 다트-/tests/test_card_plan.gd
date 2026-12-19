@@ -40,9 +40,6 @@ func _math(rules: Rules, add: float, multiplier: float, label: String) -> void:
 
 
 func _run() -> void:
-	# 2026-12-17: 이 시험은 예전 차례 규칙(방해·도움 카드를 아무 차례에나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
-	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
-	Catalog.turn_by_target = false
 	var rules := _rules()
 	_math(rules, -8, 1, "−8")
 	_math(rules, 0, 3, "×3")
@@ -150,7 +147,9 @@ func _run() -> void:
 	controller.cards.begin_dart_turn()
 	_check(controller.state.players[1].layout.overrides == fixed, "점수 고정은 다음 투척자에게도 유지")
 	_match_use(controller, 0, "retry")
-	_check(not controller.cards.rules.seats[0].retry_used, "남의 차례 재도전 거절")
+	# 2026-12-19: 재도전은 겨눈 사람에게 준다(쓴 사람의 경기당 1회로 센다).
+	_check(controller.cards.rules.seats[1].extra_turn and controller.cards.rules.seats[0].retry_used, "남에게 준 재도전")
+	controller.cards.rules.seats[1].extra_turn = false
 	_match_use(controller, 1, "retry")
 	controller._advance_turn()
 	_check(controller.state.turn_index == 1 and controller.state.darts_left == 3, "재도전은 즉시 추가 3발")

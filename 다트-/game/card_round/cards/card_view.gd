@@ -69,8 +69,6 @@ static var _paint_material: StandardMaterial3D
 static var _burn_shader: Shader
 static var _edge_material: StandardMaterial3D
 static var _contact_shadow_material: StandardMaterial3D
-## 어둡게 덮은 앞면 짝(그림 → 재질). 조명 있는 것·없는 것을 따로 모은다.
-static var _dim_materials: Dictionary = {}
 
 var type: int = -1
 ## 조명을 받는가. 1인칭 부채만 false 로 두고 테이블·남의 손 카드는 그대로 조명을 받는다.
@@ -81,9 +79,10 @@ var body: Node3D
 var _face: MeshInstance3D
 var _back: MeshInstance3D
 var _glow: MeshInstance3D
+## 테두리 빛의 재질. 정전 동안에는 메시에 흰 선용 재질이 덮여 있으므로(blackout_outline.gd) 메시에서 꺼내 쓰지 않고 여기 들고 있는다.
+var _glow_paint: StandardMaterial3D
 var _edge: MeshInstance3D
 var _contact_shadow: MeshInstance3D
-var _dimmed: bool = false
 
 
 func _init() -> void:
@@ -100,7 +99,6 @@ func _init() -> void:
 ## 카드 종류를 바꾸고 앞면 그림을 다시 입힌다.
 func set_type(card_type: int) -> void:
 	type = card_type
-	_dimmed = false
 	_face.material_override = material_for(CardFaces.face(type), lit)
 
 
@@ -113,17 +111,8 @@ func show_face(up: bool) -> void:
 ## 조명을 받을지(1인칭 부채는 안 받는다 — 2026-11-02 "내 왼손 카드가 어둡다").
 func set_lit(enabled: bool) -> void:
 	lit = enabled
-	_dimmed = false
 	_face.material_override = material_for(CardFaces.face(type), lit)
 	_back.material_override = material_for(CardFaces.back(), lit)
-
-
-## 지금 쓸 수 없는 카드를 어둡게 보인다(앞면 재질을 어두운 짝으로 바꾼다). 같은 상태면 아무것도 안 한다.
-## material_overlay 로 검정을 한 번 더 그리는 길은 1인칭 부채(알파 시저 앞면)에서 보이지 않았다(2026-11-28 화면 확인).
-func set_dim(enabled: bool) -> void:
-	if enabled == _dimmed: return
-	_dimmed = enabled
-	_face.material_override = dim_material_for(CardFaces.face(type), lit) if enabled else material_for(CardFaces.face(type), lit)
 
 
 ## 그림자를 끈다(1인칭 부채처럼 카메라 바로 앞의 카드).
@@ -181,13 +170,13 @@ func set_glow(strength: float, color: Color = GLOW_COLOR) -> void:
 		mesh.size = SIZE + Vector2.ONE * GLOW_SPREAD * 2.0
 		_glow.mesh = mesh
 		_glow.position.y = -THICKNESS
-		_glow.material_override = glow_material().duplicate()
+		_glow_paint = glow_material().duplicate() as StandardMaterial3D
+		_glow.material_override = _glow_paint
 		_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_glow.layers = _face.layers
 		body.add_child(_glow)
 	_glow.visible = strength > 0.0
-	var material := _glow.material_override as StandardMaterial3D
-	material.albedo_color = Color(color, clampf(strength, 0.0, 1.0))
+	_glow_paint.albedo_color = Color(color, clampf(strength, 0.0, 1.0))
 
 
 ## 다 쓴 카드 표시. PAINT = 붓으로 그은 빨간 X, BURN = 가장자리가 타 들어가며 그을림.
@@ -311,17 +300,6 @@ static func material_for(texture: Texture2D, lit: bool = true) -> StandardMateri
 			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		cache[key] = material
 	return cache[key]
-
-
-## 지금 쓸 수 없는 카드의 어두운 앞면 재질: 같은 그림에 어두운 색을 곱한다(그림 하나에 한 번만 만든다).
-const DIM_TINT := Color(0.38, 0.38, 0.42)
-static func dim_material_for(texture: Texture2D, lit: bool = true) -> StandardMaterial3D:
-	var key: String = "%d_%s" % [texture.get_instance_id(), lit]
-	if not _dim_materials.has(key):
-		var material := material_for(texture, lit).duplicate() as StandardMaterial3D
-		material.albedo_color = DIM_TINT
-		_dim_materials[key] = material
-	return _dim_materials[key]
 
 
 ## 꺼내 든 카드 테두리 빛 재질(모든 카드가 함께 쓴다).

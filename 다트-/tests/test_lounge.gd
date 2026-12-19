@@ -6,7 +6,6 @@ var _shots: bool = false
 var _output: String = "res://.godot/lounge_render"
 
 ## 2026-12-17: 예전 차례 규칙으로 돌리기 위한 카드 목록(_run 첫 줄).
-const OldRuleCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 
 
 func _initialize() -> void:
@@ -27,9 +26,6 @@ func capture(name: String) -> void:
 	root.get_texture().get_image().save_png(_output.path_join(name + ".png"))
 
 func _run() -> void:
-	# 2026-12-17: 이 시험은 예전 차례 규칙(방해·도움 카드를 아무 차례에나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
-	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
-	OldRuleCatalog.turn_by_target = false
 	main = load("res://app/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame

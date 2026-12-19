@@ -479,7 +479,7 @@ func _controls() -> void:
 			developer = v
 			developer_changed.emit(v)
 			_note.text = "개발자 모드를 %s. 설정을 다시 열면 개발자 탭이 보여요." % ("켰어요" if v else "껐어요")))
-	_hint("WASD 이동    Enter 참여    A/D 옆자리 엿보기    S 의자 돌리기\n다트 차례에 Q/E 또는 1–7 카드 꺼내기    F 쓰기    T 감정표현\nTab 플레이어 목록(사람마다 목소리 크기)    병을 들고 좌클릭 마시기    L 조명")
+	_hint("WASD 이동    Enter 참여    A/D 옆자리 엿보기    S 의자 돌리기\n휠 또는 1–7 카드 꺼내기    좌클릭 겨눈 사람에게    우클릭 나에게    Q 다트 ↔ 카드\nT 감정표현    F 앉기 · 잡기\nTab 플레이어 목록(사람마다 목소리 크기)    병을 들고 좌클릭 마시기    L 조명")
 	_hint("토큰은 경기 순위로 벌어요. 1등 +10, 2등 +5. 경기 끝 벌칙에서 꼴찌를 맞히면 머리 +%d, 몸통 +%d." % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY])
 
 
@@ -652,7 +652,7 @@ func _card_bench() -> void:
 		names.append(str(player.display_name))
 	_bench_target = clampi(_bench_target, 0, names.size() - 1)
 	_row("대상", Sign.Cycler.new(names, _bench_target, func(v: int) -> void: _bench_target = v))
-	_hint("카드를 누르면 바로 써요. 직접 겨누거나 고르는 카드는 손에 들려 주고 창을 닫아요(조준한 뒤 F).")
+	_hint("카드를 누르면 바로 써요. 직접 겨누거나 고르는 카드는 손에 들려 주고 창을 닫아요(조준한 뒤 클릭).")
 	for category in range(CardHandRules.CATEGORY_NAMES.size()):
 		Sign.label(_body, str(CardHandRules.CATEGORY_NAMES[category]), 20, Sign.FACE_OFF)
 		var flow := HFlowContainer.new()

@@ -200,8 +200,7 @@ func card_played(data: Dictionary) -> void:
 	if type < 0 or type >= Catalog.count():
 		return
 	var caster: int = int(data.get("caster", 0))
-	# 조준해서 던지는 카드(속박 · 끌어당기기 · 태클)는 맞은 사람이 대상이다(0 = 빗나감).
-	var target: int = int(data.get("victim", data.get("target", 0)))
+	var target: int = int(data.get("target", 0))
 	var ratio: float = maxf(get_global_transform().get_scale().x, 0.01)
 	var toast: Dictionary = _toast_for(state, type, caster, target)
 	if not FLY_CARDS:
@@ -308,7 +307,9 @@ func _toast_for(state: MatchState, type: int, caster: int, target: int) -> Dicti
 	if int(Catalog.card(type).target) == Catalog.Target.ALL:
 		left = "%s → 모두" % caster_name
 	elif target != 0 and target != caster:
-		left = "%s → %s" % [caster_name, _name_of(state, target)]
+		# 정전 중에 내가 맞힌 사람은 윤곽만 보인다 → 알림으로도 누구였는지 알려 주지 않는다(LoungeHud._shown_name 과 같은 규칙).
+		var hidden: bool = game != null and game.lights_out and caster == _me
+		left = "%s → %s" % [caster_name, "누군가" if hidden else _name_of(state, target)]
 	elif target == caster:
 		# 2026-12-17 사용자: "→ 자기" 대신 이름을 한 번 더 써서 누구에게 썼는지 바로 알게.
 		left = "%s → %s" % [caster_name, caster_name]

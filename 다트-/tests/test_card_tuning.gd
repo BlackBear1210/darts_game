@@ -1,7 +1,7 @@
 extends SceneTree
 ## 2026-11-28 카드 정리 피드백으로 바뀐 규칙·연출을 확인한다(창 없이, 경기 장면 없이).
 ##   반띵: 음수 점수도 반으로 나눈다 · 가로채기는 음수면 안 가져간다
-##   차례 제한: 가로채기·반띵·타이머 감소 = 남의 차례에만, 재도전 = 내 차례에만(손패 어둡게·방장 검사 공용)
+##   대상(2026-12-19): 과녁 14장 = 과녁 · 대상 없음 4장 · 나에게 못 쓰는 7장 · 나머지 = 누구에게나
 ##   졸림: 한 번은 완전히 감고(1), 한 번은 틈을 남긴다(0.82) — 번갈아
 ##   딸꾹질: 정박 2~3번 뒤 엇박 한 번, 엇박은 빠른 박·느린 박이 번갈아
 ##   정전: 과녁만 밝히는 구멍 없이 어둡고, 깜빡일 때만 잠깐 밝다
@@ -25,10 +25,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	# 2026-12-17: 아래 _aim_then_use 등은 예전 차례 규칙(방해 카드를 내 차례에도)을 전제로 짰다 → 새 규칙은 _turn_rules 에서만 켜서 본다.
-	Catalog.turn_by_target = false
 	_half_and_steal()
-	_turn_rules()
+	_reach_rules()
 	_hiccup_rhythm()
 	_blackout_flicker()
 	await _drowsy_depth()
@@ -38,7 +36,7 @@ func _run() -> void:
 	await _nullify_in_match()
 	await _shuffle_hop()
 	await _developer_hold_pull()
-	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, turn rules, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
+	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
 	quit(1 if _failed else 0)
 
 
@@ -62,25 +60,18 @@ func _half_and_steal() -> void:
 			_check(is_equal_approx(float(result.points), -10.0) and transfers.is_empty(), "가로채기: 음수는 가져가지 않는다")
 
 
-func _turn_rules() -> void:
-	for id: String in ["steal", "half", "timer_cut"]:
-		var type: int = Catalog.type_of(id)
-		_check(not Catalog.usable_on_turn(type, true) and Catalog.usable_on_turn(type, false), "%s 는 남의 차례에만" % id)
-		_check(not Catalog.turn_text(type).is_empty(), "%s 카드 설명에 차례 제한 글" % id)
-	var retry: int = Catalog.type_of("retry")
-	_check(Catalog.usable_on_turn(retry, true) and not Catalog.usable_on_turn(retry, false), "재도전은 내 차례에만")
-	_check(Catalog.usable_on_turn(Catalog.type_of("wind"), true) and Catalog.usable_on_turn(Catalog.type_of("wind"), false), "바람은 아무 차례나(예전 규칙)")
-	# 2026-12-17 고친 뒤: "turn" 을 적지 않은 카드는 대상으로 차례가 정해진다(남에게 = 남의 차례 · 나에게 = 내 차례 · 고르기/모두/나 = 언제나).
-	Catalog.turn_by_target = true
-	_check(not Catalog.usable_on_turn(Catalog.type_of("wind"), true) and Catalog.usable_on_turn(Catalog.type_of("wind"), false), "새 규칙: 바람(남에게)은 남의 차례에만")
-	_check(Catalog.usable_on_turn(Catalog.type_of("power_up"), true) and not Catalog.usable_on_turn(Catalog.type_of("power_up"), false), "새 규칙: 투척 힘 증가(나에게)는 내 차례에만")
-	_check(Catalog.usable_on_turn(Catalog.type_of("big_head"), true) and Catalog.usable_on_turn(Catalog.type_of("big_head"), false), "새 규칙: 왕머리(고르기)는 아무 차례나")
-	_check(Catalog.side_text(Catalog.type_of("wind")) == "남에게" and Catalog.side_text(Catalog.type_of("power_up")) == "나에게", "새 규칙: 카드 스티커 글")
-	_check(Catalog.turn_rule(Catalog.type_of("steal")) == "others" and Catalog.turn_rule(Catalog.type_of("retry")) == "mine", "적어 둔 turn 이 먼저다")
-	Catalog.turn_by_target = false
-	# '나에게' 카드 안내는 "지금 던지는 사람"이어야 한다(예전 "대상: 나").
-	_check("지금 던지는 사람" in Catalog.target_text(Catalog.type_of("random_math")), "나에게 카드 대상 = 지금 던지는 사람")
-	_check("나도" in Catalog.target_text(Catalog.type_of("big_head")), "왕머리는 나도 고를 수 있다고 적는다")
+func _reach_rules() -> void:
+	var counts: Dictionary = {}
+	for type in range(Catalog.count()):
+		if not Catalog.is_available(type): continue
+		var reach: int = Catalog.reach(type)
+		counts[reach] = int(counts.get(reach, 0)) + 1
+		for old: String in ["Tab", "던지는 사람도 쓸 수"]:
+			_check(not old in str(Catalog.card(type).text), "%s 설명에 예전 규칙이 남았다" % Catalog.card(type).name)
+	_check(counts[Catalog.Reach.BOARD] == 14 and counts[Catalog.Reach.NONE] == 4 and counts[Catalog.Reach.OTHERS] == 7, "대상 종류별 장수: %s" % [counts])
+	for id: String in ["wind", "power_up", "big_head", "retry", "timer_cut", "body_reward", "double_or_nothing"]:
+		_check(Catalog.reach(Catalog.type_of(id)) == Catalog.Reach.ANYONE, "%s 는 나에게도 남에게도" % id)
+	_check(Catalog.reach(Catalog.type_of("mine")) == Catalog.Reach.BOARD, "지뢰는 과녁에 심는다")
 
 
 func _hiccup_rhythm() -> void:
@@ -168,7 +159,7 @@ func _drowsy_depth() -> void:
 	_check(absf(deepest[1] - ScreenDebuff.DROWSY_PARTIAL) < 0.03, "둘째 졸림은 틈을 남긴다(%.2f)" % deepest[1])
 
 
-## 구역 카드: 과녁 칸을 조준한 채 F → 그 칸 값을 보내고, 상태로 돌아오면 바로 쓴다(보내기만 되풀이하지 않는다).
+## 구역 카드: 과녁 칸을 조준한 채 클릭 → 그 칸 값을 보내고, 상태로 돌아오면 바로 쓴다(보내기만 되풀이하지 않는다).
 ## 창 없는 실행이라 조준점 → 칸 계산(마우스 잡힘 필요)은 건너뛰고 조준한 칸만 직접 넣는다.
 func _aim_then_use() -> void:
 	var main: Node = load("res://app/main.tscn").instantiate()
@@ -209,9 +200,10 @@ func _aim_then_use() -> void:
 	hud.use_lifted_card()
 	for frame in range(10):
 		await process_frame
-	var used: bool = controller.state.find_player(1).pending_card < 0
+	var used: bool = controller.state.find_player(1).pending_card != Catalog.type_of("sector_block")
 	var blocked: Array = controller.state.active_player().layout.blocked_sectors
-	_check(used, "조준한 칸으로 F 를 누르면 카드가 쓰여야 한다(값 보내기만 되풀이하면 안 된다)")
+	_check(controller.state.find_player(1).pending_card < 0, "내 차례에 쓰면 바로 다트를 든다")
+	_check(used, "조준한 칸으로 클릭하면 카드가 쓰여야 한다(값 보내기만 되풀이하면 안 된다)")
 	_check(blocked.has(wanted), "조준한 칸(%d)이 봉쇄되어야 한다: %s" % [wanted, blocked])
 	main.queue_free()
 	await process_frame
@@ -377,7 +369,7 @@ func _shuffle_hop() -> void:
 
 
 ## 개발자 모드(2026-11-29 사용자 요청): 끌어당기기처럼 직접 겨누는 카드는 바로 쓰지 않고 손에 들려 준다 →
-## 서 있는 사람을 조준하고 F(use_lifted_card) 를 누르면 그 사람이 끌려온다.
+## 서 있는 사람을 겨누고 좌클릭(use_lifted_card)하면 그 사람이 끌려온다.
 func _developer_hold_pull() -> void:
 	var main: Node = load("res://app/main.tscn").instantiate()
 	root.add_child(main)
@@ -430,11 +422,13 @@ func _developer_hold_pull() -> void:
 	mine.rotation.y = atan2(-to.x, -to.z)
 	mine.pitch = atan2(to.y, Vector2(to.x, to.z).length())
 	var before: float = bot.global_position.distance_to(mine.global_position)
+	var hand_before: int = me.hand.size()
+	game.lounge_hud._aim.target = bot_id
 	game.lounge_hud.use_lifted_card()
 	await create_timer(1.6).timeout
 	var after: float = bot.global_position.distance_to(mine.global_position)
 	var pulled: bool = controller.state.feed.any(func(line) -> bool: return "끌어당김" in str(line))
-	_check(me.pending_card < 0, "F 를 누르면 끌어당기기를 쓴다")
+	_check(me.hand.size() == hand_before - 1, "좌클릭하면 끌어당기기를 쓴다")
 	_check(pulled, "조준한 봇에게 걸려 끌어당겼다는 기록이 있어야 한다: %s" % [controller.state.feed.slice(-3)])
 	_check(after < before - 1.0, "봇이 내 쪽으로 끌려왔다(%.1fm → %.1fm)" % [before, after])
 	main.queue_free()

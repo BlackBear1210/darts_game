@@ -363,7 +363,7 @@ func _shine(delta: float) -> void:
 	_glow_now = goal if goal > _glow_now else move_toward(_glow_now, goal, delta * 3.0)
 	if _glow_now <= 0.01:
 		for part in _glow_parts:
-			if is_instance_valid(part): part.material_overlay = null
+			if is_instance_valid(part) and part.material_overlay == _glow: part.material_overlay = null
 		_glow_parts.clear()
 		return
 	if _glow_parts.is_empty():
@@ -374,10 +374,16 @@ func _shine(delta: float) -> void:
 			_glow = ShaderMaterial.new()
 			_glow.shader = _glow_code
 		for mesh: Node in _rig.find_children("*", "MeshInstance3D", true, false):
-			if not String(mesh.name).begins_with("CardFx") and (mesh as MeshInstance3D).material_overlay == null:
-				(mesh as MeshInstance3D).material_overlay = _glow
+			if not String(mesh.name).begins_with("CardFx"):
 				_glow_parts.append(mesh)
+	_cover(_glow_parts, _glow)
 	_glow.set_shader_parameter("power", _glow_now)
+
+
+## 몸 위에 한 겹 덧씌운다. 덧씌우는 자리는 하나뿐이라 다른 것(겨눈 사람의 금색 윤곽선 ui/card_aim.gd)이 쓰는 동안은 비켜 있다가 비면 다시 씌운다.
+static func _cover(parts: Array[MeshInstance3D], sheet: Material) -> void:
+	for part in parts:
+		if is_instance_valid(part) and part.material_overlay == null: part.material_overlay = sheet
 
 
 # ─────────────────────────── 나에게 쓰기: 가슴에 찍어 넣는 카드 ────────────────────
@@ -665,7 +671,6 @@ func _blacken() -> void:
 			var title := String(mesh.name)
 			if title.begins_with("CardFx") or title.begins_with("Eye") or title.begins_with("Pupil") or title.begins_with("Teeth") or title.begins_with("Mouth"):
 				continue
-			if (mesh as MeshInstance3D).material_overlay == null:
-				(mesh as MeshInstance3D).material_overlay = _soot
-				_soot_parts.append(mesh)
+			_soot_parts.append(mesh)
+	_cover(_soot_parts, _soot)
 	_soot.set_shader_parameter("power", power)

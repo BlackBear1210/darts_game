@@ -102,10 +102,10 @@ static func from_ages(ages: Dictionary, elapsed: float = 0.0) -> Dictionary:
 
 static func fit_window(shape: Dictionary, zoom: float) -> Dictionary:
 	var size := clampf(zoom, 0.1, WINDOW_RADIUS / PRINT_RADIUS)
-	# 바깥 더블 링은 지정 배율에 닿고, 그 안쪽에서 20개 타일이 서로 떨어진다.
-	var petal := 0.092 * clampf((size - 1.0) / 0.35, 0, 1)
-	size /= 1.0 + petal
-	shape["petal"] = petal
+	# [2026-12-18 사용자 요청] 과녁 크게(×1.5)는 판 전체(가운데 불 · 20칸 · 숫자)를 그대로 키운다.
+	# 예전에는 판을 1.37배만 키우고 20칸을 바깥으로 9% 벌려 크기를 맞춰서, 불 둘레와 칸 사이에 0점 틈이 생겼다.
+	# petal(칸 벌림)은 항상 0 — 키는 남겨 둔다(art/dart_machine/dart_drive.gd · game.gd 가 읽는다).
+	shape["petal"] = 0.0
 	shape["scale"] = size
 	var travel := split_travel(shape)
 	var motion := travel * size + Vector2(shape.move).length()

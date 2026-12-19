@@ -32,9 +32,6 @@ func check(value: bool, message: String) -> void:
 
 
 func _run() -> void:
-	# 2026-12-17: 이 시험은 예전 차례 규칙(내 차례에 방해 카드를 쓰면 대상은 나)을 전제로 짰다 → 대상별 차례 제한을 끄고 돈다.
-	# 새 규칙(남에게 = 남의 차례 · 나에게 = 내 차례)은 test_card_tuning._turn_rules 가 본다.
-	Catalog.turn_by_target = false
 	Preferences.reduced_motion = false
 	await _start(3, 17941)
 	var me: int = controller.local_peer_id
@@ -123,7 +120,7 @@ func _run() -> void:
 	await _frames()
 	check(hud._formula.showing() and str(math_icon.label) in str(result.formula), "카드가 바꾼 한 발은 계산 줄이 뜬다: %s" % result.formula)
 
-	# 카드를 꺼내 들면 오른쪽 아래 설명판: 이름 · 한 줄 · → 대상 · [F].
+	# 카드를 꺼내 들면 오른쪽 아래 설명판: 이름 · 한 줄 · → 대상 · [좌클릭].
 	var seat: int = cards.peers.find(me)
 	cards.rules.seats[seat].slots[0] = cards.rules.new_card(wind)
 	cards.rules.lift(seat, 0, controller._now())
@@ -132,7 +129,7 @@ func _run() -> void:
 	await _frames()
 	check(hud._card_panel.visible, "카드를 꺼내 들면 설명판이 보인다")
 	check(hud._card_name.text == str(Catalog.card(wind).name) and hud._card_line.text == Catalog.short_text(wind), "이름과 한 줄 효과")
-	check(hud._card_target.text == "나" and hud._card_target_seat == controller.state.find_player(me).seat, "내 차례에 방해 카드를 쓰면 대상은 나(내 자리 기호): %s" % hud._card_target.text)
+	check(hud._card_target.text == "겨눈 사람" and hud._card_target_seat == -1, "아무도 안 겨누면 대상 칩은 '겨눈 사람'(자리 기호 없음): %s" % hud._card_target.text)
 	cards.rules.lower(seat)
 	cards._sync()
 	controller._publish()

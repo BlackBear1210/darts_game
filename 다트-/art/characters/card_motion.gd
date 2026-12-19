@@ -33,7 +33,7 @@ const ELBOW_DOWN := Vector3(0.35, -1.0, 0.25)
 const CASTER := {
 	"times_0": "praise", "steal": "grab", "half": "grab", "pickpocket": "grab", "swap_turn": "twirl", "skip_turn": "twirl",
 	"random_card": "twirl", "number_shuffle": "twirl", "board_spin": "twirl", "score_random": "twirl", "mine": "plant",
-	"hand_shuffle": "conjure", "oneshot": "toast", "bind": "", "pull": "fish", "tackle": "",
+	"hand_shuffle": "conjure", "oneshot": "toast", "bind": "", "pull": "fish", "tackle": "", "card_throw": "",
 }
 ## 당한 사람의 손짓. 없으면 "flinch"(움찔).
 const VICTIM := {
@@ -175,7 +175,7 @@ func play(name: String) -> void:
 	_mirror = right_busy or carrying
 
 
-## 잠깐 걸리는 상태: "bind"(밧줄에 묶여 꼼짝 못 함) · "pulled"(낚싯줄에 끌려감) · "stun"(카드에 맞아 휘청).
+## 잠깐 걸리는 상태: "bind"(밧줄에 묶여 꼼짝 못 함) · "pulled"(낚싯줄에 끌려감) · "soot"(터진 뒤 그을림).
 func hold(name: String, seconds: float) -> void:
 	_held[name] = seconds
 
@@ -231,7 +231,7 @@ func _goals() -> Dictionary:
 		dizzy = maxf(dizzy, 0.55)
 	return {
 		"drowsy": 1.0 if _on("drowsy") or kinds.has("drowsy") else 0.0,
-		"dizzy": maxf(dizzy, 1.0 if _held.has("stun") else 0.0),
+		"dizzy": dizzy,
 		"drunk": float(_on("oneshot")),
 		"hiccup": float(_on("hiccup")),
 		"confused": float(kinds.has("reverse") or (effects.get("reverse_axes", Vector2.ONE) as Vector2) != Vector2.ONE),
