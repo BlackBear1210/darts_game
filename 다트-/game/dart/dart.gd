@@ -5,12 +5,13 @@ extends Node3D
 ## 깃 모양은 실행할 때 dart.gd 가 만든다(스탠다드, 깃_디자인_2026-11-27).
 
 const RoundKit = preload("res://art/pub/round_kit.gd")
+const DartDress = preload("res://game/dart/dart_dress.gd")
 const FLIGHT_HALF_WIDTH: float = 0.0375
 const FLIGHT_LENGTH: float = 0.07
 const FLIGHT_THICKNESS: float = 0.0015
 const DEFAULT_FLIGHT_COLOR: Color = Color(1, 0.35, 0.06)
 
-## 과녁에 꽂혔을 때 겉모습 배율. 과녁이 실제의 2.5배(TableView.BOARD_SCALE)라서 손 크기 다트는 판 위에서 너무 작다.
+## 과녁에 꽂혔을 때 겉모습 배율. 과녁이 실제의 2.75배(TableView.BOARD_SCALE)라서 손 크기 다트는 판 위에서 너무 작다.
 ## 손을 떠날 때 1배 → 꽂힐 때 이 배율로 서서히 커진다(촉 끝 기준이라 착탄점은 그대로).
 const LANDED_SCALE: float = 2.2
 ## 비행 중 깃 회전 속도(바퀴/초)와 꽂힌 뒤 떨림(진폭 라디안·초당 감쇠·각속도).
@@ -20,10 +21,23 @@ const WOBBLE_DAMPING: float = 5.5
 const WOBBLE_SPEED: float = 42.0
 ## 크기 카드("다트 크기 증가") 겉모습 배율. 날아가는 다트·손에 든 다트(FirstPersonArm.held_dart)가 같이 쓴다.
 ## 판정(겹친 면적)은 BoardChaos.LARGE_RADIUS 가 따로 정한다.
+## [2026-12-19 사용자 "다트가 사람 팔보다 더 크게 보이고 그게 날아가게"] 자루 굵기는 큰 다트를 쥔 손가락에 맞아야 해서 그대로 두고,
+## 몸통 길이와 깃을 키운 몸매(GIANT)를 따로 둔다. 남이 보는 손은 1인칭 손(0.52배)보다 크므로 배율도 그만큼 크다(LARGE_BODY_SIZE).
 const LARGE_SIZE: float = 1.8
-## 날아가 꽂히는 큰 다트의 배율(2026-11-28 사용자 요청 "일반 다트의 3배 정도"). 손에 든 다트는 손가락 자리(LARGE_SIZE)에 맞춰
-## 두고, 손을 떠나는 순간 LARGE_SIZE → 이 배율로 비행 동안 부드럽게 커진다(launch_size). 판정 면적은 그대로다.
-const LARGE_FLIGHT_SIZE: float = 3.0
+const LARGE_BODY_SIZE: float = 3.46
+## 카드가 걸린 다트를 남이 볼 때의 배율(1인칭 손이 작은 만큼 = 1 / 0.52). 손이 큰 캐릭터라 원래 크기로는 걸린 카드가 안 보인다.
+const DRESSED_BODY_SIZE: float = 1.92
+## 카드 던지기: 손에 든 카드(가로 · 세로 m, 배율 전). 크기 증가까지 걸리면 LARGE_CARD 배.
+const CARD_SIZE := Vector2(0.072, 0.104)
+const LARGE_CARD: float = 1.5
+## 큰 다트의 부품마다 [가운데 z, 굵기 배, 길이 배]. 깃은 [시작 z, 배율]. 쥐는 자리 = 자루 가운데(GRIP_AT / GIANT_GRIP_AT).
+## 전체 길이 0.28 → 남이 보는 손에서 약 0.97m(팔 0.75m), 꽂혔을 때 약 1.1m.
+const GIANT: Dictionary = {"Tip": [0.0175, 1.45, 1.75], "Barrel": [0.0825, 1.0, 1.9], "Shaft": [0.165, 1.3, 1.0]}
+const GIANT_FLIGHT := Vector2(0.165, 1.7)
+const GRIP_AT: float = 0.045
+const GIANT_GRIP_AT: float = 0.0825
+## 날아가 꽂히는 큰 다트의 배율(LANDED_SCALE 을 또 곱한다). 손에서 보이던 크기(launch_size)에서 비행 동안 부드럽게 바뀐다.
+const LARGE_FLIGHT_SIZE: float = 1.8
 
 ## [힘 증가 카드 — 2026-11-17 밤 사용자 요청 "날아갈 때 다트 뒤로 바람을 표현해서 빠르게 날아가는 효과"]
 ## 깃 뒤에 깔때기 모양 원뿔 두 겹을 붙이고 줄무늬(바람 줄기)를 다트 → 꼬리 쪽으로 빠르게 흘린다.
@@ -101,6 +115,11 @@ var flight_index: int = 0
 ## 과녁 면에 꽂혔나 · 방장 결과로 자리를 바로잡았나(한 번만).
 var on_face: bool = false
 var board_settled: bool = false
+## 걸린 카드의 겉모습(dart_dress.gd look) · 손에 든 다트의 깃 배율(1인칭 손은 줄여 든다).
+var flight_scale: float = 1.0
+var _look: Dictionary = {}
+var _dress: DartDress
+var _rest: Dictionary = {}
 
 
 func _ready() -> void:
@@ -108,8 +127,91 @@ func _ready() -> void:
 		_flight_mesh = _make_flight_mesh()
 	($Visual/FlightHorizontal as MeshInstance3D).mesh = _flight_mesh
 	($Visual/FlightVertical as MeshInstance3D).mesh = _flight_mesh
+	for part: Node in _visual.get_children():
+		_rest[str(part.name)] = (part as Node3D).transform
+	_shape(false)
 	set_physics_process(false)
 	set_process(false)
+
+
+## 카드가 걸린 다트의 겉모습을 입힌다(looks = DartDress.look). 같은 모습이면 아무것도 하지 않는다.
+func wear(looks: Dictionary) -> void:
+	if looks == _look:
+		return
+	_look = looks.duplicate()
+	if _dress != null:
+		_visual.remove_child(_dress)
+		_dress.queue_free()
+		_dress = null
+	var giant: bool = _look.has("large")
+	_shape(giant)
+	for part: String in _rest:
+		(_visual.get_node(part) as Node3D).visible = not _look.has("card") and not (part == "Tip" and _look.has("pierce"))
+	if _look.is_empty() or (giant and _look.size() == 1):
+		return
+	_dress = DartDress.new()
+	_dress.name = "Dress"
+	_dress.front = 0.035 if giant else 0.02
+	_dress.grip = grip_at()
+	_dress.tail = 0.225 if giant else 0.135
+	_dress.bulk = 1.45 if giant else 1.0
+	_dress.flying = is_physics_processing()
+	_visual.add_child(_dress)
+	_dress.build(_look, _twin)
+	# 다트와 같은 렌더 층(내 몸은 내 1인칭 화면에서 안 보인다 — 거기 달린 부품도 같이 감춘다).
+	var layer_mask: int = (_visual.get_node("Barrel") as VisualInstance3D).layers
+	for part: Node in _dress.find_children("*", "VisualInstance3D", true, false):
+		(part as VisualInstance3D).layers = layer_mask
+
+
+## 깃만 줄여 든다(1인칭 손).
+func set_flight_scale(value: float) -> void:
+	flight_scale = value
+	_shape(_look.has("large"))
+
+
+## 남이 보는 손에 들린 크기(캐릭터 손은 1인칭 손보다 크다).
+func body_size() -> float:
+	if holds_card():
+		return DRESSED_BODY_SIZE * (LARGE_CARD if _look.has("large") else 1.0)
+	return LARGE_BODY_SIZE if _look.has("large") else (1.0 if _look.is_empty() else DRESSED_BODY_SIZE)
+
+
+## 다트 대신 카드를 들었나(카드 던지기).
+func holds_card() -> bool:
+	return _look.has("card")
+
+
+## 쥐는 자리(촉 끝에서 자루 가운데까지, 배율 전).
+func grip_at() -> float:
+	return GIANT_GRIP_AT if _look.has("large") else GRIP_AT
+
+
+## 몸매: 보통 다트 ↔ 큰 다트. 깃에는 손에 든 다트의 깃 배율(flight_scale)도 곱한다.
+func _shape(giant: bool) -> void:
+	for part: String in _rest:
+		var node := _visual.get_node(part) as Node3D
+		var at: Transform3D = _rest[part]
+		var grow := Vector3.ONE
+		if part.begins_with("Flight"):
+			grow *= flight_scale * (GIANT_FLIGHT.y if giant else 1.0)
+			if giant:
+				at.origin.z = GIANT_FLIGHT.x
+		elif giant:
+			var spec: Array = GIANT[part]
+			at.origin.z = spec[0]
+			grow = Vector3(spec[1], spec[2], spec[1])
+		node.transform = at * Transform3D(Basis.from_scale(grow), Vector3.ZERO)
+
+
+## 트리플 다트를 쥔 손의 옆 다트(몸통 · 촉 · 깃 그대로 베낀 것).
+func _twin() -> Node3D:
+	var copy := Node3D.new()
+	for part: String in _rest:
+		var piece := (_visual.get_node(part) as MeshInstance3D).duplicate() as MeshInstance3D
+		piece.visible = true
+		copy.add_child(piece)
+	return copy
 
 
 ## 판 앞끝을 원점으로 두고 오른쪽 날개를 따라간 뒤 왼쪽으로 돌아온다.
@@ -140,6 +242,11 @@ func paint(color: Color) -> void:
 	var material: StandardMaterial3D = _flight_material(color)
 	for flight_name in ["FlightHorizontal", "FlightVertical"]:
 		(get_node("Visual/" + flight_name) as MeshInstance3D).material_override = material
+	# 트리플로 쥔 옆 다트도 같은 색이어야 한다.
+	if _look.has("triple"):
+		var again: Dictionary = _look
+		_look = {}
+		wear(again)
 
 
 func fly(start: Vector3, target: Vector3, duration: float, hit_board: bool = true,
@@ -159,6 +266,8 @@ func fly(start: Vector3, target: Vector3, duration: float, hit_board: bool = tru
 	_visual.scale = Vector3.ONE * _size_at(0.0)
 	if powered and _wind.is_empty():
 		_add_wind()
+	if _dress != null:
+		_dress.fly()
 	_set_wind(0.0)
 	set_physics_process(true)
 
@@ -235,6 +344,8 @@ func _physics_process(delta: float) -> void:
 			global_position = _target
 			velocity = Vector3.ZERO
 			set_physics_process(false)
+			if _dress != null:
+				_dress.land()
 			_stuck_age = 0.0
 			set_process(true)
 			landed.emit(_target, true)
@@ -294,7 +405,7 @@ func _add_wind() -> void:
 		material.set_shader_parameter("speed", layer[4])
 		material.set_shader_parameter("seed", float(index) * 3.7)
 		var mesh := MeshInstance3D.new()
-		mesh.name = "Wind%d" % index
+		mesh.name = "DartAir%d" % index
 		mesh.mesh = cone
 		mesh.material_override = material
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -312,6 +423,6 @@ func _set_wind(strength: float) -> void:
 		material.set_shader_parameter("strength", clampf(strength, 0.0, 1.0))
 	if strength <= 0.0 and _stuck_age >= 0.0:
 		for index in range(_wind.size()):
-			var mesh := _visual.get_node_or_null("Wind%d" % index)
+			var mesh := _visual.get_node_or_null("DartAir%d" % index)
 			if mesh != null: mesh.queue_free()
 		_wind.clear()

@@ -7,13 +7,18 @@ extends CharacterBody3D
 ## 자리 색. 디자인 약속표(PlayerLook) 하나만 보도록 그대로 가져온다.
 const COLORS: Array[Color] = PlayerLook.COLORS
 const SPEED: float = 3.8
+## 이속 카드: 이 배율을 넘으면 미끄러진다 · 미끄러질 때 속도가 바뀌는 빠르기(m/s²) · 봇 배율의 한도(제자리를 지나치거나 차례 안에 못 가지 않게).
+const SLIDE_PACE: float = 1.6
+const SLIDE_GRIP: float = 24.0
+const BOT_PACE := Vector2(0.4, 2.0)
 ## 2026-11-27 사용자 요청 "점프로 투척을 막는 게 의미가 거의 없다": 4.8 → 5.6 (최고 0.96 → 1.31m).
-## 몸 캡슐 꼭대기(body_hit.gd 의 TOP + RADIUS = 2.05m)가 과녁 맨 위(BOARD_CENTER.y + 점수 원 반지름 = 3.35m)에
+## 2026-12-18 과녁을 10% 키워(맨 위 3.35 → 3.43m) 같은 규칙을 지키려고 5.6 → 5.75 (최고 1.38m).
+## 몸 캡슐 꼭대기(body_hit.gd 의 TOP + RADIUS = 2.05m)가 과녁 맨 위(BOARD_CENTER.y + 점수 원 반지름 = 3.43m)에
 ## 닿는 높이다 → 뛴 사람 머리 위로는 어떤 조준도 지나가지 못한다. 예전 0.96m 로는 과녁 가까이 서서
 ## 위쪽을 노린 발(필요 1.22m)이 그대로 넘어갔다. 투척선 앞(z −5.2 안쪽)은 서 있어도 거의 다 막혀
 ## 점프가 쓸 만해지는 자리는 과녁 쪽으로 더 들어간 곳이다.
-const JUMP_SPEED: float = 5.6
-## 올라갈 때 중력. JUMP_SPEED 와 함께 높이 1.31m · 오르기 0.47초를 만든다(60Hz 실측).
+const JUMP_SPEED: float = 5.75
+## 올라갈 때 중력. JUMP_SPEED 와 함께 높이 1.38m · 오르기 0.48초를 만든다(60Hz 실측).
 const GRAVITY: float = 12.0
 ## 꼭대기를 지나 내려올 때 중력(2026-11-26 사용자 요청 — 둥둥 뜨는 느낌을 뺀다).
 ## 오르기는 그대로라 머리 위 다트를 막는 꼭대기 구간이 거의 줄지 않고, 내려오기만 0.42 → 0.30초로 빨라진다(공중 0.80 → 0.68초).
@@ -86,6 +91,8 @@ var aiming: bool = false
 var hand_pull: float = 0.0
 ## [2026-12-04 요청 ⑥] 손에 다트를 들고 다니는가. GameView 가 매 프레임 넣는다(다트 단계 · 남은 다트 · 소품 안 듦).
 var carrying_dart: bool = false
+## 지금 이 사람의 차례인가(GameView 가 넣는다).
+var on_turn: bool = false
 var ready_pose: bool = false
 var waiting_at_attention := false
 ## 봇이 사람을 약 올리는 중(두 팔 번쩍). 싱글 플레이 봇 행동(game/player/bot_social.gd)이 넣는다 — 보이기만.
@@ -122,6 +129,8 @@ var _peek_tagged: bool = false
 var drink_pose: float = 0.0
 ## 맞아서 밀려나는 속도(방장 시뮬레이션에서만 쓰고 위치로 모두에게 반영된다). 매 프레임 줄어든다.
 var knockback: Vector3 = Vector3.ZERO
+## 걸어서 나는 속도(이속 증가로 미끄러지는 동안만 조작보다 늦게 바뀐다).
+var _glide: Vector3 = Vector3.ZERO
 ## 이번 점프에서 Space 를 뗐다 → 남은 오르기도 FALL_GRAVITY(낮은 점프). 다시 뛸 때 지운다.
 var _jump_cut: bool = false
 ## 가챠 "왕머리" 같은 장난 효과(보이기만). LoungeWorld 가 매 프레임 넣는다.
@@ -131,6 +140,7 @@ var head_scale: float = 1.0
 var body_scale: float = 1.0
 ## [쓰러지기 — 2026-11-15] 다트 두 번 · NPC 반격 · 싸대기에 맞으면 애니메이터를 끄고 래그돌(줄 끊긴 인형)을 켠다.
 ## 모든 화면이 GameView 의 "player_fall" 이벤트를 받고 각자 물리로 쓰러뜨린다(보이기만 — 위치는 방장 몸이 정한다).
+const Preferences = preload("res://ui/player_preferences.gd")
 const Ragdoll = preload("res://art/characters/ragdoll.gd")
 ## 쓰러져 있는 시간(초). 이 시간이 지나면 일어난다(애니메이션으로 섞여 돌아온다). 방장은 그동안 조작을 막는다.
 const FALL_SECONDS: float = 3.2
@@ -149,6 +159,13 @@ var look: Dictionary = {}
 var dressing: bool = false
 var _model: Node3D
 var _rig: CharacterMotion
+## 카드 효과 소품 · 머리 위 표시(잠 글자 · 별 · 추 · 풍선 …). 화면이 있을 때만 그린다.
+const DartDress = preload("res://game/dart/dart_dress.gd")
+const CardProps = preload("res://art/characters/card_gear.gd")
+var _props: CardProps
+## 힘 증가 카드: 던지는 팔 근육을 부풀린다.
+const MuscleArm = preload("res://art/characters/muscle_arm.gd")
+var _muscle: MuscleArm
 var _label: Label3D
 var _collision: CollisionShape3D
 var _speaker: Sprite3D
@@ -263,6 +280,13 @@ func _process(delta: float) -> void:
 	_rig.drinking = drink_pose
 	if _rig._layer.prop_grip != null and identity != null:
 		_rig._layer.prop_grip.large = bool(identity.card_effects.get("large",false))
+		# 쇠 추는 이 손목에 더 큰 것이 매달린다(card_props.gd) → 다트에는 달지 않는다.
+		var looks: Dictionary = DartDress.look(identity.card_effects)
+		looks.erase("heavy")
+		_rig._layer.prop_grip.projectile.wear(looks)
+	if identity != null:
+		_rig.card.effects = identity.card_effects
+	_rig.card.calm = Preferences.reduced_motion
 	_shown_lean = lerpf(_shown_lean, seat_lean if seated else 0.0, 1.0 - exp(-18.0 * delta))
 	# 왕머리·엿보기는 시각 표현만 바꾼다. 충돌 캡슐은 움직이지 않는다.
 	# 오락실 캡슐 왕머리(head_scale)와 왕머리 카드(card_effects.head_scale) 중 큰 쪽.
@@ -270,7 +294,6 @@ func _process(delta: float) -> void:
 	var want_body: float = _card_value("body_scale")
 	if not is_equal_approx(body_scale, want_body):
 		body_scale = move_toward(body_scale, want_body, delta * 1.6)
-		_model.scale = Vector3.ONE * body_scale
 		_label.position.y = LABEL_HEIGHT * (LOW_LABEL_RATIO if crouched else 1.0) * body_scale
 	# 엿보기: 윗몸·팔·머리가 함께 기운다(eye_position 과 같은 각도).
 	var peek: float = peek_amount()
@@ -286,11 +309,13 @@ func _process(delta: float) -> void:
 	# [요청 ⑥] 충전 중이면 내 차례가 아니어도(아무 데나 던지기) 팔을 든다. 다트를 쥐고 다니는 자세도 여기서 넘긴다.
 	# 태클 중에는 걷기·조준·다트 쥐기를 끈다(미끄러지는 넉백 속도로 걷기 모션이 돌지 않게).
 	_rig.charge = 0.0 if tackling else hand_pull
-	_rig.carrying_dart = carrying_dart and not tackling
+	# 큰 과녁판은 두 손으로 든다 → 그동안 다트는 손에 없다.
+	_rig.card.on_turn = on_turn
+	_rig.carrying_dart = carrying_dart and not tackling and not _rig.card.plate_up()
 	_rig.point_target = eye_position() + Basis.from_euler(Vector3(pitch, rotation.y, 0.0)) * Vector3.FORWARD * POINT_DISTANCE
 	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling)
 	_place_tackle_body()
-	_card_gesture(delta, tackling)
+	_show_card_effects(delta, tackling)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
 	var tagged: bool = absf(peek) >= PEEK_TAG
 	if tagged != _peek_tagged and identity != null:
@@ -321,7 +346,9 @@ func fall(push: Vector3, hit_height: float = 0.0) -> void:
 	_fall_left = FALL_SECONDS
 	# 태클하다 맞아 쓰러지면 눕혀 둔 모델을 먼저 바로 세운다(래그돌은 모델 자세에서 시작한다).
 	_rig.tackle.stop()
+	_rig.card.stop()
 	_place_tackle_body()
+	_model.scale = Vector3.ONE * body_scale
 	knockback = Vector3.ZERO
 	velocity = Vector3.ZERO
 	aiming = false
@@ -419,61 +446,77 @@ func tackling() -> bool:
 	return _rig != null and _rig.tackle.active()
 
 
-## [2026-12-17 고친 뒤 — 설문 "누가 무슨 카드에 당했는지 몰라요"] 걸린 카드 효과를 몸짓으로 모든 화면에 보인다.
-## 어지러움 = 몸이 빙글빙글 기운다 · 졸림 = 앞으로 꾸벅꾸벅 · 딸꾹질 = 박자마다 몸이 툭 튄다 · 조작 반전 = 도리도리 떨림.
+## [2026-12-17 설문 "누가 무슨 카드에 당했는지 몰라요" → 2026-12-19 사용자 "캐릭터에도 적용시키자"]
+## 걸린 카드 효과를 온몸 몸짓(art/characters/card_motion.gd)과 소품(card_props.gd)으로 모든 화면에 보인다.
 ## 경기 상태(card_effects)만 읽어 손님 화면도 같게 보인다. 태클 중에는 태클 몸짓(_place_tackle_body)이 모델을 맡는다.
 ## 내 몸은 내 카메라에 안 보이므로 남들 눈에만 보인다(내 화면에는 화면 효과가 따로 있다).
-const GESTURE_DIZZY_ROLL: float = 0.12
-const GESTURE_DIZZY_PITCH: float = 0.06
-const GESTURE_DIZZY_SPEED: float = 2.4
-const GESTURE_NOD: float = 0.2
-const GESTURE_NOD_SPEED: float = 1.1
-const GESTURE_HICCUP_EVERY: float = 1.5
-const GESTURE_HICCUP_HOP: float = 0.07
-const GESTURE_SHAKE: float = 0.035
-var _gesture_time: float = 0.0
-var _gesture_on: bool = false
+func _show_card_effects(delta: float, tackling: bool) -> void:
+	if not tackling:
+		# 키가 바뀌며 출렁이는 눌림 · 딸꾹질로 들썩이는 높이만 모델 노드에 넣는다. 나머지는 뼈가 움직인다.
+		var squash: float = _rig.card.squash
+		_model.scale = Vector3(1.0 - squash * 0.6, 1.0 + squash, 1.0 - squash * 0.6) * body_scale
+		_model.position = Vector3(0.0, _rig.card.hop * body_scale, 0.0)
+	if _props != null:
+		_props.advance(delta)
+	if _muscle != null:
+		_muscle.flex(1.0 if bool(_rig.card.effects.get("power", false)) else 0.0, delta, Preferences.reduced_motion)
 
 
-func _card_gesture(delta: float, tackling: bool) -> void:
-	if identity == null or tackling or _model == null:
+## 카드를 쓰거나(쓴 사람) 당한 순간의 손짓을 한 번 한다(game/match/card_world.gd 가 모든 화면에서 부른다).
+## sign = 머리 위에 잠깐 뜨는 표시(card_props.gd SIGNS), 없으면 빈 글자.
+## type = 쓴 카드의 종류 번호(손에 든 카드 그림).
+func play_card_gesture(gesture: String, sign_name: String = "", type: int = -1) -> void:
+	if _rig == null or fallen or not visible:
 		return
-	var effects: Dictionary = identity.card_effects
-	var kinds: Array = effects.get("active_kinds", [])
-	var mods: Array = effects.get("active_mods", [])
-	var dizzy: bool = kinds.has("dizzy") or kinds.has("all_dizzy") or kinds.has("body_dizzy")
-	var drowsy: bool = bool(effects.get("drowsy", false)) or kinds.has("drowsy")
-	var hiccup: bool = bool(effects.get("hiccup", false)) or mods.has("hiccup")
-	var shaky: bool = kinds.has("reverse")
-	if not (dizzy or drowsy or hiccup or shaky):
-		if _gesture_on:
-			_gesture_on = false
-			_gesture_time = 0.0
-			_model.rotation.x = 0.0
-			_model.rotation.z = 0.0
-			_model.position = Vector3.ZERO
+	_rig.card.play(gesture)
+	if _props != null: _props.card_type = type
+	if _props != null and not sign_name.is_empty():
+		_props.flash(sign_name)
+
+
+## 잠깐 걸리는 몸 상태("bind" · "pulled" · "stun"). seconds 0 이하면 바로 푼다.
+func hold_card_state(state: String, seconds: float) -> void:
+	if _rig == null:
 		return
-	_gesture_on = true
-	_gesture_time += delta
-	var t: float = _gesture_time
-	var roll: float = 0.0
-	var lean: float = 0.0
-	var hop: float = 0.0
-	if dizzy:
-		roll += sin(t * GESTURE_DIZZY_SPEED) * GESTURE_DIZZY_ROLL
-		lean += cos(t * GESTURE_DIZZY_SPEED) * GESTURE_DIZZY_PITCH
-	if drowsy:
-		# 천천히 숙였다가 퍼뜩 든다(사인 세제곱 = 숙이는 시간이 짧고 깨어 있는 시간이 길다).
-		lean -= pow(maxf(0.0, sin(t * GESTURE_NOD_SPEED)), 3.0) * GESTURE_NOD
-	if shaky:
-		roll += sin(t * 11.0) * GESTURE_SHAKE
-	if hiccup:
-		var beat: float = fmod(t, GESTURE_HICCUP_EVERY)
-		if beat < 0.22:
-			hop = sin(beat / 0.22 * PI) * GESTURE_HICCUP_HOP
-	_model.rotation.x = lean
-	_model.rotation.z = roll
-	_model.position = Vector3(0.0, hop * body_scale, 0.0)
+	if seconds <= 0.0:
+		_rig.card.release(state)
+	else:
+		_rig.card.hold(state, seconds)
+
+
+## 끌려가거나 떠밀리는 쪽(월드 방향)을 몸짓에 알린다.
+func set_card_way(direction: Vector3) -> void:
+	if _rig == null:
+		return
+	var local: Vector3 = _model.global_basis.orthonormalized().inverse() * direction
+	local.y = 0.0
+	if local.length_squared() > 0.0001:
+		_rig.card.way = local.normalized()
+
+
+## 낚싯대 끝(월드). 안 들고 있으면 INF.
+func rod_tip() -> Vector3:
+	return _props.rod_tip() if _props != null else Vector3.INF
+
+
+## 지금 하는 카드 손짓 [이름, 지난 시간].
+func card_gesture() -> Array:
+	return [_rig.card.gesture, _rig.card.gesture_time] if _rig != null else ["", 0.0]
+
+
+## 손바닥 자리(월드). right = 오른손.
+func hand_at(right: bool) -> Vector3:
+	return _props.palm("hand.R" if right else "hand.L") if _props != null else global_position + Vector3.UP * 1.2 * body_scale
+
+
+## 지금 손짓에 쓰는 손의 자리(월드).
+func lead_hand_at() -> Vector3:
+	return hand_at(_rig == null or _rig.card.lead_bone() == "hand.R")
+
+
+## 들고 있는 큰 과녁판. 없으면 null.
+func body_plate() -> Node3D:
+	return _props.plate_node() if _props != null else null
 
 
 ## 태클 겉 값을 모델 노드에 넣는다: 가슴 점(쉬는 자세 높이 CHEST_REST)이 chest 자리로 가게 눕히고 옮긴다. 끝나면 되돌린다.
@@ -558,6 +601,8 @@ func _dress(seat: int) -> void:
 	if _rig._layer.prop_grip != null:
 		_rig._layer.prop_grip.enable_dart(_model,color)
 	PlayerOutfit.dress(_model, look)
+	_props = CardProps.new(_model, _rig)
+	_muscle = MuscleArm.new(_model, _model.find_child("Skeleton3D", true, false) as Skeleton3D)
 
 
 ## 차림을 바꾼다(꾸미기 방에서 나올 때 · 방장 "looks" 이벤트). 캐릭터는 그대로 두고 옷 부품만 갈아 끼운다
@@ -569,6 +614,7 @@ func wear(new_look: Dictionary) -> void:
 	look = clean
 	if _model == null:
 		return
+	_muscle.stop()
 	PlayerOutfit.undress(_model)
 	PlayerOutfit.dress(_model, look)
 	if identity != null:
@@ -649,6 +695,7 @@ func simulate(delta: float, controls: Dictionary) -> void:
 	elif seated:
 		velocity = Vector3.ZERO
 		knockback = Vector3.ZERO
+		_glide = Vector3.ZERO
 		var chair: Vector3 = TableView.seat_spot(identity.seat)
 		if position != chair:
 			position = chair
@@ -657,9 +704,16 @@ func simulate(delta: float, controls: Dictionary) -> void:
 		var direction := Basis(Vector3.UP, rotation.y) * Vector3(axis.x, 0, axis.y)
 		# speed_scale: 테이블 집합 지각 페널티(슬로우). 방장 시뮬레이션에만 적용되고 위치로 모든 화면에 반영된다.
 		# move_scale: 이속 증가·감소 카드(2026-11-21). 방장만 돌리는 계산이라 위치로 모든 화면에 반영된다.
-		var speed := SPEED * (0.5 if crouched else 1.0) * identity.speed_scale * _card_value("move_scale")
-		velocity.x = direction.x * speed + knockback.x
-		velocity.z = direction.z * speed + knockback.z
+		var pace: float = _card_value("move_scale")
+		if identity.is_bot: pace = clampf(pace, BOT_PACE.x, BOT_PACE.y)
+		var speed := SPEED * (0.5 if crouched else 1.0) * identity.speed_scale * pace
+		# [2026-12-19 사용자 "컨트롤 하기 어려울 정도로"] 빠르면 바로 서거나 꺾지 못하고 미끄러진다.
+		if pace > SLIDE_PACE and not identity.is_bot:
+			_glide = _glide.move_toward(direction * speed, SLIDE_GRIP * delta)
+		else:
+			_glide = direction * speed
+		velocity.x = _glide.x + knockback.x
+		velocity.z = _glide.z + knockback.z
 		knockback = knockback.move_toward(Vector3.ZERO, delta * 9.0)
 		if not is_on_floor():
 			if velocity.y > 0.0 and not bool(controls.get("jump_held", true)):

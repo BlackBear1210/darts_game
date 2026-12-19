@@ -5,6 +5,8 @@ extends RefCounted
 
 ## 같은 key 의 재질을 한 번만 만들어 재사용한다(배치 결합 시 같은 재질끼리 묶이게 하려는 목적).
 static var materials: Dictionary = {}
+## 펍 색표(art/pub/pub_colors.gd)가 덮는 색: 재질 이름 → 색 글자 또는 [색, 금속성, 거칠기].
+static var _tints: Dictionary = {}
 
 
 ## 단색 재질. metal > 0 이면 금속, glow > 0 이면 스스로 빛나는 재질(전구·선반 조명).
@@ -24,7 +26,33 @@ static func material(key: String, color: String, metal := 0.0, glow := 0.0) -> S
 		m.emission = Color(color)
 		m.emission_energy_multiplier = glow
 	materials[key] = m
+	_tint(key)
 	return m
+
+
+## 나눠 쓰는 재질들의 색을 한꺼번에 덮는다(이미 만든 재질도, 앞으로 만들 재질도).
+static func dye(tints: Dictionary) -> void:
+	if _tints == tints:
+		return
+	_tints = tints
+	for key: String in materials:
+		_tint(key)
+
+
+static func is_dyed(key: String) -> bool:
+	return _tints.has(key)
+
+
+static func _tint(key: String) -> void:
+	var m := materials[key] as StandardMaterial3D
+	if m == null or not _tints.has(key):
+		return
+	var look: Array = _tints[key] if _tints[key] is Array else [_tints[key], m.metallic, m.roughness]
+	m.albedo_color = Color(look[0])
+	m.metallic = float(look[1])
+	m.roughness = float(look[2])
+	if m.emission_enabled:
+		m.emission = m.albedo_color
 
 
 static func mesh_node(parent: Node, name_: String, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:

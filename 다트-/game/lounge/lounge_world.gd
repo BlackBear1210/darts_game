@@ -441,6 +441,7 @@ func apply_theme() -> void:
 		_arcade_room.build()
 	# 테마를 바꾸면 라운지 그림이 통째로 새로 생긴다 → 그림자 걸러내기를 다시 한다.
 	_trim_shadows.call_deferred()
+	game.refresh_lights()
 
 
 ## 그림자를 만드는 조명(카드 테이블 펜던트 · 과녁 스포트) 사정거리 밖 메시는 그림자를 끈다.
@@ -1562,7 +1563,9 @@ func _process(delta: float) -> void:
 	if _arcade_room != null: _arcade_room.show_state(_arcade, time, delta)
 	_shake()
 	for index in range(_jukebox_lights.size()):
-		var color := Color.from_hsv(fmod(_time * 0.12 + index * 0.18, 1.0), 0.75, 1.0)
+		# 펍에서는 무지개 대신 호박색 ~ 붉은색 사이만 천천히 오간다(2026-12-18 "네온이라 눈이 아프다"). 오락실은 무지개.
+		var hue: float = fmod(_time * 0.12 + index * 0.18, 1.0)
+		var color := Color.from_hsv(0.055 + 0.05 * sin(hue * TAU), 0.7, 1.0) if _arcade_room == null else Color.from_hsv(hue, 0.75, 1.0)
 		_jukebox_lights[index].albedo_color = color
 		_jukebox_lights[index].emission = color
 		_jukebox_lights[index].emission_energy_multiplier = 1.6 if music.playing else 0.5
@@ -1742,7 +1745,8 @@ func _recolor(node: Node, arcade: bool) -> void:
 			node.material_override = tinted
 		else: node.material_override = base
 	elif node is MeshInstance3D and node.owner != null and node.owner.scene_file_path.begins_with(ROUNDHOUSE_DIR):
-		_recolor_surfaces(node, arcade)
+		# 펍으로 돌아올 때는 방 그림을 새로 만들므로 걷을 덮개가 없다 — 펍 색(art/pub/pub_colors.gd)이 칠한 면을 지우지 않게 건너뛴다.
+		if arcade: _recolor_surfaces(node)
 	if node is Light3D:
 		if not _base_lights.has(node): _base_lights[node] = [node.light_color, node.light_energy]
 		node.light_color = Color("a58cff") if arcade else _base_lights[node][0]
@@ -1752,13 +1756,13 @@ func _recolor(node: Node, arcade: bool) -> void:
 
 ## 라운드하우스 GLB 메시(2026-11-08 Codex 묶음 1 v2 — 안락의자·낮은 탁자·축음기·화분 등 오락실에도 남는 가구).
 ## 재질이 material_override 가 아니라 메시 면(surface)마다 붙어 있고, 원래 색(청록 가죽·월넛)이 바탕 그림에 구워져 있다.
-## 오락실: 팔레트에 있는 재질 면만 복제 재질로 덮는다. 펍: 덮개를 걷어 GLB 원본 재질로 돌아간다(공유 원본은 고치지 않는다).
-func _recolor_surfaces(mesh_node: MeshInstance3D, arcade: bool) -> void:
+## 오락실: 팔레트에 있는 재질 면만 복제 재질로 덮는다(공유 원본은 고치지 않는다).
+func _recolor_surfaces(mesh_node: MeshInstance3D) -> void:
 	if mesh_node.mesh == null: return
 	for surface in range(mesh_node.mesh.get_surface_count()):
 		var base := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
-		var themed: bool = arcade and base != null and ARCADE_PALETTE.has(base.resource_name)
-		mesh_node.set_surface_override_material(surface, _arcade_variant(base) if themed else null)
+		if base != null and ARCADE_PALETTE.has(base.resource_name):
+			mesh_node.set_surface_override_material(surface, _arcade_variant(base))
 
 
 ## 오락실용 복제 재질. 구워진 청록·갈색 그림에 자두·남색을 그냥 곱하면 거의 검게 뭉개지므로,

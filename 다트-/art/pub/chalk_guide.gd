@@ -25,10 +25,11 @@ const Style = preload("res://ui/lounge_style.gd")
 const PX_PER_M := 420.0
 ## [2026-12-11 사용자 "점수판 배경과 오른쪽 칠판 배경을 같은 색으로, 더 어둡게"] 짙은 청록(1f2b27) → 먹빛 슬레이트.
 ##   벽 점수판 바탕(art/dart_machine/score_display.gd 팔레트 "slate" bg)과 같은 색이다. 둘 중 하나를 바꾸면 같이 바꾼다.
-const SLATE := Color("1b1f22")
-## 분필 색: 형광 노랑(글씨) · 형광 파랑 · 흰색.
-const CHALK_YELLOW := Color("eaff3c")
-const CHALK_BLUE := Color("5ee8ff")
+## [2026-12-19] 펍 색을 병초록으로 정하면서 초록 기운이 도는 먹색으로 바꿨다(점수판은 같은 어둡기의 밤색 "mahogany").
+const SLATE := Color("1e241d")
+## 분필 색: 마른 노랑(글씨) · 마른 파랑 · 흰색. 예전 형광색은 "네온이라 눈이 아프다"는 의견으로 바꿨다(2026-12-18).
+const CHALK_YELLOW := Color("ecd08a")
+const CHALK_BLUE := Color("a9c3c4")
 const CHALK_WHITE := Color("f2f0e6")
 ## 안내 줄: [누르는 것, 하는 일, 마우스에서 칠할 단추(-1 왼쪽 · 1 오른쪽)].
 ## 나눔손글씨 펜은 같은 글자 크기에서 주아보다 글자가 작게 보인다 → 이만큼 키워 쓴다(칠판 폭 안에 들어가는 값).

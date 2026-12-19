@@ -14,6 +14,7 @@ const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
 const WalkClip = preload("res://art/characters/walk_clip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
+const CardMotion = preload("res://art/characters/card_motion.gd")
 
 const IDLE := "Idle"
 const WALK := "Walk"
@@ -75,6 +76,12 @@ const CHARGE_FOLLOW := 16.0
 const CANCEL_FOLLOW := 6.0
 ## 들고 다닐 때 다트 촉 방향(아래로 기울인 각도, 라디안) — 겨눌 때는 시선 각도를 따른다.
 const CARRY_PITCH := -0.3
+## 큰 다트를 어깨 바깥으로 옮겨 드는 빠르기(1/초).
+const HAUL_RATE := 5.0
+## 카드가 걸려 조금 커진 다트(DartView.DRESSED_BODY_SIZE)는 이만큼만 옮긴다 — 깃이 뺨에 닿지 않을 만큼.
+const HAUL_DRESSED := 0.45
+## 카드를 든 손은 더 바깥으로 — 카드가 얼굴을 가리지 않게.
+const HAUL_CARD := 0.85
 ## 겨누는 동안 손목은 눈 옆으로 끌어당기는 IK(reach)가 정한다 → 클립 시각만 바꿔서는 충전이 거의 안 보였다(실험실 비교).
 ## 다 당기면 손목 목표를 이만큼(모델 기준 m: 위 · 뒤 = 귀 옆) 옮겨 팔꿈치가 들리고 다트가 얼굴 옆으로 젖혀진다.
 const CHARGE_REACH := Vector3(0.0, 0.05, 0.13)
@@ -166,6 +173,8 @@ const POINT_MOVE_SECONDS := 0.28
 var _point_left: float = 0.0
 ## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 겉 값(눕히기·가슴 자리)은 PlayerView 가 읽어 모델 노드에 넣는다.
 var tackle: TackleMotion
+## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd): 졸림 · 어지러움 · 원샷 … 과 카드를 쓰고 당하는 손짓.
+var card: CardMotion
 
 var _approved_walk_sit: bool = false
 var _walk_stride := 0.0
@@ -225,6 +234,8 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 		_layer.seat_pose = preload("res://art/characters/character_seat_pose.gd").new(rig, _layer.prop_grip)
 	tackle = TackleMotion.new(rig)
 	_layer.tackle = tackle
+	card = CardMotion.new(rig)
+	_layer.card = card
 	_setup_seat_pin(rig, path)
 	_setup_reach(rig)
 	_setup_head_top(rig)
@@ -317,6 +328,7 @@ func set_animator_enabled(on: bool) -> void:
 	else:
 		point_progress = 0.0
 		tackle.stop()
+		card.stop()
 
 
 ## 매 프레임 호출. speed_ratio = 지금 이동 속도 / 최고 속도, look_pitch = 위아래 시선(라디안, 위 +).
@@ -353,6 +365,7 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	else:
 		_update_right_arm(delta, amount, aiming, drink.x)
 	_update_left_arm(amount)
+	_update_card_motion(delta, speed_ratio, posture, airborne, aiming, drink.x)
 	if _layer.pose_safety != null:
 		_layer.pose_safety.wrist_limit = lerpf(1.13, deg_to_rad(16.0),
 			maxf(maxf(_layer.seated_arms, _layer.seat_hands), maxf(_layer.left.weight, _layer.right.weight)))
@@ -368,9 +381,13 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	if _layer.prop_grip != null:
 		var grip := _layer.prop_grip
 		grip.card = _layer.left.weight if holding_cards else lerpf(grip.card,0.0,amount)
+		grip.card_arm = 1.0 - card.left_take
 		# 손에 보이는 다트: 겨눌 때 + 들고 다닐 때(2026-12-04 요청 ⑥ — 예전에는 겨눌 때만 손에 다트가 나타났다).
 		var shows_dart: bool = (aiming or _carrying(aiming, drink.x)) and _throw_time < 0 and mug_weight == 0.0
 		grip.dart = _layer.right.weight if shows_dart else 0.0
+		grip.raised = clampf((_aim_time - CARRY_TIME) / (AIM_TIME - CARRY_TIME), 0.0, 1.0)
+		var haul: float = 0.0 if not shows_dart else (HAUL_CARD if grip.projectile != null and grip.projectile.holds_card() else 1.0 if grip.large else (HAUL_DRESSED if grip.projectile != null and grip.projectile.body_size() > 1.0 else 0.0))
+		grip.haul = move_toward(grip.haul, haul, delta * HAUL_RATE)
 		# 던진 뒤 손가락: 예전엔 다트를 놓는 첫 프레임에 손이 확 펴졌다 → 휘두르며 놓는 순간(THROW_RELEASE)까지 부드럽게 편다.
 		grip.opening = 1.0 - smoothstep(THROW_START, THROW_RELEASE, _throw_time) if _throw_time >= 0.0 else 0.0
 		# 들고 다닐 때는 촉을 살짝 아래로, 들어 올릴수록(준비 0.9초) 시선 각도를 따른다.
@@ -573,6 +590,20 @@ func _update_left_arm(amount: float) -> void:
 		arm.follow(arm.sample(hold, fmod(_time, hold.length)), 1.0, amount)
 	else:
 		arm.follow(arm.pose, 0.0, amount)
+
+
+## [2026-12-19] 카드 몸짓에 지금 몸 상태를 알려 주고 한 프레임 돌린다. 춤을 추거나 다른 일을 하는 팔은 건드리지 않는다.
+func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, airborne: bool, aiming: bool, drink_lift: float) -> void:
+	var dancing: bool = not emote_clip.is_empty()
+	card.seated = posture == Posture.SEAT
+	card.airborne = airborne
+	card.moving = speed_ratio
+	# 무효 · 손패 섞기처럼 두 팔을 크게 쓰는 손짓은 겨누는 차례라도 다트를 당기기 전이면 오른팔까지 쓴다.
+	var ready_only: bool = aiming and not (card.grand() and charge <= 0.02)
+	card.right_busy = dancing or ready_only or cheering or pointing or _throw_time >= 0.0 or drink_lift > 0.0 or mug_weight > 0.0 or point_progress > 0.0
+	card.left_busy = dancing or cheering or holding_cards
+	card.carrying = _carrying(aiming, drink_lift)
+	card.advance(delta)
 
 
 ## 눈꺼풀 조각이 없어 감는 동안 흰자를 피부색으로 칠하고 눈동자를 숨긴다.

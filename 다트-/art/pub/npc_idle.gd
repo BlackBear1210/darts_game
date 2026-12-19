@@ -97,6 +97,8 @@ static func spawn(parent: Node, node_name: String, at: Vector3, look: Vector3, s
 
 
 func _ready() -> void:
+	# 정전 때 사람들과 같은 흰 선으로 그릴 대상을 찾는 이름표(CardScreenEffects._draw_outlines).
+	add_to_group(&"pub_npc")
 	var model := get_node_or_null("Character") as Node3D
 	if model == null or model.find_children("*", "AnimationPlayer", true, false).is_empty():
 		set_process(false)

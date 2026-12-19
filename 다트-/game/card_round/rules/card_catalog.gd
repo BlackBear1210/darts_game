@@ -48,7 +48,8 @@ const CARDS: Array[Dictionary] = [
 		"target": Target.SELF, "timing": Timing.TURN, "effect": "power", "weight": 1.0,
 		"art": "res://art/cards/card_power_up.webp", "big": "↑",
 		"text": "차례 동안 같은 충전으로도 다트가 2배 힘차게 날아가 덜 처져요."},
-	{"id": "heavy_dart", "name": "무게 증가", "category": CardHandRules.Category.DART,
+	# [2026-12-19 사용자 "무게증가는 없애도 될듯"] 번호를 지키려고 자리만 남기고 나오지 않게 한다.
+	{"id": "heavy_dart", "available": false, "name": "무게 증가", "category": CardHandRules.Category.DART,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "heavy", "drop": 0.8, "weight": 1.0,
 		"art": "res://art/cards/card_heavy_dart.webp", "big": "↓", "text": "차례 동안 다트가 아래로 떨어져요. 위로 조준해 보정할 수 있어요."},
 	{"id": "number_shuffle", "name": "숫자 섞기", "category": CardHandRules.Category.BOARD,
@@ -111,12 +112,12 @@ const CARDS: Array[Dictionary] = [
 	{"id": "ring_wide", "name": "링 확장", "category": CardHandRules.Category.BOARD, "target": Target.SELF, "timing": Timing.TURN, "effect": "ring_wide", "mod": "ring_scale", "value": 2.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_ring_wide.webp", "big": "링", "text": "차례 동안 트리플·더블 링이 2.5배 두꺼워져요."},
 	{"id": "mine", "name": "지뢰 심기", "category": CardHandRules.Category.BOARD, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "mine", "live": true, "weight": 0.8, "art": "res://art/cards/card_mine.webp", "big": "지뢰", "text": "보이지 않는 지뢰를 고른 구역에 심어요. 경기 끝까지 그 구역을 맞히면 누구든 −15점이에요. 같은 칸에 겹쳐 심을 수 있어요.", "choice": "sector"},
 	# 물리
-	{"id": "speed_up", "name": "이속 증가", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "speed_up", "mod": "move_scale", "value": 1.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_up.webp", "big": "빠름", "text": "이번 라운드 동안 내 이동 속도가 1.5배가 돼요."},
-	{"id": "speed_down", "name": "이속 감소", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "speed_down", "mod": "move_scale", "value": 0.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_down.webp", "big": "느림", "text": "Tab 으로 고른 사람의 이동 속도가 이번 라운드 동안 절반이 돼요."},
-	{"id": "bind", "name": "속박", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "bind", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_bind.webp", "big": "속박", "text": "조준점 방향으로 그물을 던져요. 처음 맞은 사람은 다리가 묶여 2.5초 동안 못 움직여요."},
-	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "조준점 방향으로 갈고리 밧줄을 던져요. 처음 걸린 사람을 내 앞으로 끌어당겨요(앉은 사람은 안 끌려와요)."},
+	{"id": "speed_up", "name": "이속 증가", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "speed_up", "mod": "move_scale", "value": 3.0, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_up.webp", "big": "빠름", "text": "이번 라운드 동안 내 이동 속도가 3배가 돼요. 얼음판처럼 미끄러져서 멈추기 어려워요."},
+	{"id": "speed_down", "name": "이속 감소", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "speed_down", "mod": "move_scale", "value": 0.2, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_down.webp", "big": "느림", "text": "Tab 으로 고른 사람의 이동 속도가 이번 라운드 동안 달팽이처럼 느려져요(평소의 5분의 1)."},
+	{"id": "bind", "name": "속박", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "bind", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_bind.webp", "big": "속박", "text": "조준점 방향으로 밧줄을 던져요. 처음 맞은 사람은 팔다리가 묶여 2.5초 동안 못 움직여요."},
+	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "조준점 방향으로 낚싯줄을 던져요. 처음 걸린 사람을 내 앞으로 끌어당겨요(앉은 사람은 안 끌려와요)."},
 	{"id": "body_size", "name": "키 변화", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "body_size", "mod": "body_scale", "values": [1.5, 0.5], "value_names": ["거인", "꼬마"], "live": true, "weight": 1.0, "art": "res://art/cards/card_body_size.webp", "big": "키", "text": "Tab 으로 고른 사람의 키가 이번 라운드 동안 무작위로 커지거나 작아져요(눈높이도 바뀌어요)."},
-	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "던지는 사람의 차례 동안 펍 불이 꺼져요. 과녁도 안 보이고, 가끔 불이 지지직 깜빡일 때만 잠깐 보여요."},
+	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "던지는 사람의 차례 동안 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."},
 	{"id": "hiccup", "name": "딸꾹질", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hiccup", "mod": "hiccup", "live": true, "weight": 1.0, "art": "res://art/cards/card_hiccup.webp", "big": "딸꾹", "text": "차례 동안 딸꾹질로 조준이 위로 툭 튀어요. 박자대로 튀다가 가끔 한 박 빠르거나 느리게 튀어요."},
 	{"id": "outbody", "name": "유체이탈", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "outbody", "mod": "outbody", "live": true, "weight": 1.0, "art": "res://art/cards/card_outbody.webp", "big": "유체", "text": "차례 동안 화면이 내 몸 뒤 위쪽(3인칭)에서 보여요. 조준점은 그대로 화면 가운데예요."},
 	{"id": "telescope", "name": "망원경", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "telescope", "mod": "telescope", "live": true, "weight": 1.0, "art": "res://art/cards/card_telescope.webp", "big": "망원", "text": "차례 동안 크게 확대된 동그란 망원경 화면으로만 봐요. 시야가 천천히 흔들려요."},
@@ -134,6 +135,13 @@ const CARDS: Array[Dictionary] = [
 	# 던지는 사람도 쓸 수 있다(차례 제한 없음 — 투척선 앞을 몸으로 막는 사람을 치울 수 있다). 앉아 있으면 일어나며 몸을 날린다.
 	# 카드 그림은 아직 없어 코드로 그린 앞면(card_faces._draw_face: 보라 바탕 + "태클")이 보인다 — 그림 주문은 작업 문서에.
 	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "", "big": "태클", "text": "조준한 방향으로 몸을 날려 태클해요. 4.5m 안에서 처음 부딪힌 사람은 넘어져 3초 동안 기절해요. 빗나가면 내가 잠깐 휘청여요. 던지는 사람도 쓸 수 있어요."},
+	# [2026-12-19 사용자 "추가할 카드" 4장] 던지는 사람에게 걸려 그 차례 동안 간다.
+	#   수전증 = 조준점이 매 프레임 흔들린다(CardScreenEffects.aim_shake) · 민감도 = 마우스 5배(GameView) ·
+	#   강제 발사 = 다트마다 3초 안에 안 던지면 손에서 터져 0점(MatchController._tick_fuse) · 전단지 = 닫아야 사라지는 창(ui/flyer_popups.gd).
+	{"id": "caffeine", "name": "수전증 유발", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "caffeine", "mod": "caffeine", "live": true, "weight": 1.0, "art": "res://art/cards/card_caffeine.webp", "big": "덜덜", "text": "차례 동안 커피를 너무 마신 것처럼 조준점이 부들부들 떨려요. 마우스를 가만히 두어도 멈추지 않아요."},
+	{"id": "dpi_boost", "name": "민감도 500%", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "dpi_boost", "mod": "mouse_scale", "value": 5.0, "live": true, "weight": 1.0, "art": "res://art/cards/card_dpi_boost.webp", "big": "×5", "text": "차례 동안 마우스 감도가 5배가 돼요. 살짝만 움직여도 조준점이 휙 날아가요."},
+	{"id": "hot_potato", "name": "강제 발사 타이머", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hot_potato", "mod": "hot_potato", "live": true, "weight": 1.0, "art": "res://art/cards/card_hot_potato.webp", "big": "3초", "text": "차례 동안 다트마다 불붙은 다이너마이트가 달려요. 3초 안에 안 던지면 손에서 터져 그 다트는 0점이에요."},
+	{"id": "flyers", "name": "전단지 도배", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "flyers", "mod": "flyers", "live": true, "weight": 1.0, "art": "res://art/cards/card_flyers.webp", "big": "도배", "text": "화면에 전단지 6장이 붙어 과녁을 가려요. X 를 하나씩 눌러 떼거나 끌어서 치워야 해요."},
 ]
 
 ## 경기 HUD 카드 설명판의 한 줄 효과(2026-12-03 HUD 시안 "글은 기호와 한두 단어로"). 자세한 규칙은 위 "text".
@@ -152,12 +160,13 @@ const SHORT_TEXTS: Dictionary = {
 	"steal": "다음 점수를 가져와요", "half": "다음 점수의 절반을 가져와요", "parity": "홀짝을 맞히면 점수가 ×2 돼요",
 	"repeat_spot": "지난 자리로 똑같이 날아가요", "pierce": "막는 사람을 뚫고 지나가요", "rubber": "과녁에서 튕겨 나가요",
 	"card_throw": "다트 대신 카드를 던져요", "board_zoom": "과녁이 작아지거나 커져요", "ring_wide": "배수 링이 넓어져요",
-	"mine": "숨은 지뢰를 밟으면 −15점이에요", "speed_up": "이동이 빨라져요", "speed_down": "이동이 느려져요", "bind": "그물로 발을 묶어요",
-	"pull": "밧줄로 끌어당겨요", "body_size": "키가 커지거나 작아져요", "blackout": "불이 꺼져요", "hiccup": "조준이 위로 튀어요",
+	"mine": "숨은 지뢰를 밟으면 −15점이에요", "speed_up": "엄청 빨라지고 미끄러져요", "speed_down": "달팽이처럼 느려져요", "bind": "밧줄로 팔다리를 묶어요",
+	"pull": "낚싯대로 끌어당겨요", "body_size": "키가 커지거나 작아져요", "blackout": "불이 꺼져요", "hiccup": "조준이 위로 튀어요",
 	"outbody": "3인칭으로 보여요", "telescope": "망원경으로만 보여요", "oneshot": "화면이 출렁여요", "swap_turn": "차례를 바꿔요",
 	"skip_turn": "다음 사람을 건너뛰어요", "timer_cut": "남은 시간이 절반이 돼요", "voice_warp": "목소리가 바뀌어요", "voice_mute": "마이크가 꺼져요",
 	"pickpocket": "카드 한 장을 훔쳐요", "big_head": "머리가 커져요", "random_card": "무작위 카드가 발동해요",
-	"tackle": "몸을 날려 넘어뜨려요",
+	"tackle": "몸을 날려 넘어뜨려요", "caffeine": "조준점이 덜덜 떨려요", "dpi_boost": "마우스가 5배 빨라져요",
+	"hot_potato": "3초 안에 안 던지면 터져요", "flyers": "전단지가 화면을 가려요",
 }
 
 ## 카드 종류 번호 → 카드 정보(이름·분류·대상·시점·효과값).

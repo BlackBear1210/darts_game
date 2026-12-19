@@ -7,6 +7,8 @@
 shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled, depth_draw_opaque;
 
+// 정전 카드(game/table/pub_light_rig.gd)가 낮추는 밝기. 평소 1.
+uniform float house_light = 1.0;
 uniform vec3 center = vec3(0.0);
 uniform vec3 top_color : source_color = vec3(0.02, 0.035, 0.11);
 uniform vec3 mid_color : source_color = vec3(0.07, 0.07, 0.20);
@@ -49,5 +51,5 @@ void fragment() {
 	}
 	// 지평선 아래 = 먼 안개(바닥이 끝나는 곳이 하늘과 자연스럽게 이어진다).
 	col = mix(col, below_color, smoothstep(0.0, -0.08, e));
-	ALBEDO = col;
+	ALBEDO = house_light * (col);
 }

@@ -8,12 +8,18 @@ extends Node3D
 ## 용량이 늘지 않고, 수치(빠르기·색·시간)는 아래 상수만 고치면 된다.
 
 const Sfx = preload("res://art/audio/sfx.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
+const CardMotion = preload("res://art/characters/card_motion.gd")
+const CardGear = preload("res://art/characters/card_gear.gd")
+const CardFlight = preload("res://game/match/card_flight.gd")
+const ShuffleShow = preload("res://game/match/shuffle_show.gd")
+const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 ## 조준 카드(속박·끌어당기기)가 닿는 거리(m)와 몸통 판정 반지름(m).
 const AIM_RANGE: float = 15.0
 const AIM_RADIUS: float = 0.5
-## 속박 그물·끌어당기는 갈고리가 날아가는 빠르기(m/s).
+## 속박 밧줄·낚싯줄 찌가 날아가는 빠르기(m/s).
 const ORB_SPEED: float = 16.0
 ## 속박: 못 움직이는 시간(초). 끌어당기기: 끌려온 뒤 잠깐 멈추는 시간(초).
 const BIND_SECONDS: float = 2.5
@@ -27,6 +33,15 @@ const CARD_SPEED := Vector2(14.0, 24.0)
 const CARD_GRAVITY: float = 1.2
 const CARD_MAX_TIME: float = 1.4
 const CARD_STUN: float = 1.5
+## 다이너마이트가 터졌을 때 뒤로 밀리는 빠르기(m/s) · 얼굴이 그을려 있는 시간(초).
+const BLAST_KNOCK: float = 3.0
+const SOOT_SECONDS: float = 3.4
+## [2026-12-19 사용자 "카드에 맞으면 넉백"] 맞은 사람이 카드가 날아온 쪽으로 밀려나는 처음 빠르기(m/s) — 약 1.6m 밀린다.
+const CARD_KNOCK: float = 5.4
+## 카드를 쓴 뒤 당한 사람이 움찔할 때까지(초) = 카드가 날아가는 시간(ui/turn_hud.gd FLY_SECONDS).
+const VICTIM_DELAY: float = 0.6
+## 카드를 쓴 손에서 카드가 떠나는 때(초). card_motion.gd _act_cast 가 손목을 튕기는 때와 같다 → 꽂힐 때까지 VICTIM_DELAY − TOSS_AT 초.
+const TOSS_AT: float = 0.25
 ## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 거리(m)·옆 판정 반지름(m) — 조준 카드보다 짧고 넓다(몸으로 부딪히니까).
 const TACKLE_RANGE: float = 4.5
 const TACKLE_RADIUS: float = 0.65
@@ -45,9 +60,7 @@ const TACKLE_WINDUP: float = 0.14
 const TACKLE_RECOVER: float = 0.40
 const TACKLE_MISS_RECOVER: float = 1.0
 const TACKLE_COLOR := Color("ff7a4d")
-const BIND_COLOR := Color("b26bff")
 const PULL_COLOR := Color("ffb347")
-const CARD_COLOR := Color("f4ead2")
 
 var game: GameView
 ## [방장] 날아가는 중인 속박·끌어당기기 구슬(맞을 사람 peer ID → 종류). 닿으면 지운다.
@@ -56,6 +69,8 @@ var _flying: Dictionary = {}
 var _cancelled: Dictionary = {}
 ## [방장] 속박·끌려감이 걸린 사람(peer ID → 풀리는 방장 시각). 무효(×0)가 지금 걸린 것만 푼다.
 var _landed: Dictionary = {}
+## 마지막으로 소리 낸 강제 발사 숫자(0 = 없음).
+var _count_shown: int = 0
 
 
 func setup(owner: GameView) -> void:
@@ -82,6 +97,11 @@ func host_action(action: String, data: Dictionary) -> Variant:
 			return _tackle(caster)
 		"card_throw":
 			return _throw_card(caster, clampf(float(data.get("charge", 0.5)), 0.0, 1.0))
+		"blast":
+			# 강제 발사 타이머: 손에서 터져 뒤로 밀려난다(판정은 MatchController._blow_dart).
+			caster.knockback = -look_direction(caster).slide(Vector3.UP).normalized() * BLAST_KNOCK
+			_send({"kind": "blast", "peer_id": int(data.peer_id)})
+			return true
 	return null
 
 
@@ -153,12 +173,14 @@ func _aim_card(kind: String, caster: PlayerView) -> int:
 		if not wall.is_empty(): end = wall.position
 	var start: Vector3 = eye + direction * 0.4 + Vector3.DOWN * 0.15
 	var travel: float = maxf(start.distance_to(end) / ORB_SPEED, 0.05)
+	# 낚싯대는 뒤로 젖혔다 휘두르는 시간만큼 늦게 찌가 떠난다.
+	var windup: float = CardMotion.FISH_CAST if kind == "pull" else 0.0
 	var victim_id: int = victim.identity.peer_id if victim != null else 0
 	if victim_id != 0: _flying[victim_id] = kind
-	_send({"kind": kind, "from": start, "to": end, "duration": travel, "victim": victim_id, "peer_id": caster.identity.peer_id})
+	_send({"kind": kind, "from": start, "to": end, "duration": travel, "windup": windup, "victim": victim_id, "peer_id": caster.identity.peer_id})
 	if victim_id != 0:
 		# 노드 트윈은 경기 화면이 지워지면 같이 사라진다(create_timer 는 지워진 뒤에도 불려 오류가 난다 — 11-17 기록).
-		create_tween().tween_callback(_land.bind(kind, victim_id, caster.identity.peer_id)).set_delay(travel)
+		create_tween().tween_callback(_land.bind(kind, victim_id, caster.identity.peer_id)).set_delay(windup + travel)
 	return victim_id
 
 
@@ -302,6 +324,9 @@ func _card_landed(victim_id: int, from: Vector3, to: Vector3, owner: int) -> voi
 	var victim: MatchPlayer = controller.state.find_player(victim_id)
 	if victim != null:
 		game.freeze_player(victim_id, CARD_STUN)
+		var body := game.actors.get(victim_id) as PlayerView
+		if body != null and not body.seated and not body.fallen:
+			body.knockback = Vector3(to.x - from.x, 0.0, to.z - from.z).normalized() * CARD_KNOCK
 		controller.add_feed(controller.feed_entry("card", controller.state.find_player(owner), "카드 명중! 기절", victim))
 	if victim != null or broken > 0:
 		controller._publish()
@@ -317,56 +342,179 @@ func _send(data: Dictionary) -> void:
 
 # ─────────────────────────────── 모든 화면의 겉모습 ───────────────────────────────
 
-## 방장이 보낸 카드 연출 하나를 그린다. kind = "bind"(그물이 펼쳐지며 날아가 다리를 묶는다) · "pull"(갈고리가 밧줄을 끌고 날아가 걸린 사람을 끌어온다) ·
-## "card"(빙글 도는 카드) · "release"(무효 판 초기화로 풀림 — 묶인 그물을 걷는다).
+## [2026-12-19 사용자 "카드 효과를 캐릭터에도"] 누가 카드를 썼다(MatchController.card_played). 쓴 사람은 바로 손짓을 하고,
+## 당한 사람은 카드가 날아가 꽂히는 때(ui/turn_hud.gd FLY_SECONDS)에 맞춰 움찔한다. 손짓 표 = card_motion.gd CASTER · VICTIM.
+func show_use(data: Dictionary) -> void:
+	var type: int = int(data.get("type", -1))
+	if DisplayServer.get_name() == "headless" or type < 0 or type >= CardCatalog.count():
+		return
+	var card = CardCatalog.card(type)
+	var id: String = str(card.id)
+	var caster: int = int(data.get("caster", 0))
+	var target: int = int(data.get("target", 0))
+	var user := game.actors.get(caster) as PlayerView
+	var gesture: String = CardMotion.caster_gesture(id, target == caster)
+	if user != null:
+		user.play_card_gesture(gesture, "", type)
+	match gesture:
+		"praise":
+			# 무효: 모두에게 같은 크기로 울린다.
+			Sfx.play(self, "nullify", -2.0, 1.0, Preferences.BUS_GAME)
+		"absorb":
+			if user != null: create_tween().tween_callback(_absorb_burst.bind(user)).set_delay(CardMotion.ABSORB_HIT)
+		"conjure":
+			_shuffle_hands(user)
+	var victims: Array = []
+	if target != 0 and target != caster:
+		victims = [target]
+	elif target == 0 and CardMotion.HITS_EVERYONE.has(id):
+		victims = game.actors.keys().filter(func(peer: int) -> bool: return peer != caster)
+	if victims.is_empty():
+		return
+	if user != null and gesture == "cast":
+		create_tween().tween_callback(_toss_cards.bind(user, victims, type)).set_delay(TOSS_AT)
+	# 노드 트윈으로 기다린다: 방을 나가며 이 노드가 없어져도 오류 없이 같이 사라진다.
+	create_tween().tween_callback(_show_victims.bind(victims, id)).set_delay(VICTIM_DELAY)
+
+
+func _show_victims(victims: Array, id: String) -> void:
+	for peer: int in victims:
+		var victim := game.actors.get(peer) as PlayerView
+		if victim != null:
+			victim.play_card_gesture(CardMotion.victim_gesture(id), CardMotion.victim_sign(id))
+
+
+## 남에게 쓴 카드: 쓴 사람 손에서 당한 사람 가슴으로 날아가 꽂힌다.
+func _toss_cards(user: PlayerView, victims: Array, type: int) -> void:
+	if not is_instance_valid(user):
+		return
+	for peer: int in victims:
+		var victim := game.actors.get(peer) as PlayerView
+		if victim != null and victim.visible:
+			CardFlight.toss(self, type, user.lead_hand_at(), victim, VICTIM_DELAY - TOSS_AT)
+	Sfx.play_at(self, "deal", user.lead_hand_at(), 0.0, 0.8)
+
+
+## 나에게 쓴 카드가 가슴에 꽝 박히는 순간.
+func _absorb_burst(user: PlayerView) -> void:
+	if not is_instance_valid(user):
+		return
+	var chest: Vector3 = CardFlight.chest(user, user.global_position + Basis(Vector3.UP, user.rotation.y) * Vector3.FORWARD)
+	BurstFx.spawn(self, "sparks", chest, Vector3.UP, CardGear.GOLD)
+	Sfx.play_at(self, "thunk", chest, -2.0, 0.7)
+	Sfx.play_at(self, "ding", chest, -8.0, 0.75)
+
+
+## 손패 랜덤 섞기: 모두의 카드가 쓴 사람 머리 위로 모였다가 돌아간다(shuffle_show.gd).
+func _shuffle_hands(user: PlayerView) -> void:
+	if user == null:
+		return
+	var people: Dictionary = {}
+	var fans: Array[Node3D] = []
+	for player in game.controller.state.players:
+		var person := game.actors.get(player.peer_id) as PlayerView
+		if person != null and not player.hand.is_empty():
+			people[person] = player.hand.size()
+			var fan: Node3D = game.held_cards._fans.get(player.peer_id) if game.held_cards != null else null
+			if fan != null: fans.append(fan)
+	var show := ShuffleShow.new()
+	add_child(show)
+	show.start(user, people, fans)
+
+
+## 방장이 보낸 카드 연출 하나를 그린다. kind = "bind"(밧줄 뭉치가 날아가 팔다리를 묶는다) · "pull"(낚싯줄 찌가 날아가 걸린 사람을 끌어온다) ·
+## "card"(빙글 도는 카드) · "release"(무효 판 초기화로 풀림 — 묶인 밧줄과 낚싯줄을 걷는다).
 func play(data: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var kind: String = str(data.get("kind", ""))
 	if kind == "release":
-		_clear_bind(game.actors.get(int(data.get("victim", 0))) as PlayerView)
+		var freed := game.actors.get(int(data.get("victim", 0))) as PlayerView
+		for rope: Dictionary in _ropes:
+			if freed != null and is_same(rope.to, freed): rope.until = 0.0
+		if freed != null:
+			freed.hold_card_state("bind", 0.0)
+			freed.hold_card_state("pulled", 0.0)
 		return
 	if kind == "tackle":
 		_play_tackle(data)
 		return
+	if kind == "blast":
+		_play_blast(game.actors.get(int(data.get("peer_id", 0))) as PlayerView)
+		return
+	var windup: float = float(data.get("windup", 0.0))
+	if windup > 0.0:
+		create_tween().tween_callback(_launch.bind(kind, data)).set_delay(windup)
+	else:
+		_launch(kind, data)
+
+
+func _launch(kind: String, data: Dictionary) -> void:
 	var from: Vector3 = data.get("from", Vector3.ZERO)
 	var to: Vector3 = data.get("to", Vector3.ZERO)
 	var duration: float = maxf(float(data.get("duration", 0.2)), 0.05)
 	var thrower := game.actors.get(int(data.get("peer_id", 0))) as PlayerView
-	if thrower != null:
+	var victim_id: int = int(data.get("victim", 0))
+	Sfx.play_at(self, "whoosh", from, -4.0, 1.4 if kind == "card" else 0.8)
+	if thrower != null and kind != "pull":
 		thrower.play_throw()
-	var piece: Node3D
-	if kind == "bind":
-		piece = _flying_net()
-	elif kind == "pull":
-		piece = _grapple()
-	else:
-		var shape := MeshInstance3D.new()
-		shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var box := BoxMesh.new()
-		box.size = Vector3(0.09, 0.004, 0.13)
-		shape.mesh = box
-		shape.material_override = _glow(CARD_COLOR, 0.6)
-		piece = shape
+	if kind == "card":
+		var victim := game.actors.get(victim_id) as PlayerView
+		CardFlight.throw(self, CardCatalog.type_of("card_throw"), from, to, duration, victim)
+		if victim != null:
+			create_tween().tween_callback(_card_hit.bind(victim, to - from)).set_delay(duration)
+		return
+	var piece: Node3D = _rope_bundle() if kind == "bind" else _lure()
 	add_child(piece)
 	piece.global_position = from
-	if kind == "pull":
-		# 갈고리 끝이 날아가는 쪽을 보고, 던진 사람 손에서 갈고리까지 밧줄이 풀려 나간다.
-		if from.distance_to(to) > 0.01:
-			piece.look_at(to, Vector3.UP if absf((to - from).normalized().y) < 0.95 else Vector3.RIGHT)
-		_ropes.append({"from": thrower, "to": piece, "until": INF})
-	if kind == "bind":
-		# 접힌 채 손을 떠나 날아가며 펼쳐진다(그물 면은 셰이더가 보는 사람 쪽으로 돌린다).
-		piece.scale = Vector3.ONE * NET_FOLDED
 	var tween := piece.create_tween()
-	tween.tween_property(piece, "global_position", to, duration)
-	if kind == "card":
-		tween.parallel().tween_property(piece, "rotation:y", TAU * 3.0 * duration / 0.5, duration).as_relative()
-	elif kind == "bind":
-		tween.parallel().tween_property(piece, "scale", Vector3.ONE, minf(duration, NET_OPEN_SECONDS))
-	tween.tween_callback(_arrive.bind(kind, to, int(data.get("victim", 0)), thrower))
+	if kind == "pull":
+		# 찌는 낚싯대 끝에서 떠난다. 줄은 _process 가 잇는다.
+		var tip: Vector3 = _rod_end(thrower)
+		if tip.is_finite(): piece.global_position = tip
+		_ropes.append({"from": thrower, "to": piece, "until": INF, "slack": 0.22})
+	else:
+		tween.parallel().tween_property(piece, "rotation:y", TAU * 4.0 * duration / 0.5, duration).as_relative()
+	tween.parallel().tween_property(piece, "global_position", to, duration)
+	tween.chain().tween_callback(_arrive.bind(kind, to, victim_id, thrower))
 	tween.tween_callback(piece.queue_free)
-	Sfx.play_at(self, "whoosh", from, -4.0, 1.4 if kind == "card" else 0.8)
+
+
+## 다이너마이트가 손에서 터졌다: 불꽃과 쾅 소리, 뒤로 튕겨 그을린 몸. 내 손이면 내 화면도 번쩍하고 그을린다.
+func _play_blast(holder: PlayerView) -> void:
+	if holder == null:
+		return
+	var mine: bool = holder.identity.peer_id == game.controller.local_peer_id and game.first_person_view()
+	var at: Vector3 = game.camera.global_position - game.camera.global_basis.z * 0.75 - game.camera.global_basis.y * 0.10 if mine else holder.hand_at(true)
+	BurstFx.spawn(self, "explosion", at, Vector3.UP * 1.4)
+	BurstFx.spawn(self, "sparks", at, Vector3.UP)
+	Sfx.play_at(self, "crack", at, 5.0, 0.45)
+	Sfx.play_at(self, "pop", at, 3.0, 0.5)
+	holder.hold_card_state("soot", SOOT_SECONDS)
+	holder.play_card_gesture("blasted")
+	if mine: game.show_blast()
+
+
+## 3 · 2 · 1 이 바뀔 때마다 똑딱 소리(갈수록 높고 크게).
+func _tick_count() -> void:
+	var left: float = game.controller.fuse_left()
+	var count: int = ceili(left) if left >= 0.0 and left <= 3.0 else 0
+	if count == _count_shown:
+		return
+	_count_shown = count
+	var thrower: MatchPlayer = game.controller.state.active_player()
+	var holder := game.actors.get(thrower.peer_id) as PlayerView if thrower != null else null
+	if count > 0 and holder != null:
+		Sfx.play_at(self, "tick", holder.hand_at(true), 2.0 + 2.0 * (3 - count), 0.8 + 0.25 * (3 - count))
+
+
+## 던진 카드에 맞았다: 큰 카드가 꽂힌 채 날아온 쪽으로 떠밀리고 별이 돈다.
+func _card_hit(victim: PlayerView, way: Vector3) -> void:
+	if not is_instance_valid(victim):
+		return
+	victim.set_card_way(way)
+	victim.hold_card_state("stun", CARD_STUN)
+	victim.play_card_gesture("knocked", "hit")
 
 
 ## [2026-12-04 요청 ⑦ · 2026-12-12] 태클 겉모습(모든 화면): 태클한 사람이 웅크렸다 몸을 날려 배로 미끄러진다(PlayerView.play_tackle →
@@ -416,249 +564,213 @@ func _tackle_impact(at: Vector3) -> void:
 
 
 func _arrive(kind: String, at: Vector3, victim_id: int, thrower: PlayerView = null) -> void:
-	var tint: Color = NET_ROPE if kind == "bind" else (PULL_COLOR if kind == "pull" else CARD_COLOR)
-	BurstFx.spawn(self, "sparks", at, Vector3.UP, tint)
+	BurstFx.spawn(self, "sparks", at, Vector3.UP, CardGear.ROPE_LIGHT if kind == "bind" else PULL_COLOR)
 	Sfx.play_at(self, "pop" if victim_id != 0 else "bounce", at, -3.0, 0.8 if kind == "bind" else 1.1)
 	var victim := game.actors.get(victim_id) as PlayerView
-	if victim != null and kind == "bind":
-		_bind_legs(victim)
 	if kind == "pull":
 		_hook_landed(thrower, victim)
+	elif victim != null:
+		# 밧줄은 몸짓 소품(card_gear.gd ropes)이 감는다.
+		victim.hold_card_state("bind", BIND_SECONDS)
 
 
-# ── 속박 그물(2026-11-29 사용자 요청 "구슬 대신 그물망이 날아가 다리를 묶게") ──
-## 날아가는 그물: 한 변(m) · 접힌 크기 비율(던지는 순간) · 다 펼쳐지는 시간(초) · 그물 칸 수.
-const NET_SIZE: float = 0.75
-const NET_FOLDED: float = 0.3
-const NET_OPEN_SECONDS: float = 0.25
-const NET_CELLS: float = 7.0
-## 다리를 감싼 그물: 반지름·높이(m, 몸 크기에 곱한다)와 줄 색(밧줄 베이지 + 속박 보라 빛).
-const LEG_NET_RADIUS: float = 0.2
-const LEG_NET_HEIGHT: float = 0.5
-const NET_ROPE := Color("d8c3a0")
-const NET_NODE := "BindNet"
-const NET_SHADER := """
-shader_type spatial;
-render_mode cull_disabled, depth_prepass_alpha;
-uniform vec4 rope : source_color = vec4(0.85, 0.76, 0.63, 1.0);
-uniform vec4 glow : source_color = vec4(0.7, 0.42, 1.0, 1.0);
-uniform vec2 cells = vec2(7.0, 7.0);
-// 날아가는 그물은 보는 사람 쪽으로 돌아선다(옆에서 봐도 펼친 그물로 보인다). 네 귀퉁이에 추가 달린다.
-uniform bool flying = false;
-void vertex() {
-	if (flying) {
-		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
-		MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	}
-}
-void fragment() {
-	// 대각선 두 방향 줄 = 그물코. 줄 위만 남기고 나머지는 비운다(알파 가위).
-	vec2 diagonal = vec2(UV.x + UV.y, UV.x - UV.y) * cells;
-	vec2 lines = abs(fract(diagonal) - 0.5);
-	float rope_line = 1.0 - smoothstep(0.06, 0.11, min(0.5 - lines.x, 0.5 - lines.y));
-	float weight = 0.0;
-	if (flying) {
-		vec2 corner = abs(UV - 0.5);
-		weight = 1.0 - smoothstep(0.05, 0.07, length(corner - vec2(0.43)));
-		// 가장자리 테두리 줄
-		rope_line = max(rope_line, 1.0 - smoothstep(0.012, 0.02, 0.5 - max(corner.x, corner.y)));
-	}
-	ALBEDO = mix(rope.rgb, glow.rgb, weight);
-	EMISSION = glow.rgb * (0.35 + weight * 2.0);
-	ROUGHNESS = 0.9;
-	ALPHA = max(rope_line, weight);
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
-}
-"""
-static var _net_material: ShaderMaterial
+## 속박: 빙글빙글 돌며 날아가는 밧줄 뭉치. 두 끝에 추가 달려 돌팔매처럼 감긴다.
+func _rope_bundle() -> Node3D:
+	var bundle := Node3D.new()
+	bundle.name = "RopeBundle"
+	var mesh := CardGear._mesh("rope_bundle", func(clay: CardGear.Clay) -> void:
+		for k in range(3):
+			var loop := PackedVector3Array()
+			for i in range(28):
+				var a: float = TAU * i / 28.0
+				loop.append(Vector3(cos(a) * (0.13 + 0.015 * k), sin(a * 2.0 + k) * 0.016 + 0.02 * (k - 1), sin(a) * (0.13 + 0.015 * k)))
+			clay.tube(loop, [0.014], CardGear.ROPE_LIGHT if k != 1 else CardGear.ROPE_DARK, CardGear.Clay.MATTE, true, 8)
+		for side: float in [-1.0, 1.0]:
+			clay.tube(PackedVector3Array([Vector3(0.14 * side, 0.0, 0.0), Vector3(0.22 * side, 0.0, 0.06 * side), Vector3(0.30 * side, 0.0, 0.16 * side)]), [0.013], CardGear.ROPE_LIGHT, CardGear.Clay.MATTE, false, 8)
+			clay.ball(Vector3(0.31 * side, 0.0, 0.18 * side), Vector3.ONE * 0.045, Color("41474f"), CardGear.Clay.METAL))
+	bundle.add_child(_still(mesh))
+	return bundle
 
 
-static func net_material(cells: Vector2) -> ShaderMaterial:
-	if _net_material == null:
-		var shader := Shader.new()
-		shader.code = NET_SHADER
-		_net_material = ShaderMaterial.new()
-		_net_material.shader = shader
-		_net_material.set_shader_parameter("rope", NET_ROPE)
-		_net_material.set_shader_parameter("glow", BIND_COLOR)
-	var material := _net_material.duplicate() as ShaderMaterial
-	material.set_shader_parameter("cells", cells)
-	return material
+static func _still(mesh: Mesh) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
 
 
-## 펼친 그물 한 장(네 귀퉁이 추는 그물 셰이더가 그린다). 보는 사람 쪽으로 돌아서서 어느 쪽에서 봐도 펼친 그물이다.
-func _flying_net() -> Node3D:
-	var net := Node3D.new()
-	net.name = "FlyingNet"
-	var sheet := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * NET_SIZE
-	sheet.mesh = quad
-	var material := net_material(Vector2.ONE * NET_CELLS)
-	material.set_shader_parameter("flying", true)
-	sheet.material_override = material
-	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	net.add_child(sheet)
-	return net
-
-
-## 맞은 사람 정강이를 그물이 감싸고 발목·무릎에 밧줄 고리가 조인다(BIND_SECONDS 동안, 끝에 풀려 사라진다).
-func _bind_legs(victim: PlayerView) -> void:
-	_clear_bind(victim)
-	var holder := Node3D.new()
-	holder.name = NET_NODE
-	victim.add_child(holder)
-	var size: float = victim.body_scale
-	var wrap := MeshInstance3D.new()
-	var tube := CylinderMesh.new()
-	tube.top_radius = LEG_NET_RADIUS * size
-	tube.bottom_radius = LEG_NET_RADIUS * 0.85 * size
-	tube.height = LEG_NET_HEIGHT * size
-	tube.cap_top = false
-	tube.cap_bottom = false
-	wrap.mesh = tube
-	wrap.material_override = net_material(Vector2(10.0, 4.0))
-	wrap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	wrap.position = Vector3.UP * (0.06 + LEG_NET_HEIGHT * 0.5) * size
-	holder.add_child(wrap)
-	for height: float in [0.1, 0.48]:
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = (LEG_NET_RADIUS * 0.92 - 0.018) * size
-		torus.outer_radius = (LEG_NET_RADIUS * 0.92 + 0.018) * size
-		ring.mesh = torus
-		ring.material_override = _glow(NET_ROPE, 0.4)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position = Vector3.UP * height * size
-		holder.add_child(ring)
-	# 감기는 순간 크게 → 다리에 조여 든다. 끝나면 풀려 작아지며 사라진다.
-	holder.scale = Vector3(1.8, 1.0, 1.8)
-	var tween := holder.create_tween()
-	tween.tween_property(holder, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_interval(maxf(BIND_SECONDS - 0.43, 0.0))
-	tween.tween_property(holder, "scale", Vector3(1.4, 0.2, 1.4), 0.25)
-	tween.tween_callback(holder.queue_free)
-
-
-## 무효로 풀렸거나 새로 묶이기 전에 다리의 그물을 걷는다(끌어당기는 밧줄도 끊는다).
-func _clear_bind(victim: PlayerView) -> void:
-	if victim == null: return
-	for rope: Dictionary in _ropes:
-		if rope.to == victim: rope.until = 0.0
-	var old := victim.get_node_or_null(NET_NODE)
-	if old != null:
-		victim.remove_child(old)
-		old.queue_free()
-
-
-# ── 끌어당기기 갈고리 밧줄(2026-11-29 사용자 결정 "갈고리 밧줄로") ──
-## 밧줄 굵기(반지름, m) · 손 높이(키 배율에 곱한다) · 걸린 사람 가슴 높이 · 빗나갔을 때 밧줄이 남는 시간(초) · 끌려온 뒤 밧줄이 남는 시간(초).
-const ROPE_RADIUS: float = 0.012
-const HAND_HEIGHT: float = 1.25
-const CHEST_HEIGHT: float = 1.15
-const ROPE_MISS_SECONDS: float = 0.25
-const ROPE_AFTER_PULL: float = 0.2
-const ROPE_COLOR := Color("c9a36b")
-## 이어진 밧줄들: {from: 던진 사람(PlayerView), to: 갈고리 노드 또는 걸린 사람, until: 걷는 시각, mesh: 밧줄}. _process 가 매 프레임 두 점 사이로 늘인다.
+# ── 끌어당기기 낚싯줄(2026-12-19 사용자 "낚싯대로 플레이어를 고르고 날려서 당겨지게") ──
+## 줄 굵기(반지름, m) · 줄을 나눠 그리는 토막 수 · 걸리는 높이(허리, 키 배율에 곱한다) · 빗나갔을 때와 끌려온 뒤 줄이 남는 시간(초).
+const LINE_RADIUS: float = 0.0045
+const LINE_PARTS: int = 14
+const WAIST_HEIGHT: float = 0.98
+const ROPE_MISS_SECONDS: float = 0.35
+const ROPE_AFTER_PULL: float = 0.25
+const LINE_COLOR := Color("f4ecd8")
+## 이어진 줄들: {from: 던진 사람, to: 찌 또는 걸린 사람, until: 걷는 시각, slack: 처짐(m), mesh: 줄}. _process 가 매 프레임 다시 잇는다.
 var _ropes: Array[Dictionary] = []
 
 
-## 세 갈래 갈고리(쇠 자루 + 주황 빛 갈퀴 셋). -Z 가 날아가는 쪽이다.
-func _grapple() -> Node3D:
-	var hook := Node3D.new()
-	hook.name = "GrappleHook"
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color("9aa3a8")
-	metal.metallic = 0.8
-	metal.roughness = 0.35
-	var shaft := MeshInstance3D.new()
-	var rod := CylinderMesh.new()
-	rod.top_radius = 0.018
-	rod.bottom_radius = 0.018
-	rod.height = 0.22
-	shaft.mesh = rod
-	shaft.material_override = metal
-	shaft.rotation.x = PI / 2
-	hook.add_child(shaft)
-	for index in range(3):
-		var prong := MeshInstance3D.new()
-		var claw := CylinderMesh.new()
-		claw.top_radius = 0.006
-		claw.bottom_radius = 0.014
-		claw.height = 0.12
-		prong.mesh = claw
-		prong.material_override = _glow(PULL_COLOR, 1.8)
-		var around := Basis(Vector3.BACK, index * TAU / 3.0)
-		# 자루 앞끝에서 바깥·뒤쪽으로 휜 갈퀴(위로 뻗은 원기둥을 눕혀서 밖으로 기울인다).
-		prong.transform = Transform3D(around * Basis(Vector3.RIGHT, -PI / 2 - 0.9), around * Vector3(0, 0.04, -0.1))
-		hook.add_child(prong)
-	return hook
+## 낚시찌: 빨강과 하양 공 아래에 큰 갈고리.
+func _lure() -> Node3D:
+	var lure := Node3D.new()
+	lure.name = "Lure"
+	lure.add_child(_still(CardGear._mesh("lure", func(clay: CardGear.Clay) -> void:
+		clay.ball(Vector3(0.0, 0.028, 0.0), Vector3(0.056, 0.046, 0.056), Color("d8402f"), CardGear.Clay.SHINY)
+		clay.ball(Vector3(0.0, 0.004, 0.0), Vector3(0.054, 0.040, 0.054), Color("fff6e3"), CardGear.Clay.SHINY)
+		clay.rod(Vector3(0.0, 0.06, 0.0), Vector3(0.0, 0.10, 0.0), 0.008, Color("41474f"), CardGear.Clay.METAL)
+		var bend := PackedVector3Array([Vector3(0.0, -0.03, 0.0), Vector3(0.0, -0.12, 0.0)])
+		for k in range(1, 9):
+			var a: float = PI * k / 8.0
+			bend.append(Vector3(0.042 - cos(a) * 0.042, -0.12 - sin(a) * 0.042, 0.0))
+		bend.append(Vector3(0.084, -0.088, 0.0))
+		clay.tube(bend, [0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.009, 0.004], Color("c3ccd3"), CardGear.Clay.METAL, false, 8))))
+	return lure
 
 
-## 갈고리가 닿았다: 걸린 사람이 있으면 밧줄이 그 사람 가슴에 이어진 채 끌려오는 동안 남고, 빗나가면 잠깐 뒤 걷힌다.
+## 찌가 닿았다: 걸린 사람이 있으면 줄이 그 사람 허리에 이어진 채 끌려오는 동안 남고, 빗나가면 잠깐 뒤 걷힌다.
 func _hook_landed(thrower: PlayerView, victim: PlayerView) -> void:
 	var now: float = Time.get_ticks_msec() / 1000.0
 	for rope: Dictionary in _ropes:
-		if rope.from == thrower and rope.to is Node3D and (rope.to as Node3D).name == "GrappleHook":
-			rope.until = now + ROPE_MISS_SECONDS
+		if rope.from == thrower and rope.until == INF:
+			rope.until = now + (ROPE_MISS_SECONDS if victim == null else 0.0)
 	if thrower == null or victim == null or victim.seated:
 		return
 	# 방장 CardWorld._land 와 같은 식으로 끌려오는 시간을 잰다(넉백이 초당 KNOCKBACK_DECAY 씩 줄어든다).
 	var distance: float = maxf(Vector2(thrower.global_position.x - victim.global_position.x, thrower.global_position.z - victim.global_position.z).length() - PULL_GAP, 0.0)
 	var speed: float = minf(sqrt(2.0 * KNOCKBACK_DECAY * distance), PULL_MAX_SPEED)
-	_ropes.append({"from": thrower, "to": victim, "until": now + speed / KNOCKBACK_DECAY + ROPE_AFTER_PULL})
+	_ropes.append({"from": thrower, "to": victim, "until": now + speed / KNOCKBACK_DECAY + ROPE_AFTER_PULL, "slack": 0.015})
+	victim.set_card_way(thrower.global_position - victim.global_position)
+	victim.hold_card_state("pulled", speed / KNOCKBACK_DECAY + ROPE_AFTER_PULL)
+	thrower.play_card_gesture("tug")
+	Sfx.play_at(self, "crank", thrower.global_position + Vector3.UP * 1.2, -4.0, 1.3)
 
 
-## 밧줄 끝 두 점(던진 사람 손 · 갈고리 또는 걸린 사람 가슴). 어느 한쪽이 사라졌으면 빈 배열.
-func _rope_ends(rope: Dictionary) -> Array[Vector3]:
-	var from = rope.from
-	var to = rope.to
-	if not is_instance_valid(from) or not is_instance_valid(to):
-		return []
-	var thrower := from as PlayerView
-	var start: Vector3 = thrower.global_position + Vector3.UP * HAND_HEIGHT * thrower.body_scale
-	var end: Vector3 = (to as Node3D).global_position
-	if to is PlayerView:
-		end += Vector3.UP * CHEST_HEIGHT * (to as PlayerView).body_scale
-	return [start, end]
+## 낚싯대 끝(월드). 내 화면(1인칭)이면 손에 든 낚싯대 끝, 남이면 그 캐릭터가 든 낚싯대 끝.
+func _rod_end(thrower: PlayerView) -> Vector3:
+	if not is_instance_valid(thrower):
+		return Vector3.INF
+	var tip: Vector3 = game.first_person_rod_tip() if thrower.identity.peer_id == game.controller.local_peer_id else Vector3.INF
+	if not tip.is_finite(): tip = thrower.rod_tip()
+	return tip if tip.is_finite() else thrower.lead_hand_at()
+
+
+## 내 1인칭 손이 쥘 낚싯대(GameView._held_prop_pose). 낚시 몸짓을 하는 중이 아니면 빈 사전.
+var _my_rod: Node3D
+
+
+func first_person_rod(local: PlayerView) -> Dictionary:
+	var now: Array = local.card_gesture()
+	if now[0] != "fish" and now[0] != "tug":
+		return {}
+	if _my_rod == null:
+		_my_rod = Node3D.new()
+		_my_rod.name = "FirstPersonRod"
+		_my_rod.visible = false
+		add_child(_my_rod)
+		CardGear.build_rod(_my_rod, [] as Array[Node3D])
+	var pose: Vector2 = CardGear.rod_pose(now[0], now[1])
+	var back: float = clampf(pose.x, 0.0, 1.0)
+	return {"source": _my_rod, "grasp": Vector3.ZERO, "tilt": Vector3(pose.x - 0.25, 0.0, 0.10), "bend": pose.y, "wide": false, "weight": 0.35,
+		"fp": Vector3(0.20, -0.22, -0.46) + Vector3(0.05, 0.14, 0.12) * back, "look": game.look_angles()}
+
+
+# ── 누구를 고르는 중인가 ──
+## 속박 · 끌어당기기 · 태클 카드를 집어 들면 지금 맞을 사람 허리에 올가미 고리, 머리 위에 화살표가 뜬다(내 화면에만).
+var _aim_mark: Node3D
+
+
+func _show_aim() -> void:
+	var me: MatchPlayer = game.controller.state.find_player(game.controller.local_peer_id)
+	var chosen: PlayerView = null
+	if me != null and me.pending_card >= 0 and me.pending_card < CardCatalog.count() and bool(CardCatalog.card(me.pending_card).get("aim", false)):
+		var body := game.actors.get(me.peer_id) as PlayerView
+		if body != null and not body.fallen:
+			if str(CardCatalog.card(me.pending_card).effect) == "tackle":
+				chosen = aimed_player(body, body.global_position + Vector3.UP * 0.9 * body.body_scale, Basis(Vector3.UP, body.rotation.y) * Vector3.FORWARD, TACKLE_RANGE, TACKLE_RADIUS)
+			else:
+				chosen = aimed_player(body, body.eye_position(), look_direction(body))
+	if chosen == null:
+		if _aim_mark != null: _aim_mark.visible = false
+		return
+	if _aim_mark == null:
+		_aim_mark = Node3D.new()
+		_aim_mark.name = "AimMark"
+		add_child(_aim_mark)
+		_aim_mark.add_child(_still(CardGear._mesh("aim_mark", func(clay: CardGear.Clay) -> void:
+			var ring := PackedVector3Array()
+			for k in range(40):
+				ring.append(Vector3(cos(TAU * k / 40.0) * 0.46, 0.0, sin(TAU * k / 40.0) * 0.46))
+			clay.tube(ring, [0.016], CardGear.GOLD, CardGear.Clay.GLOW, true, 8))))
+		_aim_mark.add_child(_still(CardGear._mesh("aim_arrow", func(clay: CardGear.Clay) -> void:
+			clay.lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.085, 0.13), Vector2(0.032, 0.13), Vector2(0.032, 0.23), Vector2(0.0, 0.23)]), Transform3D.IDENTITY, CardGear.GOLD, CardGear.Clay.GLOW, 4))))
+	_aim_mark.visible = true
+	_aim_mark.global_position = chosen.global_position
+	var beat: float = Time.get_ticks_msec() / 1000.0
+	var arrow := _aim_mark.get_child(1) as Node3D
+	arrow.position.y = (1.92 + 0.05 * sin(beat * 6.0)) * chosen.body_scale
+	var ring := _aim_mark.get_child(0) as Node3D
+	ring.position.y = WAIST_HEIGHT * chosen.body_scale
+	ring.basis = Basis(Vector3(sin(beat * 3.0), 0.0, cos(beat * 3.0)), 0.10) * Basis.from_scale(Vector3.ONE * (1.0 + 0.05 * sin(beat * 6.0)))
+	arrow.rotation.y = beat * 2.0
 
 
 func _process(_delta: float) -> void:
+	_show_aim()
+	if DisplayServer.get_name() != "headless": _tick_count()
 	if _ropes.is_empty():
 		return
 	var now: float = Time.get_ticks_msec() / 1000.0
 	for index in range(_ropes.size() - 1, -1, -1):
 		var rope: Dictionary = _ropes[index]
-		var ends: Array[Vector3] = _rope_ends(rope)
-		if ends.is_empty() or now >= float(rope.until):
+		if now >= float(rope.until) or not is_instance_valid(rope.from) or not is_instance_valid(rope.to):
 			if rope.has("mesh") and is_instance_valid(rope.mesh):
 				(rope.mesh as Node).queue_free()
 			_ropes.remove_at(index)
 			continue
+		var start: Vector3 = _rod_end(rope.from)
+		var end: Vector3 = (rope.to as Node3D).global_position
+		if rope.to is PlayerView:
+			var hooked := rope.to as PlayerView
+			hooked.set_card_way((rope.from as Node3D).global_position - hooked.global_position)
+			end += Vector3.UP * WAIST_HEIGHT * hooked.body_scale + Vector3(start.x - end.x, 0.0, start.z - end.z).normalized() * 0.16
 		if not rope.has("mesh"):
-			var line := MeshInstance3D.new()
-			var tube := CylinderMesh.new()
-			tube.top_radius = ROPE_RADIUS
-			tube.bottom_radius = ROPE_RADIUS
-			tube.height = 1.0
-			tube.radial_segments = 6
-			line.mesh = tube
-			line.material_override = _glow(ROPE_COLOR, 0.25)
-			line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(line)
-			rope["mesh"] = line
-		var mesh := rope.mesh as MeshInstance3D
-		var span: Vector3 = ends[1] - ends[0]
-		var length: float = span.length()
-		if length < 0.001:
-			mesh.visible = false
-			continue
-		mesh.visible = true
-		# 원기둥(세로 Y) 을 두 점 사이로 눕히고 길이만큼 늘인다.
+			rope["mesh"] = _line()
+		_draw_line((rope.mesh as MultiMeshInstance3D).multimesh, start, end, float(rope.slack), now)
+
+
+## 낚싯줄: 짧은 토막을 이어 가운데가 처지게 그린다(팽팽하면 잘게 떤다).
+func _line() -> MultiMeshInstance3D:
+	var tube := CylinderMesh.new()
+	tube.top_radius = LINE_RADIUS
+	tube.bottom_radius = LINE_RADIUS
+	tube.height = 1.0
+	tube.radial_segments = 5
+	tube.rings = 1
+	tube.material = _glow(LINE_COLOR, 0.35)
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.mesh = tube
+	many.instance_count = LINE_PARTS
+	var line := MultiMeshInstance3D.new()
+	line.multimesh = many
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	line.custom_aabb = AABB(Vector3(-30, -5, -30), Vector3(60, 15, 60))
+	add_child(line)
+	return line
+
+
+static func _draw_line(many: MultiMesh, start: Vector3, end: Vector3, slack: float, now: float) -> void:
+	var previous: Vector3 = start
+	for k in range(LINE_PARTS):
+		var u: float = float(k + 1) / LINE_PARTS
+		var at: Vector3 = start.lerp(end, u) + Vector3.DOWN * sin(u * PI) * (slack + (0.006 * sin(now * 70.0) if slack < 0.05 else 0.0))
+		var span: Vector3 = at - previous
+		var length: float = maxf(span.length(), 0.0001)
 		var up: Vector3 = span / length
 		var side: Vector3 = up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT).normalized()
-		var basis := Basis(side, up * length, side.cross(up))
-		mesh.global_transform = Transform3D(basis, ends[0] + span * 0.5)
+		many.set_instance_transform(k, Transform3D(Basis(side, up * length, side.cross(up)), previous + span * 0.5))
+		previous = at
 
 
 static func _glow(color: Color, energy: float) -> StandardMaterial3D:

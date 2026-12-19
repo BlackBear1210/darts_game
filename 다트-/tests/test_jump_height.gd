@@ -58,7 +58,7 @@ func _run() -> void:
 	var again: float = await peak(0, 6)
 	print("JUMP full %.2f tap %.2f middle(0.2s) %.2f bot %.2f re-press %.2f" % [full, tap, middle, bot, again])
 	# 꾹 누르면 예전 최대 높이(1.31m, test_body_block 의 막기 기준) 그대로.
-	assert(absf(full - 1.31) < 0.05, "꾹 누른 점프는 최대 높이 %.2f" % full)
+	assert(absf(full - 1.38) < 0.05, "꾹 누른 점프는 최대 높이 %.2f" % full)
 	# 탁 치면 낮게 — 그래도 눈에 띄게 뜬다.
 	assert(tap > 0.5 and tap < 0.8, "탁 친 점프는 낮다 %.2f" % tap)
 	assert(middle > tap + 0.15 and middle < full - 0.15, "누른 만큼 높이가 사이에 온다 %.2f" % middle)

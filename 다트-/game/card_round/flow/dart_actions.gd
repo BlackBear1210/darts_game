@@ -197,6 +197,7 @@ func _spawn_dart(seat: int, flight: Dictionary) -> DartView:
 	dart.paint(PlayerLook.COLORS[seat])
 	var mods: Dictionary = _ctx.rules.dart_modifiers(seat)
 	dart.size_multiplier = DartView.LARGE_SIZE if bool(mods.get("large", false)) else 1.0
+	if bool(mods.get("large", false)): dart.wear({"large": true})
 	# 힘 증가: 날아가는 다트 뒤 바람 줄기(게임 F5 와 같은 연출).
 	dart.powered = bool(mods.get("power", false))
 	var release: Vector3 = LOCAL_RELEASE if seat == Context.LOCAL_SEAT and not _ctx.autoplay else Vector3.ZERO

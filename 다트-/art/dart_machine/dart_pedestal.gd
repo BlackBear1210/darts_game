@@ -7,9 +7,9 @@ const HALF_WIDTH := 1.20
 const TOP := 4.56
 const BACK := -1.12
 ## 2026-11-29 사용자 결정: 과녁 아래가 받침에 묻히지 않게 받침 윗부분(남은 다트 창 비탈 · 데크 · 다트 받이 쟁반)을 이만큼 낮췄다.
-## 예전 데크 1.28m 는 과녁 면을 가로질러, 과녁 크게(×1.5)·분리·이동으로 내려온 아래쪽(최저 0.98m = BoardChaos.WINDOW_RADIUS)을 가렸다.
-## 지금 데크 0.95m · 앞 끝 0.85~0.89m. 아래 문(점검 문·흡기구)은 줄어든 앞면 높이에 맞춰 납작해졌다.
-const DECK_DROP := 0.33
+## 예전 데크 1.28m 는 과녁 면을 가로질러, 과녁 크게(×1.5)·분리·이동으로 내려온 아래쪽(BoardChaos.WINDOW_RADIUS)을 가렸다.
+## 2026-12-18 과녁을 10% 키우며 8cm 더 낮췄다(0.33 → 0.41): 데크 0.87m = 움직이는 과녁의 가장 낮은 자리. 아래 문(점검 문·흡기구)은 앞면 높이에 맞춰 납작해진다.
+const DECK_DROP := 0.41
 const KICK_HEIGHT := 1.22 - DECK_DROP
 const KICK_FRONT := 1.12
 const TOE_HEIGHT := 0.15
@@ -27,7 +27,10 @@ var _travel_index: MeshInstance3D
 
 static func walnut() -> StandardMaterial3D:
 	var wood := Kit.material("MachineWalnut", "e8ded1")
-	if wood.albedo_texture == null:
+	if Kit.is_dyed("MachineWalnut"):
+		# 색 조합을 고르면 나뭇결 대신 단색 도장(짙은 나뭇결 그림을 곱하면 색이 탁해진다).
+		wood.albedo_texture = null
+	elif wood.albedo_texture == null:
 		wood.albedo_texture = _veneer()
 		wood.roughness = 0.49
 		wood.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -66,6 +69,9 @@ static func lower_profile() -> PackedVector2Array:
 
 
 func build(wood: Material, trim: Material, frame: Material, metal: Material, lamp: Material) -> void:
+	# 과녁 바로 뒤판과 아래 점검 문은 색 조합이 따로 칠할 수 있게 이름을 나눴다(예전 색에서는 trim · wood 와 같다).
+	var backboard: Material = Kit.material("MachineBackboard", "191714") if Kit.is_dyed("MachineBackboard") else trim
+	var door: Material = Kit.material("MachineDoor", "5b3d2b") if Kit.is_dyed("MachineDoor") else wood
 	var outline := lower_profile()
 	outline.resize(outline.size() - 1)
 	outline.append_array(PackedVector2Array([
@@ -74,7 +80,7 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 		Vector2(TOP, -1.00), Vector2(4.45, BACK)
 	]))
 	_profile("WalnutCabinet", outline, wood)
-	Kit.rounded_box(self, "RecessedBackboard", Vector3(2.18, 2.46, 0.032), Vector3(0, 2.98, UPPER_FRONT + 0.018), trim, 0.013)
+	Kit.rounded_box(self, "RecessedBackboard", Vector3(2.18, 2.46, 0.032), Vector3(0, 2.98, UPPER_FRONT + 0.018), backboard, 0.013)
 	for side: float in [-1.0, 1.0]:
 		Kit.rounded_box(self, "BackboardInlay", Vector3(0.014, 2.39, 0.021), Vector3(side * 1.106, 2.97, UPPER_FRONT + 0.017), metal, 0.005)
 		var outer_x := side * (HALF_WIDTH + 0.006)
@@ -86,7 +92,7 @@ func build(wood: Material, trim: Material, frame: Material, metal: Material, lam
 	var door_y := (0.26 + 0.81 - DECK_DROP) * 0.5
 	var door_height := 0.81 - DECK_DROP - 0.26 - 0.04
 	Kit.rounded_box(self, "ServiceRebate", Vector3(1.97, door_height + 0.03, 0.016), Vector3(0, door_y, KICK_FRONT + 0.004), trim, 0.017)
-	Kit.box(self, "WalnutAccessDoor", Vector3(1.94, door_height, 0.019), Vector3(0, door_y, KICK_FRONT + 0.011), wood)
+	Kit.box(self, "WalnutAccessDoor", Vector3(1.94, door_height, 0.019), Vector3(0, door_y, KICK_FRONT + 0.011), door)
 	Kit.rounded_box(self, "FlushPull", Vector3(0.21, 0.035, 0.022), Vector3(0, door_y + door_height * 0.3, KICK_FRONT + 0.027), metal, 0.010)
 	for side: float in [-1.0, 1.0]:
 		for i in range(3):

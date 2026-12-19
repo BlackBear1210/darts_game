@@ -18,6 +18,9 @@ const Motion = preload("res://art/characters/fp_throw_motion.gd")
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
 const ARM_VIEW: PackedScene = preload("res://art/characters/first_person_hand_view.tscn")
 const Preferences = preload("res://ui/player_preferences.gd")
+const BlackoutOutline = preload("res://game/match/blackout_outline.gd")
+const MuscleArm = preload("res://art/characters/muscle_arm.gd")
+const HandLight = preload("res://art/characters/hand_light.gd")
 
 ## [조정값 — 카메라 기준, m] 바꾼 뒤 retune() 을 부르면 바로 반영된다(촬영 도구가 여러 값을 비교할 때 쓴다).
 ## 팔 모델 배율 = 팔 길이. 만화 비율 모델은 손이 크고 팔이 짧아서, 팔은 이 배율로 두고 손만 Arm.HAND_SCALE(0.52)로 줄인다.
@@ -39,6 +42,8 @@ const CARRY_POINT := Vector3(-0.6, -1.6, -3.0)
 ## [2026-11-30 사용자 "누가 손목을 저렇게 꺾어서 던지냐 · 관절이 하나 더 있는 것 같다"] −75 는 손목을 40° 넘게 젖혀야 해서
 ## 엄지 뿌리와 아래팔 사이에 마디가 하나 더 있는 것처럼 보였다 → −10: 아래팔과 손이 거의 일직선.
 var roll_offset: float = -10.0
+## 카드를 들었을 때의 비틀기(도).
+var card_roll: float = 6.0
 ## 다트 손의 손목(도): [가운데, 굽힘·젖힘 여유, 옆 여유]. 겨누고 당기는 동안은 펴져 있고, 놓은 뒤 손목을 털 때만 조금 굽는다.
 ## 가운데 −10 = 손등과 아래팔 윗면이 한 줄로 보이는 각(쉬는 자세의 손은 손등이 10° 젖혀져 있다).
 ## 넘치는 각은 아래팔이 맡는다(팔꿈치·어깨는 화면 밖이라 따라 옮겨도 된다).
@@ -91,10 +96,13 @@ var _prop_sway_speed := Vector3.ZERO
 var _last_look := Vector2.INF
 
 var arm: Arm
+var _muscle: MuscleArm
 @onready var held: DartView = $HeldDart
 var _viewport: SubViewport
 var _camera: Camera3D
 var _screen: Sprite2D
+## 방의 등을 손 세계로 옮기는 부품(hand_light.gd) — 1인칭 팔과 남이 보는 내 팔이 같은 색이 된다.
+var _light: HandLight
 var _pose: Node3D
 var _rig: Skeleton3D
 var _chain: ArmIK.Chain
@@ -106,6 +114,8 @@ var _joint_model: Vector3
 var last_wrist: Vector2 = Vector2.ZERO
 var _large: bool = false
 var _last_key: Array = []
+## 불꽃 · 회오리 · 드릴처럼 가만히 있어도 움직이는 다트를 들었는가(그동안은 쉬지 않고 그린다).
+var _moving_dart: bool = false
 ## 뼈를 바꾼 프레임에는 스킨이 다음 프레임에야 따라온다 → 바뀐 뒤 몇 프레임 더 그린다.
 var _settle: int = 0
 
@@ -121,9 +131,9 @@ func equip(seat: int, shirt: int, character: int = 0) -> void:
 		var eye := get_parent() as Camera3D
 		if eye != null:
 			_camera.fov = eye.fov
+		_light = HandLight.new(_viewport, _camera)
 		held.reparent(_pose, false)
-		for plate: String in ["FlightHorizontal", "FlightVertical"]:
-			(held.get_node("Visual/" + plate) as Node3D).scale = Vector3.ONE * HELD_FLIGHT_SCALE
+		held.set_flight_scale(HELD_FLIGHT_SCALE)
 		_screen = Sprite2D.new()
 		_screen.centered = false
 		_screen.texture = _viewport.get_texture()
@@ -139,10 +149,32 @@ func equip(seat: int, shirt: int, character: int = 0) -> void:
 	_redraw()
 
 
+## 방의 등이 새로 생겼다(game.gd refresh_lights).
+func light_from(lights: Array[Light3D], world: WorldEnvironment) -> void:
+	if _light != null:
+		_light.collect(lights, world)
+
+
+## 손이 보이는 동안 매 프레임: 내가 선 자리의 빛을 손에 옮긴다(game.gd _animate_hand).
+func follow_light(eye: Camera3D, delta: float) -> void:
+	if _light != null and _light.follow(eye, delta):
+		_redraw()
+
+
 ## 꾸미기 방에서 나오거나 방장 "looks" 이벤트로 차림이 바뀌었을 때(game.gd). 옷 색만 바뀌면 소매만 다시 칠한다.
 func set_look(shirt: int, character: int) -> void:
 	if arm == null: return
 	equip(arm.seat, shirt, character)
+
+
+## 걸린 카드에 맞춰 손에 든 다트의 겉모습을 바꾼다(game.gd _animate_hand 가 매 프레임 부른다 — 바뀔 때만 다시 만든다).
+func wear_dart(looks: Dictionary) -> void:
+	if looks == held._look:
+		return
+	held.wear(looks)
+	_cover_outline()
+	_last_key = []
+	_moving_dart = looks.has("power") or looks.has("wind") or looks.has("pierce") or looks.has("heavy")
 
 
 ## 팔(승인 모델 오른팔 + 캐릭터 메시)을 새로 만들어 팔 세계에 놓는다. 예전 팔은 지운다.
@@ -157,6 +189,7 @@ func _build_arm(seat: int, shirt: int, character: int) -> void:
 	arm.ik_driven = true
 	_pose.add_child(arm)
 	_rig = arm.skeleton()
+	_muscle = MuscleArm.new(arm, _rig, true)
 	_chain = null
 	# [2026-11-29] 스킨드 메시의 화면 밖 판정 상자는 쉬는 자세(A 자세) 기준이라, 겨누기 자세에서는
 	# 손이 화면 안에 있어도 "밖"으로 보고 안 그렸다(다트만 떠 보이는 프레임). 팔 세계는 팔 하나뿐이니 판정을 넉넉히 끈다.
@@ -229,6 +262,9 @@ func animate(_delta: float, pull: float, kick: float, released: float, reload: b
 		large: bool, motion: float, tremble: Vector2, carry: float = 0.0, bob: Vector3 = Vector3.ZERO) -> void:
 	if _rig == null or _chain == null or not _chain.valid():
 		return
+	# 힘 증가 카드: 팔 살만 부풀린다(손 · 다트 자리는 그대로라 자세는 다시 풀지 않는다).
+	if _muscle != null and _muscle.flex(1.0 if held._look.has("power") else 0.0, _delta, Preferences.reduced_motion):
+		_redraw()
 	var p := Motion.at(pull, kick, released, reload, motion)
 	p.carry = clampf(carry, 0.0, 1.0)
 	p.bob = bob
@@ -237,16 +273,17 @@ func animate(_delta: float, pull: float, kick: float, released: float, reload: b
 	# 걷는 동안·자세가 바뀌는 동안에는 키가 매 프레임 달라져 다시 그린다(멈춰 서면 예전처럼 그리기를 쉰다).
 	var key: Array = [p.back, p.reach, p.drop, p.snap, p.open, p.aim, p.holding, large, snappedf(p.carry, 0.002), p.bob.snapped(Vector3.ONE * 0.0002)]
 	if key == _last_key:
-		if _settle > 0:
-			_settle -= 1
+		if _settle > 0 or (_moving_dart and held.visible):
+			_settle = maxi(0, _settle - 1)
 			_redraw()
 		return
 	_last_key = key
 	_settle = 2
-	_large = large
+	# 카드를 들면 손 모양은 작은 다트와 같고 카드만 손가락 사이에 끼운다.
+	_large = large and not held.holds_card()
 	_drop_prop()
 	_pose_arm(p)
-	arm.set_fingers(p.open, large)
+	arm.set_fingers(p.open, _large)
 	held.visible = p.holding
 	_redraw()
 
@@ -285,18 +322,24 @@ func _pose_arm(p: Motion.Pose) -> void:
 	var solved: Array[Vector3] = _solve_elbow(_wrist_at(p))
 	var wrist: Vector3 = solved[1]
 	var toward_elbow: Vector3 = (solved[0] - wrist).normalized()
-	var barrel: Transform3D = Grip.barrel(_large)
+	var barrel: Transform3D = Grip.card_aim() if held.holds_card() else Grip.barrel(_large)
 	# 들고 다닐수록 촉이 과녁 대신 앞쪽 아래(CARRY_POINT)를 본다.
-	var aimed: Basis = _aimed_hand(wrist, toward_elbow, barrel, AIM_POINT.lerp(CARRY_POINT, p.carry))
+	var aimed: Basis = _aimed_hand(wrist, toward_elbow, barrel, AIM_POINT.lerp(CARRY_POINT, p.carry), card_roll if held.holds_card() else roll_offset)
 	var hand: Basis = aimed
 	if p.aim < 1.0:
 		var follow: Basis = _follow_hand(aimed, toward_elbow, p.snap)
 		hand = Basis(aimed.get_rotation_quaternion().slerp(follow.get_rotation_quaternion(), 1.0 - p.aim))
 	_place_arm(wrist, hand, toward_elbow, wrist_snap.lerp(wrist_hold, p.aim))
 	# 손에 든 다트: 손 뼈 × 쥐는 자리(approved_dart_grip.barrel) — 3인칭 손과 같은 약속.
+	if held.holds_card():
+		var size: float = DartView.LARGE_CARD if held._look.has("large") else 1.0
+		var card: Transform3D = Grip.card(DartView.CARD_SIZE * size / Arm.HAND_SCALE)
+		held.transform = Transform3D((hand * card.basis).scaled(Vector3.ONE * size), wrist + hand * (card.origin * Arm.HAND_SCALE)) \
+			* Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -held.grip_at()))
+		return
 	var grip := Transform3D(hand * barrel.basis, wrist + hand * (barrel.origin * Arm.HAND_SCALE))
 	var dart: Transform3D = grip * Transform3D(Basis.IDENTITY, -Arm.GRIP_PIVOT)
-	held.transform = Arm.held_dart(dart, DartView.LARGE_SIZE if _large else 1.0)
+	held.transform = Arm.held_dart(dart, DartView.LARGE_SIZE if _large else 1.0, held.grip_at())
 
 
 ## 손목 자리·손 방향이 정해지면 팔을 따라오게 한다(다트 손·소품 손 공통 — 2026-11-29 _pose_arm 에서 떼어 냈다, 결과는 같다).
@@ -350,6 +393,7 @@ func hold_prop(pose: Dictionary, delta: float) -> void:
 		_pose.add_child(_prop)
 		for mesh: Node in _prop.find_children("*", "VisualInstance3D", true, false):
 			(mesh as VisualInstance3D).layers = 1
+		_cover_outline()
 	_prop.visible = true
 	held.visible = false
 	_last_key = []
@@ -380,6 +424,10 @@ func hold_prop(pose: Dictionary, delta: float) -> void:
 	var thumb: Vector3 = basis.y.normalized()
 	var fingers: Vector3 = PROP_FINGERS.slide(thumb).normalized()
 	var hand: Basis = Basis(thumb, fingers, thumb.cross(fingers)) * Grip.PALM.inverse()
+	if pose.has("bend"):
+		# 낚싯대: 마디마다 같은 각으로 휜다.
+		for joint: Node in _prop.find_children("Joint*", "Node3D", true, false):
+			(joint as Node3D).rotation.x = float(pose.bend)
 	var wide: bool = bool(pose.get("wide", false))
 	var wrist: Vector3 = at - hand * (Grip.barrel(wide).origin * Arm.HAND_SCALE)
 	var solved: Array[Vector3] = _solve_elbow(wrist)
@@ -401,7 +449,7 @@ func _drop_prop() -> void:
 
 ## 다트 깃 쪽 축이 AIM_POINT 반대를 보고(촉이 과녁을 겨눔), 그 축 둘레로는 손목이 덜 꺾이는 쪽 + roll_offset 만큼 돌린 손 방향.
 ## target = 촉이 향하는 점(기본 AIM_POINT · 들고 다니기면 CARRY_POINT 쪽으로 섞인 점).
-func _aimed_hand(wrist: Vector3, toward_elbow: Vector3, barrel: Transform3D, target: Vector3 = AIM_POINT) -> Basis:
+func _aimed_hand(wrist: Vector3, toward_elbow: Vector3, barrel: Transform3D, target: Vector3 = AIM_POINT, roll_extra: float = roll_offset) -> Basis:
 	var elbow_in_hand: Vector3 = Grip.ELBOW_DIRECTION.normalized()
 	var hand := Basis.IDENTITY
 	var center: Vector3 = wrist
@@ -409,7 +457,7 @@ func _aimed_hand(wrist: Vector3, toward_elbow: Vector3, barrel: Transform3D, tar
 		var back: Vector3 = (center - target).normalized()
 		var turn := Basis(ArmIK.arc(barrel.basis.z.normalized(), back))
 		var roll: float = ArmIK.twist_to(turn * elbow_in_hand, toward_elbow, back)
-		hand = Basis(back, roll + deg_to_rad(roll_offset)) * turn
+		hand = Basis(back, roll + deg_to_rad(roll_extra)) * turn
 		center = wrist + hand * (barrel.origin * Arm.HAND_SCALE)
 	return hand
 
@@ -424,12 +472,44 @@ func _follow_hand(aimed: Basis, toward_elbow: Vector3, snap: float) -> Basis:
 	return Basis(across, deg_to_rad(snap_angle) * snap) * straight
 
 
+## [2026-12-19 정전] 1인칭 손 · 다트 · 들고 있는 소품도 방 안 사람들처럼 검은 덩어리에 흰 선으로 보인다.
+## 손 세계는 따로 있어 선 판도 여기 카메라에 하나 더 세운다. 선 번호: 팔 1 · 다트와 소품 2.
+var _outline := BlackoutOutline.new()
+
+
+func set_outline(on: bool) -> void:
+	if on:
+		_outline.begin(_camera)
+		_cover_outline()
+	else:
+		_outline.end()
+	_redraw()
+
+
+func _cover_outline() -> void:
+	if not _outline.active:
+		return
+	_outline.cover(arm, 1)
+	_outline.cover(held, 2)
+	if _prop != null:
+		_outline.cover(_prop, 2)
+
+
+## 들고 있는 소품의 한 점(노드 이름)을 경기 세계 좌표로. 없으면 INF.
+func prop_point(camera: Camera3D, point_name: String) -> Vector3:
+	var point: Node3D = _prop.find_child(point_name, true, false) as Node3D if _prop != null else null
+	return _to_world(camera, point.global_position) if point != null else Vector3.INF
+
+
+func _to_world(camera: Camera3D, at: Vector3) -> Vector3:
+	var screen: Vector2 = _camera.unproject_position(at) * _screen.scale + _screen.position
+	return camera.project_position(screen, maxf(-at.z, camera.near * 2.0))
+
+
 ## 놓는 순간: 손에 든 다트 촉을 경기 세계 좌표로 돌려주고 손에서 숨긴다.
 ## 팔 카메라와 경기 카메라는 같은 자리·같은 시야각이라 화면 자리와 깊이를 그대로 옮기면 같은 점이다.
 func release_start(camera: Camera3D) -> Vector3:
-	var tip: Vector3 = held.global_position
-	var screen: Vector2 = _camera.unproject_position(tip) * _screen.scale + _screen.position
-	var world_tip: Vector3 = camera.project_position(screen, maxf(-tip.z, camera.near * 2.0))
+	var world_tip: Vector3 = _to_world(camera, held.global_position)
 	held.hide()
 	_redraw()
 	return world_tip

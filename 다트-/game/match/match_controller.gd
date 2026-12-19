@@ -58,6 +58,13 @@ var _turn_end: float = 0.0
 var _phase_end: float = 0.0
 ## 방해 시간이 끝나 던지는 사람이 다트를 던질 수 있게 되는 시각(방장 시계).
 var _throw_open_at: float = 0.0
+## [2026-12-19 강제 발사 타이머 카드] 다이너마이트가 달린 다트는 이 시간(초) 안에 던져야 한다. 던지면 다음 다트에 새로 붙는다.
+## BLAST_REST = 터진 뒤 다음 다트의 3초가 시작되기까지 쉬는 시간(비틀거리는 몸짓).
+const FUSE_SECONDS: float = 3.0
+const BLAST_REST: float = 1.0
+## [방장] 지금 쥔 다이너마이트가 터질 시각(−1 = 없음) · 손님: 방장이 마지막으로 보낸 남은 시간(−1 = 없음).
+var _fuse_end: float = -1.0
+var _remote_fuse: float = -1.0
 ## 손님: 방장이 마지막으로 보낸 "남은 방해 시간"(초). 받은 뒤 흐른 시간을 빼서 쓴다(disrupt_left).
 var _remote_disrupt: float = 0.0
 var _received_at: float = 0.0
@@ -176,6 +183,15 @@ func disrupt_left() -> float:
 	if multiplayer.is_server():
 		return maxf(0.0, _throw_open_at - _now())
 	return maxf(0.0, _remote_disrupt - (_now() - _received_at))
+
+
+## 던지는 사람 손의 다이너마이트가 터지기까지 남은 시간(초). 달려 있지 않으면 −1.
+func fuse_left() -> float:
+	if state.phase != MatchState.Phase.AIMING:
+		return -1.0
+	if multiplayer.is_server():
+		return maxf(0.0, _fuse_end - _now()) if _fuse_end >= 0.0 else -1.0
+	return maxf(0.0, _remote_fuse - (_now() - _received_at)) if _remote_fuse >= 0.0 else -1.0
 
 
 ## [방장] 카드를 썼다고 모든 화면에 알린다(MatchCards._after_use). 손님은 _receive_event "card" 로 받는다.
@@ -385,6 +401,7 @@ func _launch(peer_id: int, aim: Vector2, charge: float, request_id: int) -> void
 	_flight_input = {"aim": aim, "charge": charge}
 	var data: Dictionary = _solve(peer_id, aim, charge)
 	_throw_serial += 1
+	_fuse_end = -1.0
 	data["throw_id"] = _throw_serial
 	_pending_hit = data.duplicate()
 	_pending_hit.merge({"peer_id": peer_id, "request_id": request_id})
@@ -435,6 +452,7 @@ func _solve(peer_id: int, aim: Vector2, charge: float) -> Dictionary:
 		one["large"] = bool(mods.get("large", false))
 		one["power"] = bool(mods.get("power", false))
 		one["pierce"] = pierce
+		if bool(mods.get("hot_potato", false)): one["hot_potato"] = true
 		flights.append(one)
 	solve_landing_in = -1.0
 	var data: Dictionary = flights[0].duplicate()
@@ -544,6 +562,8 @@ func _process(delta: float) -> void:
 				cards.tick_bots()
 			if _now() >= _turn_end:
 				_timeout_turn()
+			else:
+				_tick_fuse()
 		MatchState.Phase.FLIGHT:
 			if cards != null and not card_test_active:
 				cards.tick_bots()
@@ -644,8 +664,40 @@ func _begin_turn() -> void:
 	# 방해 시간(벌칙 차례는 카드가 없어 빼고): 던질 수 있는 때를 늦추고, 그만큼 차례 시간을 늘린다.
 	var window: float = 0.0 if punishing or card_test_active else DISRUPT_SECONDS
 	_throw_open_at = _now() + window
+	_fuse_end = -1.0
 	_turn_end = _throw_open_at + config.turn_seconds
 	_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
+
+
+## [방장] 강제 발사 타이머: 던질 수 있게 된 때부터 3초를 세고, 다 되면 터뜨린다. 카드가 무효로 지워지면 꺼진다.
+func _tick_fuse() -> void:
+	var thrower: MatchPlayer = state.active_player()
+	var lit: bool = thrower != null and state.punish_target == 0 and state.darts_left > 0 and _now() >= _throw_open_at \
+		and bool(thrower.card_effects.get("hot_potato", false))
+	if not lit:
+		if _fuse_end >= 0.0:
+			_fuse_end = -1.0
+			_publish()
+	elif _fuse_end < 0.0:
+		_fuse_end = _now() + FUSE_SECONDS
+		_publish()
+	elif _now() >= _fuse_end:
+		_blow_dart(thrower)
+
+
+## [방장] 손에서 터졌다: 그 다트는 0점으로 사라지고, 다트가 남았으면 같은 차례를 이어 간다.
+func _blow_dart(thrower: MatchPlayer) -> void:
+	state.darts_left -= 1
+	thrower.darts = maxi(thrower.darts - 1, 0)
+	state.last_hit = {"peer_id": thrower.peer_id, "points": 0, "reason": "손에서 펑! 0점", "request_id": -(1000000 + state.turn_id * 10 + state.darts_left)}
+	add_feed(feed_entry("broken", thrower, "다이너마이트가 손에서 터짐, 0점"))
+	if card_world.is_valid(): card_world.call("blast", {"peer_id": thrower.peer_id})
+	if state.darts_left > 0:
+		_fuse_end = _now() + BLAST_REST + FUSE_SECONDS
+		_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
+	else:
+		_fuse_end = -1.0
+		_set_phase(MatchState.Phase.SETTLING, config.settle_seconds)
 
 
 func _timeout_turn() -> void:
@@ -1105,6 +1157,7 @@ func _publish() -> void:
 	snapshot["config"] = config.to_snapshot()
 	snapshot["seconds"] = remaining_seconds()
 	snapshot["disrupt"] = disrupt_left()
+	snapshot["fuse"] = fuse_left()
 	snapshot["notice"] = notice
 	snapshot["chaos"] = board_ages()
 	if session != null:
@@ -1119,6 +1172,7 @@ func _receive_state(snapshot: Dictionary) -> void:
 	config = MatchConfig.from_snapshot(snapshot.config)
 	_remote_seconds = snapshot.seconds
 	_remote_disrupt = float(snapshot.get("disrupt", 0.0))
+	_remote_fuse = float(snapshot.get("fuse", -1.0))
 	_received_at = _now()
 	notice = snapshot.notice
 	var chaos: Variant = snapshot.get("chaos", {})

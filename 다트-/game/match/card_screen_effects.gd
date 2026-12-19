@@ -8,10 +8,10 @@ extends CanvasLayer
 
 const Preferences = preload("res://ui/player_preferences.gd")
 ## 정전(2026-11-28 사용자 요청): 펍 불이 다 나가고 **과녁도 안 보인다**(예전엔 과녁만 둥글게 밝혀 정전 의미가 없었다).
-## 대신 가끔 불이 지지직 깜빡여 잠깐씩만 보인다 — 깜빡임 묶음 사이 간격(초)·한 묶음 길이(초)·초당 깜빡임 수.
+## 대신 가끔 불이 지지직 깜빡여 방이 잠깐씩 보인다 — 깜빡임 묶음 사이 간격(초)·한 묶음 길이(초)·초당 깜빡임 수.
 ## [2026-12-12 사용자 "원래대로 깜빡이게 두고 그걸 조명이 꺼지는 걸로"] 화면 덮개 대신 펍 불을 진짜로 끈다(game/table/pub_light_rig.gd).
 ##   깜빡이는 때 · 빠르기는 예전 그대로. 불은 탁 꺼지고 탁 켜진다 — 천천히 어두워지는 건 "졸림" 카드라 겹치지 않게 한다.
-##   전구 · 벽등 갓 · 점수판 화면도 같이 꺼진다(화면은 대기 불빛만). HUD(조준점 · 점수)는 그대로 보인다.
+##   전구 · 벽등 갓 · 점수판 화면도 같이 꺼진다(점수 화면은 깜빡일 때도 켜지지 않는다). HUD(조준점 · 점수)는 그대로 보인다.
 ## BLACKOUT_LIT = 지지직 켜질 때 불 세기(평소 = 1). 예전 덮개가 화면을 25% 가리던 것과 같은 밝기다.
 const FADE_RATE: float = 3.0
 const BLACKOUT_LIT: float = 0.75
@@ -32,6 +32,15 @@ const OUTBODY_UP: float = 0.8
 ## 망원경: 시야각(도)과 흔들림(라디안).
 const SCOPE_FOV: float = 22.0
 const SCOPE_DRIFT: float = 0.018
+## 수전증(2026-12-19 사용자 "매 프레임 에임 좌표에 randf_range 오프셋"): 조준점이 흔들리는 폭(화면 높이의 비율).
+## 화면이 아니라 조준점만 흔들린다 — 화면까지 흔들면 던지는 사람이 멀미한다. "화면 흔들림 줄이기"면 같은 폭을 천천히 오간다.
+const SHAKE_RANGE: float = 0.055
+const SHAKE_CALM_RATE: float = 14.0
+## 민감도 500%: 휙 돌린 길에 남는 화살표 잔상 수명(초) · 한 개를 남기는 각도(라디안).
+const TRAIL_SECONDS: float = 0.5
+const TRAIL_STEP: float = 0.035
+## 다이너마이트가 터진 뒤 화면 가장자리에 그을음이 남는 시간(초).
+const SOOT_SECONDS: float = 2.6
 ## 원샷: 출렁이는 크기(라디안).
 const ONESHOT_ROLL: float = 0.14
 
@@ -49,8 +58,39 @@ void fragment() {
 }
 """
 
-const LightRig = preload("res://game/table/pub_light_rig.gd")
+## 그을음: 터진 순간 주황빛으로 번쩍했다가 가장자리에 검은 얼룩이 남아 옅어진다.
+const SOOT_SHADER := """
+shader_type canvas_item;
+uniform float flash = 0.0;
+uniform float soot = 0.0;
+uniform float aspect = 1.777;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = smoothstep(0.0, 1.0, fract(p));
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 d = (UV - vec2(0.5)) * vec2(aspect, 1.0);
+	float cloud = noise(d * 5.0) * 0.6 + noise(d * 13.0) * 0.4;
+	float edge = smoothstep(0.30, 0.78, length(d) + (cloud - 0.5) * 0.55) * soot;
+	vec3 fire = mix(vec3(1.0, 0.86, 0.50), vec3(0.95, 0.38, 0.08), clamp(length(d) * 1.4, 0.0, 1.0));
+	float light = flash * 0.85;
+	float alpha = max(light, edge * 0.92);
+	COLOR = vec4(mix(vec3(0.05, 0.04, 0.035), fire, light / max(alpha, 0.001)), alpha);
+}
+"""
 
+const LightRig = preload("res://game/table/pub_light_rig.gd")
+const BlackoutOutline = preload("res://game/match/blackout_outline.gd")
+
+## 조준점이 화면 가운데에서 벗어난 만큼(화면 높이의 비율). GameView 가 DartThrowController.jitter 로 옮긴다.
+var aim_shake := Vector2.ZERO
+var _shake_goal := Vector2.ZERO
+var _shake_next: float = 0.0
+var _trail: CursorTrail
+var _soot: ColorRect
+var _blast_age: float = INF
 var _scope: ColorRect
 var _zoom: float = 0.0
 var _hiccup: float = 0.0
@@ -66,16 +106,28 @@ var _flicker_rate: float = 16.0
 var _base_fov: float = -1.0
 var _random := RandomNumberGenerator.new()
 var _lights := LightRig.new()
+var _outline := BlackoutOutline.new()
 
 
 func _ready() -> void:
 	layer = 4
 	_random.randomize()
 	_scope = _cover(SCOPE_SHADER, "Telescope")
+	_soot = _cover(SOOT_SHADER, "Soot")
+	_trail = CursorTrail.new()
+	_trail.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_trail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_trail)
 
 
 func _exit_tree() -> void:
 	_lights.end()
+	_outline.end()
+
+
+## 정전이 펍 불을 쥐고 있는가(조명 창이 그동안 손대지 않는다).
+func holds_lights() -> bool:
+	return _lights.active
 
 
 func _cover(code: String, title: String) -> ColorRect:
@@ -111,6 +163,7 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		_lights.set_level(level)
 	elif _lights.active:
 		_lights.end()
+	_draw_outlines(camera, dark, delta)
 	# 딸꾹질: 정박으로 화면(조준)이 위로 툭 튀다가, 가끔 한 박 빠르거나 느리게 튄다(엇박).
 	if bool(mine.get("hiccup", false)):
 		if time >= _next_hiccup:
@@ -128,6 +181,9 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		camera.rotation.y += sin(time * 0.83 + 1.0) * 0.05 * motion
 		camera.rotation.x += sin(time * 1.07) * 0.035 * motion
 		camera.h_offset += sin(time * 0.9) * 0.15 * motion
+	_shake_aim(bool(mine.get("caffeine", false)), time, delta)
+	_trail.follow(camera, float(mine.get("mouse_scale", 1.0)) > 1.05 and Preferences.visual_effects, delta)
+	_show_soot(camera, aspect, motion, delta)
 	# 망원경: 시야를 확 좁히고 동그란 테두리만 남긴다. 손떨림처럼 천천히 흔들린다.
 	_zoom = move_toward(_zoom, 1.0 if bool(mine.get("telescope", false)) else 0.0, delta * FADE_RATE)
 	camera.fov = lerpf(_base_fov, SCOPE_FOV, _zoom)
@@ -147,6 +203,66 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 			want = (wall.position as Vector3) + (eye - (wall.position as Vector3)).normalized() * 0.25
 		camera.position = want
 		camera.cull_mask = 0xfffff
+
+
+func _shake_aim(on: bool, time: float, delta: float) -> void:
+	if not on:
+		aim_shake = Vector2.ZERO
+		return
+	if not Preferences.reduced_motion:
+		aim_shake = Vector2(_random.randf_range(-SHAKE_RANGE, SHAKE_RANGE), _random.randf_range(-SHAKE_RANGE, SHAKE_RANGE))
+		return
+	if time >= _shake_next:
+		_shake_next = time + 0.12
+		_shake_goal = Vector2(_random.randf_range(-SHAKE_RANGE, SHAKE_RANGE), _random.randf_range(-SHAKE_RANGE, SHAKE_RANGE))
+	aim_shake = aim_shake.lerp(_shake_goal, 1.0 - exp(-SHAKE_CALM_RATE * delta))
+
+
+## 내 손에서 다이너마이트가 터졌다(CardWorld).
+func blast() -> void:
+	_blast_age = 0.0
+
+
+func _show_soot(camera: Camera3D, aspect: float, motion: float, delta: float) -> void:
+	_blast_age += delta
+	_soot.visible = _blast_age < SOOT_SECONDS
+	if not _soot.visible:
+		return
+	var kick: float = exp(-_blast_age * 5.0) * motion
+	camera.rotation.x += kick * 0.10
+	camera.rotation.z += sin(_blast_age * 34.0) * kick * 0.06
+	var cover := _soot.material as ShaderMaterial
+	# 번쩍임은 한 번뿐이고, 화면 흔들림 줄이기면 거의 밝아지지 않는다.
+	cover.set_shader_parameter("flash", exp(-_blast_age * 7.0) * (1.0 if motion >= 1.0 else 0.25))
+	cover.set_shader_parameter("soot", 1.0 - smoothstep(0.6, SOOT_SECONDS, _blast_age))
+	cover.set_shader_parameter("aspect", aspect)
+
+
+## [2026-12-19 사용자 요청] 정전 동안 사람 · 바텐더 · 다트 · 다트머신을 흰 테두리 선으로만 보인다(blackout_outline.gd).
+## 불이 지지직 켜지는 순간에도 사람과 머신은 윤곽만 있는 검은 덩어리다 — 누가 누구인지, 과녁 숫자와 점수가 얼마인지 드러나지 않는다.
+func _draw_outlines(camera: Camera3D, dark: bool, delta: float) -> void:
+	var game := get_parent() as GameView
+	if game == null:
+		return
+	if not dark:
+		if _outline.active:
+			_outline.end()
+			game.show_lights_out(false)
+		return
+	if not _outline.active:
+		_outline.begin(camera)
+		game.show_lights_out(true)
+	if _outline.board_changed(game.table.board):
+		_outline.cover_board(game.table.board)
+	if not _outline.due(delta):
+		return
+	for actor: PlayerView in game.actors.values():
+		_outline.cover_person(actor, actor.identity.seat + 1)
+	for npc: Node in get_tree().get_nodes_in_group(&"pub_npc"):
+		_outline.cover_person(npc, BlackoutOutline.BARTENDER)
+	if _outline.machine_due():
+		_outline.cover(game.table.machine, BlackoutOutline.MACHINE)
+	_outline.cover(game.thrown_darts(), BlackoutOutline.DART)
 
 
 ## 정전 중 불 세기(1 = 평소, 0 = 꺼짐). 묶음마다 불이 몇 번 지지직 켜졌다(BLACKOUT_LIT) 꺼진다 — 묶음 사이는 깜깜하다.
@@ -175,3 +291,44 @@ func hiccup_gap() -> float:
 	var factor: float = HICCUP_OFFBEAT.x if _fast_next else HICCUP_OFFBEAT.y
 	_fast_next = not _fast_next
 	return HICCUP_BEAT * factor
+
+
+## 민감도 500%: 시점이 휙 지나간 길에 마우스 화살표 잔상을 남긴다. 조준점은 늘 화면 가운데라, 얼마나 크게 돌았는지가 이걸로 보인다.
+class CursorTrail extends Control:
+	const SHAPE: PackedVector2Array = [Vector2(0.0, 0.0), Vector2(0.0, 34.0), Vector2(7.8, 26.9), Vector2(13.6, 39.4), Vector2(19.0, 37.1), Vector2(13.6, 24.5), Vector2(24.1, 24.1)]
+	const INK := Color("2e1b10")
+	var _marks: Array[Vector3] = []
+	var _look := Vector2.ZERO
+	var _scale: float = 1.0
+
+	func follow(camera: Camera3D, on: bool, delta: float) -> void:
+		var look := Vector2(camera.rotation.y, camera.rotation.x)
+		if not on and _marks.is_empty():
+			_look = look
+			visible = false
+			return
+		visible = true
+		for index in range(_marks.size() - 1, -1, -1):
+			_marks[index].z += delta
+			if _marks[index].z > TRAIL_SECONDS: _marks.remove_at(index)
+		var turn := Vector2(angle_difference(_look.x, look.x), look.y - _look.y)
+		if on and turn.length() > TRAIL_STEP:
+			var steps: int = mini(int(turn.length() / TRAIL_STEP), 6)
+			for k in range(steps):
+				var at: Vector2 = _look + turn * float(k) / steps
+				_marks.append(Vector3(at.x, at.y, 0.0))
+			_look = look
+		elif not on:
+			_look = look
+		_scale = size.y * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
+		queue_redraw()
+
+	func _draw() -> void:
+		for mark: Vector3 in _marks:
+			var away := Vector2(angle_difference(_look.x, mark.x), mark.y - _look.y)
+			if absf(away.x) > 1.2 or absf(away.y) > 1.0:
+				continue
+			var left: float = 1.0 - mark.z / TRAIL_SECONDS
+			draw_set_transform(size * 0.5 - Vector2(tan(away.x), tan(away.y)) * _scale, 0.0, Vector2.ONE * (0.55 + 0.45 * left) * size.y / 900.0)
+			draw_colored_polygon(SHAPE, Color(1.0, 0.98, 0.93, 0.75 * left))
+			draw_polyline(SHAPE + PackedVector2Array([SHAPE[0]]), Color(INK, 0.85 * left), 2.4, true)

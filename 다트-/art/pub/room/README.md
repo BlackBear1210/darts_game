@@ -26,6 +26,7 @@ F5 경기 방 `art/pub/pub_game.tscn` 은 **생성물**이다. 코드가 방을 
 | 오락실에서 창을 막는 회벽 판(펍에서는 숨김) | `room_shell.gd` `build_window_plugs` | `WindowPlugs` |
 | 벽 칸 나누기 · 창/문/주크박스 자리 | `room_kit.gd` `_walls` · `_bays` · `_all_fixtures` · `_window_spots` · `_art_spots` | (여러 묶음이 같이 읽는다) |
 | 과녁 벽(청록 판넬·큰 아치·칠판 두 장 `ChalkScores` — 펍에서는 판넬·아치가 다트 무대 뒤판 뒤로 숨는다) | `room_board.gd` `build_board_wall` | `BoardWall` |
+| **색 전체**(2026-12-19 병초록 확정. 이 폴더에 적힌 색을 덮는다) | [`../pub_colors.gd`](../pub_colors.gd) `LOOK` | 방 전체 · 다트 머신 · 과녁 |
 | 레인 매트·투척선 | `room_board.gd` `build_lane` | `Lane` |
 | 럼주통(큰 통 넷 모두 뚜껑 덮은 통 탁자) | `room_board.gd` `build_barrels` | `Barrels` |
 | 과녁 벽「다트 무대」(2026-12-12 펍 시안 A: 월넛 벽감·차양 마퀴 전구·기둥·트로피 선반·핀 조명 — 예전 양옆 꾸밈은 삭제) | `room_board_sides.gd` `build_board_stage` (+ `_back_panel` · `_canopy` · `_column` · `_trophy_shelves` · `_pin_lights`) · 기둥 충돌 `TableView.STAGE_COLUMN_X` | `PubOnly/BoardStage` |

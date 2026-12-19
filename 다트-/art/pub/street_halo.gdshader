@@ -4,6 +4,8 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 
+// 정전 카드(game/table/pub_light_rig.gd)가 낮추는 밝기. 평소 1.
+uniform float house_light = 1.0;
 uniform vec3 halo_color : source_color = vec3(0.55, 0.6, 0.85);
 uniform float strength = 0.6;
 // 1 이면 카메라를 본다(달), 0 이면 놓인 그대로(길 위 전조등 빛).
@@ -22,5 +24,5 @@ void vertex() {
 void fragment() {
 	float d = length(UV - vec2(0.5)) * 2.0;
 	float glow = pow(clamp(1.0 - d, 0.0, 1.0), falloff);
-	ALBEDO = halo_color * glow * strength;
+	ALBEDO = house_light * (halo_color * glow * strength);
 }

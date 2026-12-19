@@ -127,6 +127,8 @@ class Swatch extends BaseButton:
 
 func _ready() -> void:
 	layer = 30
+	# 전단지(ui/flyer_popups.gd)가 이 창이 떠 있는지 이 이름으로 안다.
+	add_to_group(&"settings_panel")
 	mode = OLD_MODES.get(mode, mode)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -404,6 +406,13 @@ func _screen() -> void:
 	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.
 	_row("계단선", Sign.choice(["선명하게", "부드럽게"], int(Preferences.smooth_aa), func(v: int) -> void: Preferences.smooth_aa = v == 1))
 	_row("그림자", Sign.choice(["끔", "낮음", "기본", "높음"], Preferences.shadows, func(v: int) -> void: Preferences.shadows = v))
+	if game != null:
+		# [2026-12-19] 방을 보면서 맞추는 작은 창(L 키와 같다). 이 설정 창은 닫힌다.
+		var light_row := HBoxContainer.new()
+		_text_button(light_row, "조절하기", func() -> void:
+			_close()
+			game.light_panel.toggle.call_deferred())
+		_row("방 조명", light_row)
 	_row("프레임 제한", Sign.choice(["모니터에 맞춤", "60", "144", "없음"], Preferences.FRAME_LIMITS.find(Preferences.frame_limit), func(v: int) -> void:
 		Preferences.frame_limit = Preferences.FRAME_LIMITS[v]
 		Preferences.apply_frame_limit()))
@@ -470,7 +479,7 @@ func _controls() -> void:
 			developer = v
 			developer_changed.emit(v)
 			_note.text = "개발자 모드를 %s. 설정을 다시 열면 개발자 탭이 보여요." % ("켰어요" if v else "껐어요")))
-	_hint("WASD 이동    Enter 참여    A/D 옆자리 엿보기    S 의자 돌리기\n다트 차례에 Q/E 또는 1–7 카드 꺼내기    F 쓰기    T 감정표현\nTab 플레이어 목록(사람마다 목소리 크기)    병을 들고 좌클릭 마시기")
+	_hint("WASD 이동    Enter 참여    A/D 옆자리 엿보기    S 의자 돌리기\n다트 차례에 Q/E 또는 1–7 카드 꺼내기    F 쓰기    T 감정표현\nTab 플레이어 목록(사람마다 목소리 크기)    병을 들고 좌클릭 마시기    L 조명")
 	_hint("토큰은 경기 순위로 벌어요. 1등 +10, 2등 +5. 경기 끝 벌칙에서 꼴찌를 맞히면 머리 +%d, 몸통 +%d." % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY])
 
 

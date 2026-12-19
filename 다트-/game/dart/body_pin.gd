@@ -28,18 +28,21 @@ var _bone: int = -1
 ## 뼈 자세 기준 다트 자세(뼈 공간). 매번 뼈 자세 × 이것 = 다트 자세.
 var _offset: Transform3D
 var _age: float = 0.0
+## 큰 과녁판에 꽂혔으면 그 판(없으면 뼈를 따라간다).
+var _board: Node3D
 var _visual: Node3D
 var _visual_scale: Vector3 = Vector3.ONE
 
 
 ## 다트를 character(안에 Skeleton3D 가 있는 캐릭터) 몸에 붙인다. at = 판정이 멈춘 점(월드).
 ## 뼈를 못 찾으면 붙이지 않고 그 자리에서 시간이 지나면 사라지게만 한다. 붙인 부품을 돌려준다.
-static func attach(target_dart: Node3D, character: Node3D, at: Vector3) -> Node:
+## torso = 몸통에만 꽂는다(날아온 카드처럼 큰 것이 흔드는 팔에 걸리지 않게).
+static func attach(target_dart: Node3D, character: Node3D, at: Vector3, torso: bool = false) -> Node:
 	var pin: Node = (load("res://game/dart/body_pin.gd") as GDScript).new()
 	pin.name = "BodyPin"
 	pin.set("dart", target_dart)
 	target_dart.add_child(pin)
-	pin.call("_stick", character, at)
+	pin.call("_stick", character, at, torso)
 	return pin
 
 
@@ -53,27 +56,33 @@ static func expire(target_dart: Node3D, seconds: float) -> Node:
 	return pin
 
 
-func _stick(character: Node3D, at: Vector3) -> void:
+func _stick(character: Node3D, at: Vector3, torso: bool) -> void:
 	_visual = dart.get_node_or_null("Visual") as Node3D
 	if _visual != null:
 		_visual_scale = _visual.scale
 	if character == null:
 		return
+	# 몸으로 받기 보상의 큰 과녁판에 맞았으면 판에 꽂힌다(art/characters/card_gear.gd).
+	var plate: Node3D = (character as PlayerView).body_plate() if character is PlayerView else null
+	if plate != null:
+		var on: Vector3 = plate.to_local(at)
+		if Vector2(on.x, on.y).length() <= 1.05 and absf(on.z) < 0.25:
+			_board = plate
+			_offset = plate.global_transform.orthonormalized().affine_inverse() * dart.global_transform
+			_match_layers(character)
+			return
 	var found := character.find_children("*", "Skeleton3D", true, false)
 	if found.is_empty():
 		return
 	_skeleton = found[0] as Skeleton3D
-	# 다트도 그 캐릭터와 같은 렌더 레이어로 — 1인칭에서 자기 몸이 안 보이듯 내 몸에 박힌 다트가 내 눈앞에 떠 보이지 않는다.
-	var skin := character.find_children("*", "MeshInstance3D", true, false)
-	if not skin.is_empty():
-		var layer_mask: int = (skin[0] as VisualInstance3D).layers
-		for part: Node in dart.find_children("*", "VisualInstance3D", true, false):
-			(part as VisualInstance3D).layers = layer_mask
+	_match_layers(character)
 	# 다트 앞(-Z) = 날아온 방향. 촉이 원점이다(game/dart/dart.tscn).
 	var forward: Vector3 = -dart.global_basis.z.normalized()
 	var best: float = INF
 	var tip: Vector3 = at
 	for piece: Array in Ragdoll.PIECES:
+		if torso and piece[0] not in ["hips", "extra_Spine1"]:
+			continue
 		var from_bone: int = _skeleton.find_bone(str(piece[0]))
 		var to_bone: int = _skeleton.find_bone(str(piece[1]))
 		if from_bone < 0 or to_bone < 0:
@@ -102,6 +111,15 @@ func _stick(character: Node3D, at: Vector3) -> void:
 	_skeleton.skeleton_updated.connect(_follow)
 
 
+## 다트도 그 캐릭터와 같은 렌더 레이어로 — 1인칭에서 자기 몸이 안 보이듯 내 몸에 박힌 다트가 내 눈앞에 떠 보이지 않는다.
+func _match_layers(character: Node3D) -> void:
+	var skin := character.find_children("*", "MeshInstance3D", true, false)
+	if skin.is_empty():
+		return
+	for part: Node in dart.find_children("*", "VisualInstance3D", true, false):
+		(part as VisualInstance3D).layers = (skin[0] as VisualInstance3D).layers
+
+
 ## 뼈 수정이 끝난 자세로 다트를 옮긴다(BoneAttachment3D 와 같은 박자).
 func _follow() -> void:
 	if not is_instance_valid(dart) or not is_instance_valid(_skeleton) or not _skeleton.is_inside_tree() or not dart.is_inside_tree():
@@ -113,6 +131,10 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(dart):
 		return
 	_age += delta
+	if is_instance_valid(_board):
+		dart.global_transform = _board.global_transform.orthonormalized() * _offset
+		# 판을 내려놓으면 꽂힌 다트도 같이 사라진다.
+		if not _board.is_visible_in_tree(): _age = maxf(_age, STUCK_SECONDS)
 	if _age < STUCK_SECONDS:
 		return
 	if _visual == null:

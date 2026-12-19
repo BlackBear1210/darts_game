@@ -2,7 +2,7 @@ extends Node3D
 ## 월넛 섀시에 고정된 리프트, 판과 함께 도는 캐리지, 그 앞에서 벌어지는 캡스턴 보조판.
 const Kit = preload("res://art/mesh_kit.gd")
 const Chaos = preload("res://game/board/board_chaos.gd")
-const SCORING_RADIUS := BoardLayout.RADIUS * 2.5
+const SCORING_RADIUS := BoardLayout.RADIUS * Chaos.BOARD_SCALE
 const LEAF_COUNT := 20
 
 var _lift: Node3D

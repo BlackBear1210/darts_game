@@ -485,10 +485,13 @@ static func _plank_shelf(root: Node3D, length: float, keys: Array) -> void:
 
 # ─────────────────────────────── 조명 ───────────────────────────────
 
+## 카드 테이블 등이 아래로 퍼지는 각도(세로선에서 잰 도). 둘러앉은 네 사람의 얼굴까지는 닿고 천장에는 닿지 않는다.
+const TABLE_CONE := 76.0
+
 ## 천장 펜던트: 물레로 깎은 놋쇠 돔 갓 + 안쪽 따뜻한 빛 + 천장 받침. pos = 갓 아래 테두리 가운데.
 ## 노드 이름은 모두 "Pendant" 로 시작한다(오락실이 이름으로 찾아 뺀다).
 ## prefix = 부품 노드 이름 앞머리. 오락실은 "Pendant" 로 시작하는 펜던트를 모두 빼고(LoungeWorld._trim_arcade) 카드 테이블 등("TablePendant")만 남긴다.
-static func _pendant(parent: Node3D, pos: Vector3, ceiling: float, energy := 0.65, light_range := 6.5, shadow := false, size := 1.0, prefix := "Pendant") -> OmniLight3D:
+static func _pendant(parent: Node3D, pos: Vector3, ceiling: float, energy := 0.65, light_range := 6.5, shadow := false, size := 1.0, prefix := "Pendant") -> Light3D:
 	# 등 하나 = 묶음 노드 하나("Pendant_7" …). 부품 이름이 등마다 같으면 엔진이 둘째부터 "@MeshInstance3D@12" 같은 이름을 붙여
 	# 오락실이 이름으로 펜던트를 못 찾았다(2026-11-08 발견 — 첫 등만 빠지고 나머지는 남았다). 묶음 이름은 부모 자식 수로 겹치지 않게 한다.
 	var p := Node3D.new()
@@ -505,13 +508,26 @@ static func _pendant(parent: Node3D, pos: Vector3, ceiling: float, energy := 0.6
 	RoundKit.lathe(p, "PendantLining", lining, pos, _warm_glow(), 28)
 	MeshKit.mesh_node(p, "PendantRim", RoundKit.ring_mesh("pendant_rim|%.2f" % size, r, RoundKit.circle_profile(0.01, 6), 40), pos, _brass())
 	MeshKit.mesh_node(p, "PendantBulb", RoundKit.sphere_mesh(0.07 * size, 14), pos + Vector3(0, 0.06 * size, 0), _warm_glow())
-	var light := OmniLight3D.new()
+	# 그림자를 만드는 등(카드 테이블)은 아래로만 비추는 원뿔 빛이다. 사방으로 퍼지는 빛이면 갓이 천장에
+	# 톱니 가장자리의 크고 둥근 그림자를 드리운다(2026-12-19 사용자 "카드테이블 위에 그림자가 이상하다").
+	var light: Light3D
+	if shadow:
+		var cone := SpotLight3D.new()
+		cone.spot_range = light_range
+		cone.spot_attenuation = 1.2
+		cone.spot_angle = TABLE_CONE
+		cone.spot_angle_attenuation = 1.1
+		cone.rotation_degrees.x = -90.0
+		light = cone
+	else:
+		var bulb := OmniLight3D.new()
+		bulb.omni_range = light_range
+		bulb.omni_attenuation = 1.2
+		light = bulb
 	light.name = "PendantLight"
 	light.position = pos + Vector3(0, -0.15 * size, 0)
 	light.light_color = Color("ffdbad")
 	light.light_energy = energy
-	light.omni_range = light_range
-	light.omni_attenuation = 1.2
 	light.shadow_enabled = shadow
 	p.add_child(light, true)
 	return light

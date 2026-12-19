@@ -49,6 +49,7 @@ const CardView = preload("res://game/card_round/cards/card_view.gd")
 const BodyHit = preload("res://game/dart/body_hit.gd")
 ## [2026-11-29 요청 ⑥] 몸에 맞은 다트를 가장 가까운 뼈에 박아 따라가게 하고, 몇 초 뒤 사라지게 하는 부품.
 const BodyPin = preload("res://game/dart/body_pin.gd")
+const DartDress = preload("res://game/dart/dart_dress.gd")
 const StunStars = preload("res://game/card_round/fx/stun_stars.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 ## 다트 머신(윗머리 LED 전광판 · 남은 다트 창 — _sync_machine). class_name 이 없어 preload 로 부른다.
@@ -83,6 +84,8 @@ const BOT_WINDUP: float = 0.7
 const PREDICT_TRUST: float = 0.9
 const INPUT_TIMEOUT: float = 0.35
 const MOUSE_SENSITIVITY: float = 0.0025
+## 수전증 카드: 조준점이 흔들린 만큼 1인칭 손이 따라 떨리는 크기(px, 화면 높이 923 기준).
+const HAND_SHAKE: float = 190.0
 ## 자리에 앉는 순간 시선을 테이블 가운데로 돌리고 이만큼 내려다본다(라디안, 약 -27도).
 ## 2026-10-31: 앉으면 테이블이 아래로 보여 내 매트·옆자리 매트 카드가 한눈에 들어오게(사용자 요청). 그 뒤로는 마우스로 자유롭게 본다.
 const SEATED_LOOK_PITCH: float = -0.47
@@ -160,6 +163,16 @@ var name_plates: CanvasLayer
 ## [2026-11-29 요청 ③] 음식·술에 맞으면 내 화면에 묻는 층(ui/screen_splat.gd). LoungeWorld._play_splat 이 부른다.
 const ScreenSplat = preload("res://ui/screen_splat.gd")
 var screen_splat: CanvasLayer
+## [2026-12-19] 조명 창(L): 방 밝기 · 빛 색을 실시간으로 바꿔 본다(내 화면에만). 화면이 없으면 null.
+const LightDial = preload("res://game/table/light_dial.gd")
+const LightPanel = preload("res://ui/light_panel.gd")
+var light_dial: LightDial
+var light_panel: CanvasLayer
+## [2026-12-19] 전단지 도배 카드: 내 화면을 덮는 전단지(ui/flyer_popups.gd) · 강제 발사 카드의 3 · 2 · 1(ui/fuse_count.gd). 화면이 없으면 null.
+const FlyerPopups = preload("res://ui/flyer_popups.gd")
+const FuseCount = preload("res://ui/fuse_count.gd")
+var flyers: CanvasLayer
+var fuse_count: CanvasLayer
 var _shown_score: String = ""
 ## 처음 받은 스냅샷(경기 중간에 들어온 사람)에 남아 있던 지난 한 발은 띄우지 않는다.
 var _score_popups_ready: bool = false
@@ -236,6 +249,8 @@ func _ready() -> void:
 	controller.changed.connect(_apply_state)
 	controller.dart_thrown.connect(_show_throw)
 	controller.dart_redirected.connect(_redirect_throw)
+	# [2026-12-19] 카드를 쓴 사람 · 당한 사람의 손짓(카드 시험판은 card_world 를 새로 만들므로 부를 때 찾는다).
+	controller.card_played.connect(func(data: Dictionary) -> void: card_world.show_use(data))
 	# 왼쪽 버튼을 놓으면: 내 차례 + 던지는 칸 + 과녁 조준이면 점수 투척, 아니면 "그냥 던지기"(_on_throw_requested).
 	throw_input.throw_requested.connect(_on_throw_requested)
 	# [요청 ⑥] 우클릭 취소 → 1인칭 손이 풀리며 돌아오는 몸짓(_animate_hand).
@@ -288,6 +303,11 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		add_child(name_plates)
 		screen_splat = ScreenSplat.new()
 		add_child(screen_splat)
+		light_dial = LightDial.new()
+		light_panel = LightPanel.new()
+		light_panel.name = "LightPanel"
+		light_panel.dial = light_dial
+		add_child(light_panel)
 	for player in controller.state.players:
 		var view := PLAYER_SCENE.instantiate() as PlayerView
 		view.name = "Player_%d" % player.peer_id
@@ -316,11 +336,18 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 			_card_screen = CardScreenEffects.new()
 			_card_screen.name = "CardScreenEffects"
 			add_child(_card_screen)
+			fuse_count = FuseCount.new()
+			fuse_count.name = "FuseCount"
+			add_child(fuse_count)
+			flyers = FlyerPopups.new()
+			flyers.name = "FlyerPopups"
+			add_child(flyers)
 			_wind_streaks = WindStreaks.new()
 			_wind_streaks.name = "WindStreaks"
 			add_child(_wind_streaks)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	refresh_lights()
 	_apply_state()
 	# 내 차림을 방장에게 알린다 → 방장이 모두의 차림을 다시 보낸다(늦게 들어온 사람도 남의 차림을 받는다).
 	var me := actors.get(local_peer_id) as PlayerView
@@ -545,6 +572,11 @@ func _notification(what: int) -> void:
 		_prop_charge_from = -1.0
 
 
+## 내 손에서 다이너마이트가 터졌다(CardWorld): 화면이 번쩍하고 가장자리가 그을린다.
+func show_blast() -> void:
+	if _card_screen != null: _card_screen.blast()
+
+
 ## 화면을 클릭했을 때 마우스를 다시 잡아야 하는가.
 ## [2026-11-26 사용자 "클릭 빼고는 아무 키도 안 먹는다"] 예전에는 '보이는' 상태에서만 다시 잡았다.
 ## 이동·시점·Space 는 모두 '잡힘'일 때만 듣는데, 포인터 연출(ui/dart_cursor.gd)이 쓰는 '숨김'으로
@@ -631,6 +663,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		if event.keycode == KEY_L and light_panel != null:
+			light_panel.toggle()
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == Preferences.interact_key and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			request_seat()
 		if event.keycode == KEY_SPACE and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -641,6 +677,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var actor: PlayerView = actors.get(controller.local_peer_id)
 		var axes: Vector2 = actor.identity.card_effects.get("reverse_axes", Vector2.ONE) if actor != null else Vector2.ONE
 		if _screen_fx != null: axes *= _screen_fx.mouse_factor
+		# 민감도 500% 카드: 그 차례 동안 마우스가 5배로 움직인다.
+		if actor != null: axes *= float(actor.identity.card_effects.get("mouse_scale", 1.0))
 		_yaw -= event.relative.x * MOUSE_SENSITIVITY * Preferences.sensitivity * axes.x
 		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENSITIVITY * Preferences.sensitivity * axes.y, -1.25, 1.25)
 
@@ -833,7 +871,8 @@ func _receive_motion(match_id: int, sequence: int, poses: Array) -> void:
 func _trusts_prediction(actor: PlayerView, pose: Dictionary) -> bool:
 	if actor.fallen or actor.seated or bool(pose.get("seated", false)):
 		return false
-	return actor.position.distance_to(pose.position as Vector3) <= PREDICT_TRUST
+	# 이속 증가 카드로 빨라진 만큼 스냅샷도 더 뒤처져 온다.
+	return actor.position.distance_to(pose.position as Vector3) <= PREDICT_TRUST * maxf(1.0, float(actor.identity.card_effects.get("move_scale", 1.0)))
 
 
 func request_seat() -> void:
@@ -1078,7 +1117,11 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	var tremble := Vector2.ZERO
 	if throw_input.charging and not Preferences.reduced_motion:
 		tremble = Vector2(sin(now * 36.0), cos(now * 41.0)) * pull * pull
+	# 수전증이면 손도 조준점과 같이 떨린다.
+	tremble += throw_input.jitter * HAND_SHAKE
 	var shown_pull: float = _held_pull if _throw_kick <= 0.0 else pull
+	if _hand.visible:
+		_hand.follow_light(camera, delta)
 	if _hand.visible and not prop_pose.is_empty():
 		_hand.hold_prop(prop_pose, delta)
 	elif _hand.visible and pointing > (POINT_SWAP if dart_hand else 0.0):
@@ -1087,6 +1130,7 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	elif _hand.visible:
 		# 비행 중에는 입력이 잠겨도 여분이 있으면 0.52초부터 다음 다트를 들어 올린다.
 		var next_dart: bool = me.darts > 0 if _throw_kick > 0.0 else reload
+		_hand.wear_dart(DartDress.look(me.card_effects))
 		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble, carry,
 			_walk_bob(delta, motion) + Vector3.DOWN * POINT_LOWER * smoothstep(0.0, POINT_SWAP, pointing))
 	elif _dart_hand.visible:
@@ -1143,8 +1187,17 @@ func first_person_prop_hand() -> bool:
 	return FIRST_PERSON_HAND_3D and _hand != null and _hand.arm != null and is_visible_in_tree() and first_person_view()
 
 
+## 내 1인칭 손이 든 낚싯대 끝(월드). 안 들고 있으면 INF.
+func first_person_rod_tip() -> Vector3:
+	return _hand.prop_point(camera, "Tip") if first_person_prop_hand() and _hand.visible else Vector3.INF
+
+
 ## [요청 ⑤] 내가 든 소품을 1인칭 손에 넘길 값(first_person_hand_view.hold_prop). 안 들고 있으면 빈 사전.
 func _held_prop_pose() -> Dictionary:
+	var me := actors.get(controller.local_peer_id) as PlayerView
+	if me != null and card_world != null:
+		var rod: Dictionary = card_world.first_person_rod(me)
+		if not rod.is_empty(): return rod
 	if lounge == null: return {}
 	var index: int = lounge.held(controller.local_peer_id)
 	if index < 0 or index >= lounge.visuals.size(): return {}
@@ -1239,6 +1292,13 @@ func _process(delta: float) -> void:
 	# 화면 카드(정전·딸꾹질·유체이탈·망원경·원샷). 조준(아래 aim_at)보다 먼저 — 카메라가 흔들리면 조준도 흔들린다.
 	if _card_screen != null:
 		_card_screen.apply(camera, local, state.active_player(), delta)
+		# 수전증: 조준점이 화면 가운데에서 벗어난다(조준 · 구역 고르기 · 조준점 그림이 같이 움직인다).
+		throw_input.jitter = _card_screen.aim_shake if own_turn else Vector2.ZERO
+		DartDress.fuse = controller.fuse_left()
+		fuse_count.show_left(DartDress.fuse if own_turn and not local.fallen else -1.0)
+		flyers.watch(own_turn and bool(local.identity.card_effects.get("flyers", false)), state.turn_id)
+	if light_dial != null:
+		light_dial.tick(_card_screen != null and _card_screen.holds_lights())
 	if _wind_streaks != null:
 		var thrower: MatchPlayer = state.active_player() if state.phase in MatchController.DART_PHASES else null
 		var push: float = float(thrower.card_effects.get("push", 0.0)) if thrower != null and Preferences.visual_effects else 0.0
@@ -1312,8 +1372,9 @@ func _process(delta: float) -> void:
 		# 그 전에는 다트를 허리 높이로 쥐고 다닌다(1인칭 손과 같은 기준: can_throw_from).
 		actor.aiming = turn and (BotDriver.arrived(actor.position, BotDriver.throw_spot()) if actor.identity.is_bot else TableView.in_throw_zone(actor.position))
 		actor.carrying_dart = _carries_dart(actor)
+		actor.on_turn = active != null and actor.identity.peer_id == active.peer_id
 	if throw_input.enabled:
-		throw_input.aim = throw_input.aim_at(get_viewport().get_visible_rect().size * 0.5)
+		throw_input.aim = throw_input.aim_at(throw_input.aim_point())
 	if state.phase == MatchState.Phase.FINISHED and not _was_finished:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_was_finished = state.phase == MatchState.Phase.FINISHED
@@ -1444,9 +1505,23 @@ func _sync_punishment() -> void:
 ## Esc 로 닫을 수 있는 화면 위 팝업을 닫는다(2026-11-25). 닫은 게 있으면 true —
 ## 그러면 Main 은 설정 창을 열지 않는다(app/main.gd _input).
 func close_popups() -> bool:
+	if light_panel != null and light_panel.visible:
+		light_panel.close()
+		return true
+	# 전단지를 남겨 두고 조준하던 중이면 Esc 로 다시 마우스를 꺼낸다.
+	if flyers != null and flyers.grab_back():
+		return true
 	if lounge_hud != null and lounge_hud.has_method("close_sector_picker"):
 		return bool(lounge_hud.close_sector_picker())
 	return false
+
+
+## 방 그림이 새로 생긴 뒤(시작 · 테마 바꾸기) 조명 창 값을 다시 건다.
+func refresh_lights() -> void:
+	if light_dial == null: return
+	var roots: Array[Node] = [table, lounge]
+	light_dial.collect(roots)
+	_hand.light_from(light_dial.lights(), light_dial.world())
 
 
 ## 벌칙으로 묶였으면 내 시점을 과녁판 위로 옮긴다 — 판이 돌면 펍이 통째로 돈다(2026-11-23).
@@ -1703,6 +1778,22 @@ func _setup_card_world() -> void:
 	add_child(card_world)
 	card_world.setup(self)
 	controller.card_world = card_world.host_action
+
+
+## [2026-12-19 정전] 사람·다트를 흰 테두리 선으로만 보이는 동안인가. 이름표(ui/name_plates.gd)가 이 값을 보고 숨는다.
+var lights_out: bool = false
+
+
+## 정전 선 그림이 켜지고 꺼질 때(CardScreenEffects._draw_outlines): 이름표를 감추고 1인칭 손도 같은 선으로 바꾼다.
+func show_lights_out(on: bool) -> void:
+	lights_out = on
+	if _hand != null and _hand.arm != null:
+		_hand.set_outline(on)
+
+
+## 날아가거나 바닥·벽에 꽂힌 다트를 담은 노드(정전 선 그림이 쓴다). 과녁에 꽂힌 것은 과녁 조각 밑에 있다.
+func thrown_darts() -> Node3D:
+	return _darts
 
 
 ## 못 움직이는 상태인가: 소품에 맞은 스턴(LoungeWorld)과 몸으로 막은 스턴을 함께 본다.
@@ -2000,7 +2091,12 @@ func _show_throw(data: Dictionary) -> void:
 		dart.flight_index = flight_index
 		flight_index += 1
 		dart.size_multiplier = DartView.LARGE_FLIGHT_SIZE if bool(flight.get("large", false)) else 1.0
-		dart.launch_size = DartView.LARGE_SIZE if bool(flight.get("large", false)) else -1.0
+		# 손에서 보이던 크기에서 출발한다: 내 1인칭 손은 작게 그린 손이고, 남의 손은 몸 크기 그대로다.
+		dart.wear(_flight_look(actor, flight))
+		if visual_start.is_finite():
+			dart.launch_size = DartView.LARGE_SIZE if bool(flight.get("large", false)) else 1.0
+		else:
+			dart.launch_size = dart.body_size()
 		# 힘 증가 카드: 다트 뒤로 바람 줄기가 빨려 들어가듯 흐른다(겉모습 — 빠르기는 방장 계산 그대로).
 		dart.powered = bool(flight.get("power", false))
 		dart.pierced = bool(flight.get("pierce", false))
@@ -2031,6 +2127,18 @@ func _show_throw(data: Dictionary) -> void:
 		Sfx.play_at(self, "whoosh", data.start, -8.0)
 
 
+## 날아가는 다트의 겉모습(dart_dress.gd): 던진 사람에게 걸린 카드 + 방장이 이 한 발에 적어 보낸 값.
+## 트리플은 다트가 정말 세 개 날아가므로 옆 다트를 달지 않는다.
+func _flight_look(actor: PlayerView, flight: Dictionary) -> Dictionary:
+	var looks: Dictionary = DartDress.look(actor.identity.card_effects) if actor != null and actor.identity != null else {}
+	looks.merge(DartDress.look(flight), true)
+	if flight.has("bounce_at"):
+		looks["rubber"] = true
+	looks.erase("triple")
+	looks.erase("card")
+	return looks
+
+
 func _redirect_throw(data: Dictionary) -> void:
 	var flights: Array = data.get("flights", [])
 	if flights.is_empty():
@@ -2053,6 +2161,7 @@ func _redirect_throw(data: Dictionary) -> void:
 		var dart: DartView = _flying_darts[index]
 		if is_instance_valid(dart):
 			dart.size_multiplier = DartView.LARGE_FLIGHT_SIZE if bool(flight.get("large", false)) else 1.0
+			dart.wear(_flight_look(actors.get(int(data.get("peer_id", 0))) as PlayerView, flight))
 			dart.pierced = bool(flight.get("pierce", false))
 			dart.victim_id = int(flight.get("victim", 0))
 			dart.npc_victim = str(flight.get("npc_victim", ""))
@@ -2309,7 +2418,8 @@ func _dart_bodies(thrower_id: int) -> Array:
 		if id == thrower_id or not other.visible or other.identity == null or other.seated:
 			continue
 		if TableView.in_block_zone(other.global_position):
-			bodies.append({"player": other.identity, "position": other.global_position})
+			bodies.append({"player": other.identity, "position": other.global_position,
+				"plate": other.body_scale if bool(other.identity.card_effects.get("body_reward", false)) else 0.0, "facing": other.rotation.y})
 	# [요청 ④] 과녁 앞 다트 홀을 비틀비틀 가로지르는 손님(NPC)도 다트를 막는다. 물리 몸이 없어 사람과 같은 캡슐(BodyHit)로 잰다.
 	if lounge != null and lounge.has_method("npc_bodies"):
 		for npc: Node3D in lounge.npc_bodies():

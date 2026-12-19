@@ -20,7 +20,7 @@ extends RefCounted
 ## 2026-11-28 사용자 요청: 예전 0.9 의 2배(약 3.5초에 한 바퀴).
 const SPIN_SPEED: float = 1.8
 const SPIN_RAMP: float = 0.6
-## 분리: 조각 수와 최대 벌어짐(정규화). 요청서 출발값 0.28m ÷ F5 득점 반지름 0.75m(0.30 × 배율 2.5).
+## 분리: 조각 수와 최대 벌어짐(정규화). 요청서 출발값 0.28m ÷ 그때 득점 반지름 0.75m.
 const GROUP_COUNT: int = 5
 const SECTORS_PER_GROUP: int = 4
 const SPLIT_MAX: float = 0.28 / 0.75
@@ -45,8 +45,12 @@ const LARGE_RADIUS: float = 0.06
 const AREA_SAMPLES: int = 4096
 static var _area_points := PackedVector2Array()
 
+## 과녁 배율(실제 다트판 = 1). 판 · 머신 구동부 · 가림막 · 판정이 모두 이 값 하나를 쓴다.
+## 2026-12-18 사전 테스터 의견 "다트판이 잘 안 보인다" → 2.5 에서 10% 키웠다(득점 원 지름 1.50 → 1.65m).
+const BOARD_SCALE := 2.75
 ## 득점 반지름 단위. 숫자(두 자리 글자 포함)와 모든 이동량의 합이 기계 개구부를 넘지 않는다.
-const WINDOW_RADIUS := 2.16
+## 2.16 → 2.1: 판을 키운 만큼 줄여 위 LED 전광판과 아래 받침 사이(세계 길이 1.73m)에 남게 했다.
+const WINDOW_RADIUS := 2.1
 const PRINT_RADIUS := 1.38
 const SHUTTER_LEAVES := 12
 const SHUTTER_CLOSE: float = 0.72

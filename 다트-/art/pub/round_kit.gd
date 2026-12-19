@@ -32,8 +32,10 @@ static var _cache: Dictionary = {}
 static func clay(key: String, color: String, rough := 0.82, metal := 0.0, glow := 0.0) -> StandardMaterial3D:
 	var material := MeshKit.material(key, color, metal, glow)
 	# 같은 이름을 예전 도구(PubParts)가 먼저 만들었어도 이 색·거칠기로 맞춘다(요청서 2장 재질표 색).
-	material.albedo_color = Color(color)
-	material.roughness = rough
+	# 색 조합이 덮은 재질(MeshKit.dye)은 그 색을 지킨다.
+	if not MeshKit.is_dyed(key):
+		material.albedo_color = Color(color)
+		material.roughness = rough
 	material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 	if metal < 0.3:
 		# 테두리 빛: 물체 가장자리가 살짝 밝아져 둥근 부피가 읽힌다(점토 사진의 반사광 흉내).

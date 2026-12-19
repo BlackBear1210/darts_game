@@ -29,6 +29,8 @@ uniform vec4 coral : source_color = vec4(1.0, 0.41, 0.32, 1.0);
 uniform vec4 backing : source_color = vec4(0.12, 0.075, 0.068, 1.0);
 uniform float near_amount = 0.0;
 uniform float over_amount = 0.0;
+// 정전 카드(game/table/pub_light_rig.gd)가 낮추는 밝기. 평소 1.
+uniform float house_light = 1.0;
 varying vec2 floor_pos;
 
 void vertex() {
@@ -45,7 +47,7 @@ void fragment() {
 	vec3 warn_core = mix(backing.rgb, coral.rgb, stripe);
 	vec3 core_color = mix(normal_color, warn_core, over_amount);
 	vec3 rail_color = mix(normal_color * 0.68, coral.rgb, over_amount);
-	ALBEDO = mix(mix(backing.rgb, core_color, core), rail_color, rail);
+	ALBEDO = house_light * mix(mix(backing.rgb, core_color, core), rail_color, rail);
 	ALPHA = 1.0 - smoothstep(0.94, 1.0, across);
 }
 """

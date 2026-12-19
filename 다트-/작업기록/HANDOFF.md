@@ -1,3 +1,49 @@
+# 2026-12-19 밤 · 조명 · 1인칭 팔 색 · 정전 과녁 (커밋 전)
+
+- **1인칭 손은 방과 다른 세계(SubViewport)에 그린다.** 손의 빛은 `art/characters/hand_light.gd` 가 방 등을 복제해 카메라 기준 자리로 옮긴 것이다. `first_person_hand_view.tscn` 의 RoomLight · FillLight 는 실행 중에 꺼진다 — 그 값을 고쳐도 화면에 안 보인다.
+  방 등을 새로 만들거나 지우면 `game.gd refresh_lights()` 를 불러야 손에도 반영된다. 6cm 걷거나 4도 돌면 다시 맞추고, 등 세기는 0.1초마다 본다.
+- **등 종류별 색**: `LOOK.lights` 에 `board_color` · `fill_color` 처럼 "이름_color" 를 적으면 그 등만 다른 색을 쓴다. 채움빛까지 전구색으로 하면 방이 다시 주황으로 쨍해진다.
+- **정전 과녁**(`blackout_outline.gd`): 둥근 틀은 번호 `BOARD` 와 머신 번호가 만나는 경계선이다. 과녁 숫자는 매 프레임 다시 켜지므로 숨기지 말고 `nothing()` 재질로 덮을 것. 과녁을 새로 만들면 `board_changed()` → `cover_board()`.
+
+---
+
+# 2026-12-19 저녁 · 새 카드 4장 · 조명 조절 · 밧줄 · 낚싯대 (커밋 전)
+
+- **조준점은 `DartThrowController.aim_point()` 하나다**(화면 가운데 + `jitter`). 조준 · 구역 고르기 · 조준점 그림이 모두 이 값을 쓴다. 화면 가운데를 직접 쓰면 수전증 카드에서 어긋난다.
+- **강제 발사 타이머**는 방장이 센다(`MatchController._tick_fuse` · `_blow_dart`). 손님은 스냅샷 `"fuse"`(남은 초, 없으면 −1)만 본다. 겉모습의 남은 시간은 `DartDress.fuse` 한 곳이다.
+- **전단지**(`ui/flyer_popups.gd`)가 붙어 있는 동안만 마우스가 풀린다. 빈 곳을 누르면 조준, Esc 로 다시 떼기. 설정 창이 떠 있으면 마우스를 잡지 않는다(묶음 이름 `settings_panel`).
+  `draw_colored_polygon` 은 그림을 붙잡아 두지 않는다 — 그림은 변수에 들고 있어야 한다(안 그러면 하얗게 빈다).
+- **과녁판 판정과 모양은 `BodyHit.PLATE_*` 한 곳**이다. `card_gear.gd` 도 이 값을 쓴다. 판을 안 보이게 하는 조건(`CardMotion.plate_up`)을 바꾸면 `game.gd _dart_bodies` 도 같이 바꿀 것.
+- 몸 소품은 `card_gear.gd`(이번에 늘어난 것)가 `card_props.gd` 를 이어받는다. 얼굴 그을음은 `material_overlay` 한 겹이라 원래 재질은 그대로다.
+- **빠른 손님**: 이속 증가가 3배라 예측을 믿는 거리(`PREDICT_TRUST`)도 배율만큼 늘렸다. 봇은 `BOT_PACE` 로 0.4~2배만 받는다.
+- **무효 외침**(`art/audio/nullify.ogg`)은 컴퓨터로 합성한 소리다. 사람 목소리로 바꾸려면 같은 이름으로 덮어쓰면 된다.
+
+---
+
+# 2026-12-19 · 카드 몸짓 · 정전 흰 선 · 다트 겉모습 (커밋 전)
+
+- **새 카드를 만들 때**: 몸에 보일 것 = `card_motion.gd`(`_goals()` 에 상태를 더하고 `_이름()` 자세를 쓴다. 쓴 사람 손짓은 `CASTER`, 맞은 사람은 `VICTIM` 표),
+  몸에 붙을 소품 = `card_props.gd`(`_wants()` · `_build_이름` · `_move_이름`), 다트 모양 = `dart_dress.gd`(`look()` 에 효과 이름).
+- 카드 몸짓은 `CharacterPoseLayer` 에서 맨 뒤쪽에 얹힌다. 태클 · 쓰러짐이 먼저고, 그 뒤 `pose_safety` 가 손이 몸에 들어가는 것을 막는다.
+- **뼈 자리를 재려면** `skeleton_updated` 신호 안에서 읽을 것. 그 밖에서 `get_bone_global_pose` 를 부르면 덧씌우기 전 자세가 나와 "문제 없음"으로 잘못 보인다.
+- 손을 어깨보다 높이 또는 몸 안쪽 깊이 보내면 겨드랑이 천이 겹친다. 고개는 목과 나눠 돌릴 것(고개 하나로 35도 넘게 돌리면 목 가운데가 접힌다).
+- **정전 중 새 물건**: `blackout_outline.gd` 가 0.12초마다 새로 생긴 다트 · 소품을 찾아 덮는다(머신은 0.6초). 꾸미기 부품 이름은 `Outfit_` · `CharacterParts`, 다트 불꽃 · 바람은 `DartAir` 로 시작해야 숨겨진다. 이름을 바꾸면 정전 중에 누구인지 드러난다.
+- **3D 글자(Label3D) 색을 매 프레임 바꾸지 말 것** — 글자 메시를 새로 만들어 개당 2~3ms 걸린다. 어둡게 하려면 `transparency` 를 쓴다(`pub_light_rig.gd`).
+- 큰 다트 배율 세 개(`dart.gd`): 1인칭 1.8 · 남이 보는 손 3.46 · 날아갈 때 `LARGE_FLIGHT_SIZE`. 손가락 모양(RightLarge)이 앞 두 값에 맞춰져 있으니 같이 바꿀 것.
+
+---
+
+# 2026-12-18 · 펍 색 (12-19 병초록 확정 · 커밋 전)
+
+- **펍 색은 `art/pub/pub_colors.gd` 의 `LOOK` 이 덮는다.** 방 생성기(`art/pub/room/*.gd`)의 색을 고쳐도 화면에는 안 보인다 → 색은 여기서 고칠 것.
+  재질 이름(`resource_name`)과 물체 이름(`parts`)으로 찾으므로 그 이름을 바꾸면 색이 안 입혀진다.
+- 방 그림은 메시를 묶기 전에(`TableView._prepare_pub`) 칠한다. 머신 · 과녁처럼 실행 중에 만드는 것은 `MeshKit.dye()` 가 재질 이름으로 칠한다.
+- **색을 고칠 때**: 나무 · 무대 · 러그를 밝게 하지 말 것(안개 낀 듯 번진다). 등 배율(`lights`)을 크게 올리지 말 것(벽이 하얗게 탄다). 화면의 1/3 쯤은 어두워야 한다.
+- 오락실은 방 그림을 칠하지 않고 머신 · 과녁 · 점수판만 같은 색을 따른다.
+- 과녁 배율은 `BoardChaos.BOARD_SCALE` 하나뿐이다. 바꾸면 방 그림을 다시 만들고(`pub_builder.gd -- --game-room-only`), 점프 높이(`test_body_block`)와 받침 높이(`DECK_DROP`)를 같이 볼 것.
+
+---
+
 # 2026-12-17 · 메뉴 모양 · 경기 규칙 스위치 · 스티커 HUD (dev_1 커밋)
 
 - **메뉴 모양**은 `ui/ui_look.gd` 한 곳(`current()` · `neon()`). `ui/sign_parts.gd` 부품은 `Look.neon()` 이 아니면 Look 그리기로 간다 — 새 부품을 만들면 두 갈래 다 그릴 것.

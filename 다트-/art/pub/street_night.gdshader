@@ -27,6 +27,8 @@ instance uniform float self_glow = 0.0;
 instance uniform float pattern = 0.0;
 
 // 달빛: 방향(빛이 오는 쪽) · 색. 하늘빛(그늘 쪽 밝기).
+// 정전 카드(game/table/pub_light_rig.gd)가 낮추는 밝기. 평소 1.
+uniform float house_light = 1.0;
 uniform vec3 moon_dir = vec3(0.35, 0.75, 0.55);
 uniform vec3 moon_color : source_color = vec3(0.52, 0.58, 0.88);
 uniform vec3 sky_light : source_color = vec3(0.17, 0.18, 0.32);
@@ -126,5 +128,5 @@ void fragment() {
 	// 먼 곳은 지평선 안개로 흐려진다(불 켜진 창·전구는 조금 덜 흐려져 먼 도시 불빛이 남는다).
 	float far = smoothstep(haze_start, haze_end, distance(world_pos, CAMERA_POSITION_WORLD)) * haze_max;
 	float keep = (COLOR.a < 0.5 || self_glow > 0.0) ? 0.45 : 1.0;
-	ALBEDO = mix(col, haze_color, far * keep);
+	ALBEDO = house_light * (mix(col, haze_color, far * keep));
 }

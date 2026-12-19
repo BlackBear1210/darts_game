@@ -23,6 +23,14 @@ var charging: bool = false
 var timing: float = 0.0
 var aim: Vector2 = Vector2.INF
 var _held_seconds: float = 0.0
+## 조준점이 화면 가운데에서 벗어난 만큼(화면 높이의 비율). 수전증 카드가 매 프레임 바꾼다(GameView ← CardScreenEffects.aim_shake).
+var jitter := Vector2.ZERO
+
+
+## 지금 조준점이 있는 화면 자리(px). 조준 · 구역 고르기 · 조준점 그림이 모두 이 자리를 쓴다.
+func aim_point() -> Vector2:
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	return size * 0.5 + jitter * size.y
 
 
 func _process(delta: float) -> void:
@@ -59,11 +67,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
 		return
 	if event is InputEventMouseMotion:
-		aim = aim_at(get_viewport().get_visible_rect().size * 0.5)
+		aim = aim_at(aim_point())
 		return
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	aim = aim_at(get_viewport().get_visible_rect().size * 0.5)
+	aim = aim_at(aim_point())
 	if event.pressed:
 		charging = true
 		_held_seconds = 0.0

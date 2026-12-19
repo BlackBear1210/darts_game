@@ -167,7 +167,8 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
 	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 카드가 날아가 꽂히는 연출 · 알림(ui/turn_hud.gd).
 	var aimed: int = 0 if result.has("wiped") or effect.target < 0 else peers[effect.target]
-	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text})
+	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text,
+		"victim": actions.last_victim if bool(data.get("aim", false)) else aimed})
 	_apply_now(effect)
 	if str(data.effect) == "random_card":
 		_random_card(player, seat, value)

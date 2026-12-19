@@ -72,11 +72,14 @@ const PALETTES := {
 	# C Color Hunter "6D0808 · 2D0000 · 757D6F · EEEAD7" — 옥스블러드 · 초콜릿 · 회녹 · 상아.
 	"oxblood": {"bg": Color("2d0000"), "head": Color("1e0000"), "row": Color("6d0808"), "accent": Color("b9a27a"),
 		"text": Color("eeead7"), "punish": Color("757d6f")},
+	# 2026-12-19 확정 — 펍 색(art/pub/pub_colors.gd 병초록)의 붉은 나무와 같은 계열.
+	"mahogany": {"bg": Color("150d09"), "head": Color("0f0906"), "row": Color("2e1d14"), "accent": Color("cf9a48"),
+		"text": Color("f2e2c4"), "punish": Color("a5402f")},
 }
 const LIT := Color("ffb347")
 const OFF := Color("2a1c10")
 ## 지금 팔레트 이름(PALETTES 열쇠). 모든 점수판이 같이 쓴다.
-static var palette: String = "slate"
+static var palette: String = "mahogany"
 ## 점수 숫자 칸: 최소 칸 수(3 = 999 까지 같은 크기) · 오른쪽 끝 x · 왼쪽 한계 x(이름 칸 끝 NAME_X + NAME_WIDTH 뒤) ·
 ## 숫자 높이 상한(줄 높이 대비) · 꺼진 마디 진하기(바탕 → 켜진 색 섞는 비율) · 켜진 마디 번짐 진하기.
 const SCORE_CELLS := 3

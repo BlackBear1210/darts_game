@@ -121,8 +121,9 @@ var _hold_large: Transform3D = Transform3D.IDENTITY
 
 ## 손에 든 다트의 자세(Camera/Hand 기준). size = 겉모습 배율(크기 카드면 DartView.LARGE_SIZE).
 ## 자루 가운데(GRIP_PIVOT)를 축으로 키운다 — 쥔 자리는 그대로고 다트만 커진다.
-static func held_dart(base: Transform3D, size: float) -> Transform3D:
-	return base * Transform3D(Basis.from_scale(Vector3.ONE * size), GRIP_PIVOT * (1.0 - size))
+## grip_at = 그 다트의 촉 끝에서 자루 가운데까지(DartView.grip_at) — 큰 다트는 몸매가 길어 자리가 다르다.
+static func held_dart(base: Transform3D, size: float, grip_at: float = GRIP_PIVOT.z) -> Transform3D:
+	return base * Transform3D(Basis.from_scale(Vector3.ONE * size), GRIP_PIVOT - Vector3(0.0, 0.0, grip_at) * size)
 
 
 ## 큰 다트(크기 카드)를 쥐면 손을 굵어진 자루 바깥으로 살짝 비켜 둔다. 손 크기는 바꾸지 않는다.

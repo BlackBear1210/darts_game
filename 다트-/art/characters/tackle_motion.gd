@@ -227,7 +227,7 @@ func apply_bones(layer: SkeletonModifier3D) -> void:
 		var mirror := Vector3(1.0 if side == "R" else -1.0, 1.0, 1.0)
 		var knee: int = _bones["shin." + side]
 		var foot: int = _bones["foot." + side]
-		_bend(layer, _bones["thigh." + side], knee, foot, _pose["a" + side.to_lower()], (_pose.knee as Vector3) * mirror, w)
+		bend(layer, _rig, _bones["thigh." + side], knee, foot, _pose["a" + side.to_lower()], (_pose.knee as Vector3) * mirror, w)
 		# 발끝: 바닥을 디딜 때는 평평하게, 날 때는 정강이 방향으로 쭉.
 		var flat: Vector3 = Basis(Vector3.RIGHT, pitch).inverse() * (TOE_FLAT * mirror)
 		var shin_dir: Vector3 = (_rig.get_bone_global_pose(foot).origin - _rig.get_bone_global_pose(knee).origin).normalized()
@@ -236,21 +236,21 @@ func apply_bones(layer: SkeletonModifier3D) -> void:
 	for side: String in ["R", "L"]:
 		var mirror := Vector3(1.0 if side == "R" else -1.0, 1.0, 1.0)
 		var hand: int = _bones["hand." + side]
-		_bend(layer, _bones["upper_arm." + side], _bones["forearm." + side], hand, _pose["w" + side.to_lower()], (_pose.elbow as Vector3) * mirror, w)
+		bend(layer, _rig, _bones["upper_arm." + side], _bones["forearm." + side], hand, _pose["w" + side.to_lower()], (_pose.elbow as Vector3) * mirror, w)
 		# 손목은 곧게(애니메이션의 꺾인 손목을 펴서 쭉 뻗은 팔로).
 		var rest: Quaternion = _rig.get_bone_rest(hand).basis.get_rotation_quaternion()
 		_rig.set_bone_pose_rotation(hand, _rig.get_bone_pose_rotation(hand).slerp(rest, w))
 
 
-## 두 마디를 굽혀 끝(발목·손목)을 target(몸 기준)으로 옮긴다. pole = 무릎·팔꿈치가 향하는 쪽.
-func _bend(layer: SkeletonModifier3D, first: int, second: int, last: int, target: Vector3, pole: Vector3, amount: float) -> void:
-	var root: Vector3 = _rig.get_bone_global_pose(first).origin
-	var middle: Vector3 = _rig.get_bone_global_pose(second).origin
+## 두 마디를 굽혀 끝(발목·손목)을 target(몸 기준)으로 옮긴다. pole = 무릎·팔꿈치가 향하는 쪽. 카드 몸짓(card_motion.gd)도 쓴다.
+static func bend(layer: SkeletonModifier3D, rig: Skeleton3D, first: int, second: int, last: int, target: Vector3, pole: Vector3, amount: float) -> void:
+	var root: Vector3 = rig.get_bone_global_pose(first).origin
+	var middle: Vector3 = rig.get_bone_global_pose(second).origin
 	var a: float = root.distance_to(middle)
-	var b: float = middle.distance_to(_rig.get_bone_global_pose(last).origin)
+	var b: float = middle.distance_to(rig.get_bone_global_pose(last).origin)
 	var axis: Vector3 = root.direction_to(target)
 	var d: float = clampf(root.distance_to(target), absf(a - b) + 0.001, a + b - 0.001)
 	var along: float = (a * a - b * b + d * d) / (2.0 * d)
 	var bend: Vector3 = pole.slide(axis).normalized()
-	layer._aim(_rig, first, second, axis * along + bend * sqrt(maxf(0.0, a * a - along * along)), amount)
-	layer._aim(_rig, second, last, root + axis * d - _rig.get_bone_global_pose(second).origin, amount)
+	layer._aim(rig, first, second, axis * along + bend * sqrt(maxf(0.0, a * a - along * along)), amount)
+	layer._aim(rig, second, last, root + axis * d - rig.get_bone_global_pose(second).origin, amount)

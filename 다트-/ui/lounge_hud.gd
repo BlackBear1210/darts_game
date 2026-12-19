@@ -448,7 +448,7 @@ func _needs_sector_pick(me: MatchPlayer) -> bool:
 func _aimed_sector(me: MatchPlayer) -> int:
 	if me.pending_card < 0 or not _picks_sector(me.pending_card) or _picker.visible: return -1
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or game.throw_input == null: return -1
-	var aim: Vector2 = game.throw_input.aim_at(get_viewport().get_visible_rect().size * 0.5)
+	var aim: Vector2 = game.throw_input.aim_at(game.throw_input.aim_point())
 	if not aim.is_finite(): return -1
 	var shape: Dictionary = game.controller.chaos_shape()
 	shape.cover = false
@@ -597,6 +597,7 @@ func _process(delta: float) -> void:
 	elif game.has_method("prop_charge") and game.prop_charge() >= 0.0: charge = game.prop_charge()
 	_reticle.refresh(charge)
 	_reticle.visible = not finished
+	_reticle.position = (Vector2(width, height) - _reticle.size) / 2 + game.throw_input.jitter * height
 	_charge.visible = charge >= 0.0
 	_charge.value = charge * 100.0
 	_charge.position = Vector2((width - 180) / 2, height / 2 + 34)
@@ -1079,6 +1080,8 @@ func _prompt_for(focus: Dictionary) -> Array:
 		if lounge.objects[index].kind in lounge.DRINKS: pairs.push_front(["좌클릭", "한 모금"])
 		if lounge.objects[index].kind == "capsule": pairs.push_front(["좌클릭", "내가 열어 보기"])
 		return pairs
+	if game.flyers != null and not game.flyers.keys().is_empty():
+		return game.flyers.keys()
 	# 키 배치(2026-10-31 저녁 정리): 카드 = Q·E 로 꺼내고 F 로 쓴다 · 앉으면 A·D 엿보기 · Space 일어서기 · T 감정표현.
 	# 카드 칩은 다트 턴(카드를 쓸 수 있을 때)에만 보인다. 꺼내 든 카드가 있으면 F 가 카드 쓰기다.
 	var state: MatchState = game.controller.state

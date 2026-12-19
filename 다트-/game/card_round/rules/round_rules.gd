@@ -445,7 +445,8 @@ func begin_turn(position: int) -> void:
 ## 과녁 크기 = BoardChaos(shape.scale), 링 = BoardLayout.ring_scale.
 const MOD_DEFAULTS: Dictionary = {"move_scale": 1.0, "body_scale": 1.0, "head_scale": 1.0, "voice_pitch": 1.0,
 	"board_scale": 1.0, "ring_scale": 1.0, "mute": false, "repeat": false, "pierce": false, "rubber": false,
-	"card_throw": false, "blackout": false, "hiccup": false, "outbody": false, "telescope": false, "oneshot": false}
+	"card_throw": false, "blackout": false, "hiccup": false, "outbody": false, "telescope": false, "oneshot": false,
+	"caffeine": false, "mouse_scale": 1.0, "hot_potato": false, "flyers": false}
 
 
 ## 이 사람의 다음 다트에 걸린 조준·연출 효과(점수 연산은 resolve_dart).

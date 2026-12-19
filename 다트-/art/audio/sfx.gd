@@ -8,6 +8,7 @@ extends RefCounted
 ##           gulp(꿀꺽 — 병 마시기, 2026-10-31) · tick(남은 시간 째깍 — 위 가운데 라운드 표시, 2026-10-31 저녁)
 ##           pop_up(감정표현 말풍선이 뜰 때 톡)
 ##           riffle(덱 섞기 촤라락) · deal(카드 한 장 휙 — 나눠 주기) — 2026-10-31 늦은 밤 카드 충전 라운드 연출(game/table/deck_show.gd)
+##           nullify(무효 카드: 여러 목소리가 외치는 "무효!" — nullify.ogg, 2026-12-19. 목소리도 수식으로 만든 소리라 나중에 녹음으로 바꾸면 더 좋다)
 ##           shutter(롤 셔터 촤라락…쾅 — 2026-11-08 다트 머신 가림판 카드, art/dart_machine/roll_shutter.gd)
 
 ## 2026-12-05 사용자 "소리 설정을 디테일하게": 소리마다 오디오 버스를 골라 설정의 종류별 볼륨을 따른다(ui/player_preferences.gd BUS_*).

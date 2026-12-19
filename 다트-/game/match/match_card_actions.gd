@@ -20,6 +20,8 @@ const TIMER_FLOOR: float = 3.0
 var _owner: WeakRef
 ## 다음 차례를 건너뛸 사람(peer ID). 점프 카드가 넣고 MatchController._begin_turn 이 take_skip 으로 꺼낸다.
 var skips: Array[int] = []
+## 방금 쓴 조준 카드(속박 · 끌어당기기 · 태클)에 맞은 사람(peer ID, 0 = 빗나감). 알림 글이 이름을 쓴다(ui/turn_hud.gd).
+var last_victim: int = 0
 var _random := RandomNumberGenerator.new()
 
 
@@ -126,6 +128,7 @@ func apply(effect, caster: int, target: int) -> String:
 			var victim: int = 0
 			if controller.card_world.is_valid():
 				victim = int(controller.card_world.call(str(effect.kind), {"peer_id": caster}))
+			last_victim = victim
 			var hit: MatchPlayer = state.find_player(victim)
 			effect.result = "빗나감" if hit == null else "%s 명중" % hit.display_name
 			if hit == null:

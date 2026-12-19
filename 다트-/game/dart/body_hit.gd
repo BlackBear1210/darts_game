@@ -8,16 +8,39 @@ extends RefCounted
 const RADIUS: float = 0.3
 const BOTTOM: float = 0.15
 const TOP: float = 1.75
+## [2026-12-19 사용자 "다트판을 캐릭터를 덮을 정도로 크게, 판정은 그 다트판에 닿으면 인정"] 몸으로 받기 보상의 과녁판(m, 몸 크기에 곱한다):
+## 반지름 · 발밑에서 가운데까지 높이 · 몸 앞으로 나온 거리. 보이는 판(art/characters/card_gear.gd)도 이 값을 쓴다.
+const PLATE_RADIUS: float = 0.95
+const PLATE_CENTER: float = 0.98
+const PLATE_AHEAD: float = 0.42
 
 
 ## previous → point 한 구간에서 처음 맞는 몸. bodies = [{"position": 발 밑 좌표, ...}] (순서대로 본다).
+## 과녁판을 든 사람은 "plate"(몸 크기 배율)와 "facing"(몸이 보는 각도)이 같이 온다 → 판에 닿아도 몸에 맞은 것이다.
 ## 맞으면 {"index", "point", "ratio"}(ratio = 구간 안에서 맞은 지점 비율), 아니면 빈 사전.
 static func first(previous: Vector3, point: Vector3, bodies: Array) -> Dictionary:
 	for index in range(bodies.size()):
 		var base: Vector3 = bodies[index].position
+		var plate: float = float(bodies[index].get("plate", 0.0))
+		if plate > 0.0:
+			var at: float = plate_ratio(previous, point, base, plate, float(bodies[index].facing))
+			if at >= 0.0:
+				return {"index": index, "point": previous.lerp(point, at), "ratio": at}
 		var closest: PackedVector3Array = Geometry3D.get_closest_points_between_segments(previous, point,
 			base + Vector3.UP * BOTTOM, base + Vector3.UP * TOP)
 		if closest[0].distance_to(closest[1]) <= RADIUS:
 			var ratio: float = previous.distance_to(closest[0]) / maxf(previous.distance_to(point), 0.0001)
 			return {"index": index, "point": closest[0], "ratio": ratio}
 	return {}
+
+
+## previous → point 가 몸 앞에 세운 둥근 판을 지나는 비율(0~1). 안 지나면 −1.
+static func plate_ratio(previous: Vector3, point: Vector3, base: Vector3, size: float, facing: float) -> float:
+	var ahead: Vector3 = Basis(Vector3.UP, facing) * Vector3.FORWARD
+	var middle: Vector3 = base + (Vector3.UP * PLATE_CENTER + ahead * PLATE_AHEAD) * size
+	var from: float = (previous - middle).dot(ahead)
+	var to: float = (point - middle).dot(ahead)
+	if from * to > 0.0 or is_equal_approx(from, to):
+		return -1.0
+	var ratio: float = from / (from - to)
+	return ratio if previous.lerp(point, ratio).distance_to(middle) <= PLATE_RADIUS * size else -1.0

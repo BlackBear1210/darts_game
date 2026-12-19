@@ -43,6 +43,43 @@ const THUMB_FLEXION := Vector3(24, 32, 17)
 
 
 ## 다트 자루 중심과 길이 방향을 쥔 손의 손목 좌표로 돌려준다.
+## [카드 집기 — 2026-12-19 사용자 "손가락과 손가락이 맞닿는 부분으로 카드를 끼우고 기울이면"] 손바닥 좌표.
+## 다트를 쥔 손 모양에서 엄지 끝과 검지 끝은 2.6mm 사이로 맞닿아 있다 → 그 사이(CARD_PINCH)에 카드 아래 귀퉁이를 끼운다.
+## CARD_FACE = 카드 면이 보는 쪽(엄지 배 → 검지 배) · CARD_TILT = 손가락이 뻗는 쪽에서 새끼 쪽으로 눕힌 각(도).
+## CARD_INSET = 카드 귀퉁이에서 집는 점까지(m). 이 값에서 카드 판을 뚫는 손 살은 0 이다(저장소 밖 측정 도구).
+const CARD_PINCH := Vector3(0.053, 0.1108, 0.0823)
+const CARD_FACE := Vector3(-0.37, 0.79, -0.50)
+const CARD_TILT: float = 24.0
+const CARD_INSET := Vector2(0.030, 0.018)
+
+
+## 카드 가운데 자리(손목 뼈 기준, size = 손바닥 좌표로 잰 카드 크기). x = 카드 가로 · y = 면 · −z = 카드가 뻗는 쪽.
+static func card(size: Vector2) -> Transform3D:
+	var face: Vector3 = CARD_FACE.normalized()
+	var ahead: Vector3 = Vector3.BACK.slide(face).normalized()
+	var across: Vector3 = face.cross(ahead)
+	if across.x > 0.0:
+		across = -across
+	var tall: Vector3 = ahead.rotated(ahead.cross(across).normalized(), deg_to_rad(CARD_TILT))
+	var wide: Vector3 = tall.cross(face)
+	# 새끼 쪽 귀퉁이를 집어 카드가 엄지 쪽으로 펼쳐진다 — 반대쪽이면 카드가 손바닥 안으로 들어간다.
+	var center: Vector3 = CARD_PINCH + tall * (size.y * 0.5 - CARD_INSET.y) \
+		- wide * (size.x * 0.5 - CARD_INSET.x) * signf(wide.dot(across))
+	return Transform3D(PALM * Basis(wide, face, -tall), PALM * center)
+
+
+## 내 화면(1인칭)에서 카드를 든 손이 과녁을 보는 축. 카드가 뻗는 쪽에서 엄지 면이 보이게 CARD_LEAN 만큼 세운다 —
+## 다트처럼 앞으로 똑바로 겨누면 카드가 옆날만 보여 얇은 줄이 된다.
+const CARD_LEAN: float = 46.0
+
+
+static func card_aim() -> Transform3D:
+	var held: Transform3D = card(Vector2(0.1, 0.1))
+	var ahead: Vector3 = -held.basis.z * cos(deg_to_rad(CARD_LEAN)) + held.basis.y * sin(deg_to_rad(CARD_LEAN))
+	var side: Vector3 = held.basis.x
+	return Transform3D(Basis(side, (-ahead).cross(side).normalized(), -ahead), PALM * CARD_PINCH)
+
+
 static func barrel(large: bool) -> Transform3D:
 	var center := Vector3(0.057555, 0.097399, 0.068694) if large else Vector3(0.042718, 0.100762, 0.070292)
 	var back := (Vector3(1.0, 0.015623, -0.381852) if large else Vector3(1.0, -0.248788, -0.611394)).normalized()

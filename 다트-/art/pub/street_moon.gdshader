@@ -4,6 +4,8 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
 
+// 정전 카드(game/table/pub_light_rig.gd)가 낮추는 밝기. 평소 1.
+uniform float house_light = 1.0;
 uniform vec3 moon_color : source_color = vec3(1.0, 0.95, 0.80);
 uniform vec3 crater_color : source_color = vec3(0.78, 0.72, 0.62);
 uniform vec3 light_dir = vec3(-0.3, 0.2, -1.0);
@@ -36,5 +38,5 @@ void fragment() {
 	// 둥근 공처럼 보이게: 가장자리를 살짝 어둡게(테두리 감쇠) + 한쪽에서 비치는 빛.
 	float facing = clamp(dot(normalize(NORMAL), vec3(0.0, 0.0, 1.0)), 0.0, 1.0);
 	float shade = 0.72 + 0.28 * max(dot(n, normalize(light_dir)), 0.0);
-	ALBEDO = col * brightness * shade * (0.55 + 0.45 * pow(facing, 0.6));
+	ALBEDO = house_light * (col * brightness * shade * (0.55 + 0.45 * pow(facing, 0.6)));
 }

@@ -168,6 +168,7 @@ const SHADOW_MIN_SIZE: float = 0.2
 ## 아수라장 다트 머신 몸체(셔터·테두리 조명·상태 화면). 과녁 그림(BoardView)은 그대로 $Board 가 그린다.
 ## class_name 을 새로 만들지 않고 preload 로 부른다(열린 편집기가 새 class_name 을 못 읽어 파스 오류가 나는 함정).
 const DartMachine = preload("res://art/dart_machine/dart_machine.gd")
+const PubColors = preload("res://art/pub/pub_colors.gd")
 ## 머신 충돌 상자의 폭·높이(m). 그림 치수(어깨 포함 폭 약 2.7m, 아치 꼭대기 4.2m)에 맞췄다.
 ## 앞면은 과녁 면보다 0.12m 뒤라서 다트 판정(과녁 평면 통과)을 가로막지 않는다 — 판 밖으로 빗나간 다트만 몸체에 박힌다.
 ## 뒤는 과녁 벽까지 막는다(머신 뒤 틈으로 들어가 끼이지 않게).
@@ -189,6 +190,8 @@ var is_ready: bool = true
 ## true 면 정적 메시 묶기를 여러 프레임에 나눠 한다(StaticBatch.optimize_spread). 트리에 넣기 전에 정한다.
 ## 타이틀 뒤 펍(lobby/lobby_backdrop.gd)만 켠다 — 경기 방은 묶은 뒤 테마 색을 바꾸므로 한 번에 묶는다.
 var spread_batching: bool = false
+## 지금 방 그림이 오락실용인가(펍 전용 묶음이 빠졌다) — 펍 색을 칠하지 않는다.
+var _arcade_pub: bool = false
 ## 다트 머신 그림(_ready 에서 만든다). 테마가 바뀌면 set_machine_skin 으로 다시 칠한다.
 @onready var machine: DartMachine = $DartMachine
 ## 과녁 벽의 사람별 점수판(game/table/score_wall.gd). 방 그림(Pub)과 따로 세워 테마를 바꿔도 남는다.
@@ -315,6 +318,11 @@ static func clamp_floor(point: Vector3) -> Vector3:
 	return best
 
 
+## 펍 색은 자식(머신 · 과녁 · 칠판)이 재질을 만들기 전에 정해야 한다 → 자식 _ready 보다 먼저 도는 여기서.
+func _enter_tree() -> void:
+	PubColors.use()
+
+
 func _ready() -> void:
 	machine.position = Vector3(BOARD_CENTER.x, 0, BOARD_CENTER.z)
 	var half_wall := WALL_THICKNESS / 2.0
@@ -365,7 +373,7 @@ func _ready() -> void:
 	collision.shape = lower
 	cabinet.add_child(collision)
 	_box(base + Vector3(0, 2.86, -0.91), Vector3(MACHINE_WIDTH, 3.40, 0.40))
-	# [2026-12-05 사용자 "다트판 기계 몸통에 플레이어가 못 올라가게"] 점프(1.3m)로 데크(0.95m)·앞 턱에 올라서서 과녁 앞을 막을 수 있었다.
+	# [2026-12-05 사용자 "다트판 기계 몸통에 플레이어가 못 올라가게"] 점프(1.3m)로 데크(약 0.9m)·앞 턱에 올라서서 과녁 앞을 막을 수 있었다.
 	# 머신이 서 있는 바닥 칸 전체를 바닥부터 천장까지 사람만 부딪히는 벽(층 3 = 값 PLAYER_ONLY_LAYER)으로 덮는다.
 	# 다트·소품 판정(광선 층 1·2)은 이 벽을 보지 않는다 → 과녁·머신 앞면 판정은 그대로다.
 	# [2026-12-12] 앞면은 받침 앞(KICK_FRONT)보다 MACHINE_KEEP_OUT 앞 — 받침 바로 앞 점프가 받침 위에 선 것처럼 보이지 않게.
@@ -426,6 +434,7 @@ func set_chalk_scores(text: String) -> void:
 func rebuild_pub(skip: Array[String], trim: Callable = Callable()) -> void:
 	var old := get_node_or_null("Pub")
 	var order: int = old.get_index() if old != null else 0
+	_arcade_pub = skip.has("PubOnly")
 	if old != null:
 		remove_child(old)
 		old.queue_free()
@@ -511,6 +520,8 @@ func _prepare_pub() -> void:
 	set_chalk_scores("")
 	# 화면 없는 시험(--headless)에서는 그리지 않으므로 묶는 시간만 아낀다.
 	if DisplayServer.get_name() != "headless":
+		# 펍 색은 묶기 전에 칠한다. 오락실 그림은 네온 색을 따로 칠하므로 건너뛴다.
+		if not _arcade_pub: PubColors.paint(pub)
 		if spread_batching: StaticBatch.optimize_spread(pub)
 		else: StaticBatch.optimize(pub)
 		# 다트머신·방 소품까지 한 번에 본다(그림자 조명은 Pub/Lights 아래에 있다).

@@ -2,7 +2,7 @@ extends Node3D
 ## 월넛 마감 날개를 번갈아 접어 양쪽 수납문 안에 보관한다. 좌우 레일은 과녁의 확장 반경을 따른다.
 const Kit = preload("res://art/mesh_kit.gd")
 const Chaos = preload("res://game/board/board_chaos.gd")
-const UNIT := BoardLayout.RADIUS * 2.5
+const UNIT := BoardLayout.RADIUS * Chaos.BOARD_SCALE
 const BAY := 1.055
 const DOOR_WIDTH := 0.143
 const HINGES := Chaos.SHUTTER_LEAVES
@@ -19,9 +19,12 @@ var _last_radius := -1.0
 func build(wood: Material, steel: Material, iron: Material, brass: Material) -> void:
 	# 동일한 월넛 결을 두 가지 착색으로 공유한다. 경첩·끝단은 금속으로 남긴다.
 	var stains: Array[Material] = []
-	for color: String in ["80ac93", "ab806a"]:
+	for stain: Array in [["ShutterLeft", "80ac93"], ["ShutterRight", "ab806a"]]:
+		if Kit.is_dyed(stain[0]):
+			stains.append(Kit.material(stain[0], stain[1]))
+			continue
 		var veneer := wood.duplicate() as StandardMaterial3D
-		veneer.albedo_color = Color(color)
+		veneer.albedo_color = Color(stain[1])
 		veneer.roughness = 0.48
 		stains.append(veneer)
 	for side: int in [-1, 1]:

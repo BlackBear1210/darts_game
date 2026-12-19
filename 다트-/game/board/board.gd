@@ -42,7 +42,7 @@ var layout := BoardLayout.new()
 ## 테두리를 글꼴 굵게(embolden)로 만들면 4·8 같은 글자의 윤곽이 꼬여 TextMesh 가 앞면을 못 만든다(2026-11-30 확인) → 직접 넓힌다.
 ## 뒷면은 노드 원점(판 면 바로 위)에 닿는다. 숫자는 위치·회전·크기만 바뀌므로 Node3D 하나로 다룬다.
 class RaisedText extends Node3D:
-	## 판 기준 길이(BoardView 노드 단위, 세계에서는 판 배율만큼 커진다 — F5 는 2.5배). 글자 높이는 약 0.045.
+	## 판 기준 길이(BoardView 노드 단위, 세계에서는 판 배율만큼 커진다 — BoardChaos.BOARD_SCALE). 글자 높이는 약 0.045.
 	const FACE_DEPTH: float = 0.005
 	const RIM_DEPTH: float = 0.003
 	const RIM_GROW: float = 0.0025

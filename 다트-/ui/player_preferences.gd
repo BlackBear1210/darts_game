@@ -57,6 +57,11 @@ static var voice_people: Dictionary = {}
 static var look: Dictionary = {}
 ## 아래 가운데 키 안내 칩·카드 쓰는 법 한 줄을 보일지(2026-11-21 사용자 요청 — 배그처럼 N 키로 숨기기). 저장된다.
 static var show_key_hints: bool = true
+## 방 조명 조절(2026-12-19, 조명 창 L): 등 밝기 · 구석 밝기 · 빛 색(-1 푸르게 ~ 1 노랗게) · 번짐. 내 화면에만 걸린다(game/table/light_dial.gd).
+static var light_lamp: float = 1.0
+static var light_corner: float = 1.0
+static var light_warmth: float = 0.0
+static var light_glow: float = 1.0
 ## 메뉴 모양 보기(2026-12-17 팀 의견 "UI 가 너무 미래적"): 0 스티커 · 1 칠판 · 2 나무판 · 3 간판(12-11 섞은 안). ui/ui_look.gd.
 ## 팀이 하나로 정하면 이 값과 설정 줄을 지운다.
 static var ui_look: int = 0
@@ -106,6 +111,10 @@ static func load_saved() -> void:
 		if saved_look is Dictionary: look = saved_look
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
 		ui_look = clampi(int(file.get_value("display", "ui_look", 0)), 0, 3)
+		light_lamp = clampf(float(file.get_value("display", "light_lamp", 1.0)), 0.2, 2.0)
+		light_corner = clampf(float(file.get_value("display", "light_corner", 1.0)), 0.0, 2.5)
+		light_warmth = clampf(float(file.get_value("display", "light_warmth", 0.0)), -1.0, 1.0)
+		light_glow = clampf(float(file.get_value("display", "light_glow", 1.0)), 0.0, 2.5)
 	apply()
 
 ## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검 → 2026-12-05 다시 고침).
@@ -234,6 +243,10 @@ static func save() -> void:
 	file.set_value("display", "reticle_color", reticle_color.to_html(false))
 	file.set_value("display", "key_hints", show_key_hints)
 	file.set_value("display", "ui_look", ui_look)
+	file.set_value("display", "light_lamp", light_lamp)
+	file.set_value("display", "light_corner", light_corner)
+	file.set_value("display", "light_warmth", light_warmth)
+	file.set_value("display", "light_glow", light_glow)
 	file.set_value("keys", "interact", interact_key)
 	file.set_value("voice", "enabled", voice_enabled)
 	file.set_value("voice", "mode", voice_mode)

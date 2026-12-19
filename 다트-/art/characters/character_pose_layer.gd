@@ -66,6 +66,8 @@ var seat_pose: RefCounted
 var seat_hands := 0.0
 ## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 무게가 있으면 자세 안전장치 전에 몸통·팔다리를 덮어쓴다.
 var tackle: RefCounted
+## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd). 졸림 · 어지러움 · 움찔 …. 태클 중에는 쉬고, 역시 자세 안전장치 전에 얹는다.
+var card: RefCounted
 
 
 ## 팔 하나의 덧씌운 자세. 회전만 덮어쓴다(팔 뼈는 위치 이동이 없다).
@@ -164,10 +166,13 @@ func _process_modification() -> void:
 		_reach_right_hand(rig)
 	if tackle != null and tackle.weight > 0.001:
 		tackle.apply_bones(self)
+	elif card != null and card.weight > 0.001:
+		card.apply_bones(self)
 	if pose_safety != null and pose_safety.seen():
 		pose_safety.apply()
 	if seat_pose != null and seat_hands > 0.001:
-		seat_pose.hands(self, Vector2(1.0 - maxf(left.weight, prop_grip.card), 1.0 - maxf(right.weight, prop_grip.mug)) * seat_hands)
+		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
+		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
 	if prop_grip != null:
 		prop_grip.apply(self)
 

@@ -69,7 +69,8 @@ const BANNER_SECONDS: float = 1.6
 const BANNER_FADE: float = 0.35
 const BANNER_TILT: float = -0.035
 const SUB_SIZE: int = 24
-const BAR_SIZE := Vector2(250, 14)
+const BAR_SIZE := Vector2(190, 14)
+const BAR_GAP: float = 14.0
 
 ## 카드 날리기 · 알림.
 const FLY_SECONDS: float = 0.6
@@ -199,7 +200,8 @@ func card_played(data: Dictionary) -> void:
 	if type < 0 or type >= Catalog.count():
 		return
 	var caster: int = int(data.get("caster", 0))
-	var target: int = int(data.get("target", 0))
+	# 조준해서 던지는 카드(속박 · 끌어당기기 · 태클)는 맞은 사람이 대상이다(0 = 빗나감).
+	var target: int = int(data.get("victim", data.get("target", 0)))
 	var ratio: float = maxf(get_global_transform().get_scale().x, 0.01)
 	var toast: Dictionary = _toast_for(state, type, caster, target)
 	if not FLY_CARDS:
@@ -303,13 +305,13 @@ func _animating() -> bool:
 func _toast_for(state: MatchState, type: int, caster: int, target: int) -> Dictionary:
 	var caster_name: String = _name_of(state, caster)
 	var left: String = caster_name
-	if target != 0 and target != caster:
+	if int(Catalog.card(type).target) == Catalog.Target.ALL:
+		left = "%s → 모두" % caster_name
+	elif target != 0 and target != caster:
 		left = "%s → %s" % [caster_name, _name_of(state, target)]
 	elif target == caster:
 		# 2026-12-17 사용자: "→ 자기" 대신 이름을 한 번 더 써서 누구에게 썼는지 바로 알게.
 		left = "%s → %s" % [caster_name, caster_name]
-	elif target == 0 and int(Catalog.card(type).target) == Catalog.Target.ALL:
-		left = "%s → 모두" % caster_name
 	return {"left": left, "right": str(Catalog.card(type).name), "mine": target == _me and caster != _me, "age": 0.0}
 
 
@@ -417,13 +419,14 @@ func _draw_banner(font: Font) -> void:
 	var sub_width: float = font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_SIZE).x
 	var line_y: float = center.y + height * 0.5 + 34.0
 	# 글과 막대를 진한 갈색 딱지 위에 올린다 — 판이 낮게 뜨면 뒤의 머신 간판 글자와 겹쳐 읽기 어려웠다(2026-12-17 촬영).
-	var tag_width: float = maxf(sub_width, BAR_SIZE.x if _disrupt > 0.0 else 0.0) + 32.0
-	var tag_bottom: float = line_y + (14.0 + BAR_SIZE.y + 10.0 if _disrupt > 0.0 else 10.0)
-	_plate(Rect2(center.x - tag_width * 0.5, line_y - SUB_SIZE - 6.0, tag_width, tag_bottom - (line_y - SUB_SIZE - 6.0)), Color(Look.INK, 0.92 * fade), 12, 0.0, 3.0, fade)
-	_word(font, Vector2(center.x - sub_width * 0.5, line_y), sub, SUB_SIZE, Color(Look.MUSTARD if _disrupt <= 0.0 else Look.PAPER, fade), -1.0, fade)
+	# 막대는 글 옆 한 줄(2026-12-18): 과녁이 10% 커져 두 줄이면 라운드 첫 차례에 과녁 맨 위 숫자를 가렸다.
+	var row_width: float = sub_width + (BAR_GAP + BAR_SIZE.x if _disrupt > 0.0 else 0.0)
+	var left: float = center.x - row_width * 0.5
+	_plate(Rect2(left - 16.0, line_y - SUB_SIZE - 6.0, row_width + 32.0, SUB_SIZE + 16.0), Color(Look.INK, 0.92 * fade), 12, 0.0, 3.0, fade)
+	_word(font, Vector2(left, line_y), sub, SUB_SIZE, Color(Look.MUSTARD if _disrupt <= 0.0 else Look.PAPER, fade), -1.0, fade)
 	if _disrupt > 0.0:
 		var total: float = maxf(MatchController.DISRUPT_SECONDS, 0.01)
-		var bar := Rect2(center.x - BAR_SIZE.x * 0.5, line_y + 14.0, BAR_SIZE.x, BAR_SIZE.y)
+		var bar := Rect2(left + sub_width + BAR_GAP, line_y - SUB_SIZE * 0.36 - BAR_SIZE.y * 0.5, BAR_SIZE.x, BAR_SIZE.y)
 		_plate(bar, Color(Look.PAPER, 0.18 * fade), 7, 0.0, 0.0, fade)
 		var fill_rect := Rect2(bar.position + Vector2(3, 3), Vector2((bar.size.x - 6) * clampf(_disrupt / total, 0.0, 1.0), bar.size.y - 6))
 		if fill_rect.size.x > 1.0:
