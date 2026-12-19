@@ -1,7 +1,7 @@
 extends SceneTree
 ## 카드 새 조작(2026-12-19): 카드를 들면 빛나는 곳으로 날아간다 · 나에게 쓰려면 우클릭.
 ##   godot --headless --path . --script res://tests/test_card_aim.gd
-## 확인: 조준점 근처의 가장 가까운 한 사람만 잡힌다 · 좌클릭 = 그 사람 · 우클릭 = 나 · 안 겨누면 안 쓰인다 ·
+## 확인: 내 차례에 쓰면 바로 다트를 들고 이어진 클릭은 잠깐 삼킨다 · 남의 차례에는 다음 카드를 든다 · 조준점 근처의 가장 가까운 한 사람만 잡힌다 · 좌클릭 = 그 사람 · 우클릭 = 나 · 안 겨누면 안 쓰인다 ·
 ##       나에게 못 쓰는 카드는 우클릭해도 손에 남는다 · 기다리는 사람에게 붙인 카드는 그 사람 차례에 켜지고 새 라운드에 사라진다 ·
 ##       과녁 카드는 누구를 겨눠도 지금 던지는 사람의 판에 · 휠/Q 로 카드와 다트를 바꿔 든다 · 차례 바꾸기/타이머 감소/재도전/카드 던지기의 대상 ·
 ##       손님이 보낸 엉뚱한 대상은 거절.
@@ -94,7 +94,23 @@ func _left_right_click() -> void:
 		for player in state.players:
 			var hit: bool = float(player.card_effects.get("head_scale", 1.0)) > 1.0
 			assert(hit == (player.peer_id == (1 if right else other)), "왕머리 %s클릭: %s" % ["우" if right else "좌", player.display_name])
-	assert(me.pending_card >= 0, "쓴 뒤에도 카드를 계속 들고 있는다")
+	assert(me.pending_card < 0, "내 차례에 쓰면 바로 다트를 든다")
+	# 빠르게 두 번 누르면 둘째 클릭은 삼킨다: 카드도 더 안 쓰이고, 다트도 잠깐 뒤에야 당길 수 있다.
+	await process_frame
+	assert(game.card_lock > 0.0 and not game.throw_input.enabled, "쓴 직후에는 좌클릭이 다트로 나가지 않는다")
+	hud._browse_card(me, 1)
+	hand = me.hand.size()
+	hud._aim.target = other
+	assert(hud.click_card(false) and me.hand.size() == hand, "쓴 직후 이어진 클릭은 삼킨다")
+	await create_timer(GameView.CARD_LOCK_SECONDS + 0.1).timeout
+	assert(game.card_lock <= 0.0, "잠금은 잠깐뿐이다")
+	# 남의 차례에는 다음 카드를 계속 든다.
+	await _lift("wind", true)
+	hand = me.hand.size()
+	state.turn_index = state.players.find(state.find_player(other))
+	_click(_waiting(1), false)
+	assert(me.hand.size() == hand - 1 and me.pending_card >= 0, "남의 차례에 쓰면 다음 카드를 든다")
+	state.turn_index = state.players.find(me)
 	# 나에게 못 쓰는 7장은 우클릭해도 안 쓰인다.
 	for id: String in Catalog.NOT_ON_SELF_EFFECTS:
 		await _lift(id, true)
@@ -241,6 +257,7 @@ func _thrown_card_pushes() -> void:
 ## aimed 를 겨눈 채 클릭한 것과 같은 길(LoungeHud.click_card).
 func _click(aimed: int, right: bool) -> void:
 	hud._aim.target = aimed
+	game.card_lock = 0.0
 	hud.click_card(right)
 
 

@@ -166,7 +166,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 <li>꽂힌 카드는 새 라운드에 초기화돼요.</li></ul></div>
 <div><h3>해 보고 정해요</h3>
 <div class="q"><strong>이미 던진 사람에게 던질 때 시작하는 카드를 쓰면요?</strong><p>이번 라운드에 다시 던질 일이 없어서, 꽂혀도 효과 없이 사라져요. 그대로 둘지, 처음부터 안 빛나게 해서 카드를 아껴 줄지 골라야 해요.</p><fieldset id="f-past"></fieldset></div>
-<div class="q"><strong>카드를 쓴 다음 무엇을 들까요?</strong><p>우선 계속 카드를 드는 쪽이에요. <em>걱정되는 점:</em> 내 차례에 카드를 쓰고 바로 좌클릭하면 다트 대신 다음 카드가 나가요.</p><fieldset id="f-after"></fieldset></div>
+<div class="q"><strong>카드를 쓴 다음 무엇을 들까요?</strong><p>내 차례에는 바로 다트로 돌아가고, 남의 차례에는 계속 카드를 들기로 했어요. 또 쓰려면 휠을 굴려요. 카드를 쓴 뒤 0.4초 동안은 이어진 클릭을 막아서 다트가 잘못 나가지 않아요.</p><fieldset id="f-after"></fieldset></div>
 <div class="q"><strong>카드를 든 채 내 차례가 되면요?</strong><p>다트로 바꾸면 바로 던질 수 있고, 카드를 그대로 들면 쓰려던 카드를 이어서 쓸 수 있어요.</p><fieldset id="f-start"></fieldset></div>
 <p class="lead">버튼을 고르면 맨 위 그림이 그 규칙으로 움직여요.</p></div>
 </div></div></section>
@@ -217,7 +217,7 @@ for(let i=0;i<10;i++)b+=`<path d="M0 0L-7.350-46.400A47 47 0 0 1 7.350-46.400Z" 
 $('board').innerHTML=b+'<circle r="29" fill="none" stroke="#e0453a" stroke-width="5"/><circle r="45" fill="none" stroke="#1f9d68" stroke-width="5"/><circle r="8" fill="#1f9d68"/><circle r="4" fill="#e0453a"/>';
 
 /* fx = 걸려 있는 카드 {c, who, on}. on=false 는 차례를 기다리는 중 */
-const S={turn:'me',round:1,hand:'card',sel:0,aim:'minsu',cards:[...DECK],fx:[],after:'card',start:'dart',past:'stick',live:false,log:'민수가 빛나고 있어요. 좌클릭하면 바람이 민수에게 날아가요.'};
+const S={turn:'me',round:1,hand:'card',sel:0,aim:'minsu',cards:[...DECK],fx:[],after:'dart',start:'dart',past:'stick',live:false,log:'민수가 빛나고 있어요. 좌클릭하면 바람이 민수에게 날아가요.'};
 const rest=()=>S.turn==='me'?'dart':'empty',card=()=>S.cards[S.sel];
 const threw=who=>ORDER.indexOf(who)<ORDER.indexOf(S.turn);
 const SELF_NO='자신에게 사용할 수 없는 카드입니다';
@@ -249,7 +249,7 @@ function act(btn){
    r.when==='wait'?`${c[1]} 카드가 ${NAME[r.who]}에게 꽂혔어요. ${r.who==='me'?'내':NAME[r.who]} 차례에 시작돼요.`:
    r.when==='never'?`${c[1]} 카드가 ${NAME[r.who]}에게 꽂혔지만, 이미 던져서 새 라운드에 그냥 사라져요.`:`${c[1]} 카드가 ${NAME[r.who]}에게 바로 걸렸어요.`}
  S.cards.splice(S.sel,1);S.sel=Math.min(S.sel,Math.max(0,S.cards.length-1));
- if(!S.cards.length||S.after==='dart')S.hand=rest();
+ if(!S.cards.length||S.after==='dart'&&S.turn==='me')S.hand=rest();
  S.log=say;draw();
 }
 function wheel(d){
@@ -291,7 +291,7 @@ const pick=(id,opts,get,set)=>{$(id).insertAdjacentHTML('beforeend',opts.map(o=>
 const marks=[
  pick('f-aim',[['jiu','지우'],['minsu','민수'],['board','과녁'],['none','빈 곳']],()=>S.aim,v=>{S.aim=v;S.log={jiu:'지우 쪽을 겨눴어요.',minsu:'민수 쪽을 겨눴어요.',board:'과녁을 겨눴어요.',none:'아무도 없는 곳을 겨눴어요.'}[v];cross(...at(v))}),
  pick('f-past',[['stick','꽂히고 사라지기'],['dark','안 빛나기']],()=>S.past,v=>S.past=v),
- pick('f-after',[['card','계속 카드 들기'],['dart','다트로 돌아가기']],()=>S.after,v=>S.after=v),
+ pick('f-after',[['card','계속 카드 들기'],['dart','내 차례면 다트로 돌아가기']],()=>S.after,v=>S.after=v),
  pick('f-start',[['dart','다트로 바꾸기'],['card','카드 그대로']],()=>S.start,v=>S.start=v)];
 $('next').onclick=next;$('refill').onclick=()=>{S.cards=[...DECK];S.sel=0;S.log='카드 7장을 다시 채웠어요.';draw()};
 

@@ -147,12 +147,11 @@ func action(sender: int, action_name: String, value: int) -> void:
 		var pending = rules.seats[seat].pending
 		if pending == null: return
 		var held: int = player.pending_slot
-		var was_mine: bool = controller.state.active_player() == player
 		var result: Dictionary = _use(seat, pending.type, value)
 		if result.is_empty(): return
 		_after_use(player, seat, result)
-		# 쓴 뒤에도 계속 카드를 들고 있는다(옆 카드로, 2026-12-19). 차례 바꾸기로 막 내 차례가 됐으면 다트를 든다.
-		if not player.is_bot and (was_mine or controller.state.active_player() != player):
+		# 내 차례에 쓰면 바로 다트를 든다(Q 를 안 눌러도 던질 수 있게, 또 쓰려면 휠). 남의 차례에는 옆 카드를 계속 든다(2026-12-19).
+		if not player.is_bot and controller.state.active_player() != player:
 			_lift_near(seat, held)
 	else: return
 	_sync()

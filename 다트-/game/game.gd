@@ -184,6 +184,10 @@ var _last_seat_request: Dictionary = {}
 var _bot_ready_at: float = 0.0
 ## 1인칭 왼손 카드 부채와 거기에 지금 올려둔 손패(같으면 다시 만들지 않는다).
 var _fan: HandFan
+## 카드를 쓴 직후 좌클릭을 잠그는 시간(초) · 남은 시간 · 지금까지 본 내 사용 기록 장수(늘어나면 방금 쓴 것이다).
+const CARD_LOCK_SECONDS: float = 0.4
+var card_lock: float = 0.0
+var _used_seen: int = 0
 ## 소품 던지기 힘 모으기: 우클릭을 누른 시각(초). -1 = 안 누름. 꽉 차는 데 PROP_CHARGE_TIME 초.
 var _prop_charge_from: float = -1.0
 const PROP_CHARGE_TIME: float = 1.0
@@ -1277,8 +1281,13 @@ func _process(delta: float) -> void:
 	var can_stray: bool = dart_phase and local.identity.darts > 0 and not disrupting and (own_turn or MatchController.OTHERS_TURN_DARTS)
 	# [2026-12-19] 카드를 들고 있으면 다트는 내려간다 — 좌클릭은 손에 든 것 하나만 쓴다(Q 로 바꿔 든다).
 	var holding_card: bool = local.identity.pending_card >= 0
+	# 카드를 쓰면 바로 다트를 든다 → 빠르게 두 번 누른 둘째 클릭이 다트로 나가지 않게 잠깐 잠근다(다음 카드도 안 쓰인다: LoungeHud.click_card).
+	card_lock = maxf(0.0, card_lock - delta)
+	var used: int = (local.identity.card_effects.get("used_cards", []) as Array).size()
+	if used > _used_seen: card_lock = CARD_LOCK_SECONDS
+	_used_seen = used
 	var hands_free: bool = lounge == null or (lounge.held(controller.local_peer_id) < 0 and not lounge.is_stunned(controller.local_peer_id))
-	throw_input.enabled = (can_aim or can_stray) and not holding_card and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	throw_input.enabled = (can_aim or can_stray) and not holding_card and card_lock <= 0.0 and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true
 	_show_oche_warning(local, own_turn, delta)
 	_animate_hand(delta, can_aim and not holding_card)

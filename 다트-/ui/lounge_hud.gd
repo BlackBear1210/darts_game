@@ -1229,6 +1229,8 @@ func click_card(on_self: bool = false) -> bool:
 	if game == null: return false
 	var state: MatchState = game.controller.state
 	if not _card_phase(state): return false
+	# 방금 카드를 썼으면 이어진 클릭은 삼킨다(GameView.card_lock).
+	if game.card_lock > 0.0: return true
 	if use_lifted_card(on_self): return true
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	if on_self or me == null or me.hand.is_empty(): return false

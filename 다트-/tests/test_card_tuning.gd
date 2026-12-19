@@ -202,7 +202,7 @@ func _aim_then_use() -> void:
 		await process_frame
 	var used: bool = controller.state.find_player(1).pending_card != Catalog.type_of("sector_block")
 	var blocked: Array = controller.state.active_player().layout.blocked_sectors
-	_check(controller.state.find_player(1).pending_card >= 0, "쓴 뒤에도 다음 카드를 들고 있는다")
+	_check(controller.state.find_player(1).pending_card < 0, "내 차례에 쓰면 바로 다트를 든다")
 	_check(used, "조준한 칸으로 클릭하면 카드가 쓰여야 한다(값 보내기만 되풀이하면 안 된다)")
 	_check(blocked.has(wanted), "조준한 칸(%d)이 봉쇄되어야 한다: %s" % [wanted, blocked])
 	main.queue_free()
