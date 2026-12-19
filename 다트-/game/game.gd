@@ -391,13 +391,6 @@ func begin_match(room: RoomState) -> void:
 
 
 ## 1인칭 왼손 카드 부채를 카메라에 붙인다. 화면이 없는 서버·검사에서는 만들지 않는다.
-## [2026-12-18 유도선] 1인칭 손패에서 꺼내 든 카드(CardView). 없거나 아직 부채가 없으면(헤드리스) null.
-func lifted_card() -> Node3D:
-	if _fan == null or not _fan.cards.has(_fan.lifted_slot):
-		return null
-	return _fan.cards[_fan.lifted_slot]
-
-
 func _prepare_hand_fan() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -440,15 +433,13 @@ func _warm_card_pipelines() -> void:
 	holder.visible = false
 	add_child(holder)
 	for lit: bool in [true, false]:
-		for dim: bool in [false, true]:
-			var card := CardView.new()
-			holder.add_child(card)
-			card.set_type(0)
-			if not lit:
-				card.set_lit(false)
-				card.add_depth_cues()
-			card.set_dim(dim)
-			card.set_glow(1.0)
+		var card := CardView.new()
+		holder.add_child(card)
+		card.set_type(0)
+		if not lit:
+			card.set_lit(false)
+			card.add_depth_cues()
+		card.set_glow(1.0)
 	# 다 쓴 카드 표시: 페인트 X 판 · 그을림 셰이더(설정에서 고른다).
 	for material: Material in [CardView.paint_material(), _burn_material()]:
 		var sheet := MeshInstance3D.new()
@@ -503,13 +494,6 @@ func _sync_hand_fan() -> void:
 					_fan.set_card(slot, hand[slot])
 			else:
 				_fan.remove_card(slot)
-	# 지금 차례에 못 쓰는 카드(남의 차례 전용·내 차례 전용)는 어둡게 — 다트 단계에만(2026-11-28).
-	var dimmed: Array[int] = []
-	var thrower: MatchPlayer = controller.state.active_player() if controller.state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT] else null
-	if me != null and thrower != null:
-		for slot in range(hand.size()):
-			if hand[slot] >= 0 and not controller.card_test_active and not CardCatalog.usable_on_turn(hand[slot], thrower == me): dimmed.append(slot)
-	_fan.dimmed_slots = dimmed
 	var pending_slot: int = me.pending_slot if me != null else -1
 	if pending_slot != _fan.lifted_slot:
 		if pending_slot >= 0: _fan.lift(pending_slot)
@@ -585,8 +569,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				lounge.request("drink")
 				get_viewport().set_input_as_handled()
 				return
-			# [2026-12-17 고친 뒤] 남의 차례 좌클릭 = 꺼내 든 카드 쓰기(F 와 같다). 다트는 던지는 사람만 던진다(MatchController.OTHERS_TURN_DARTS).
-			# 다트를 던질 수 있는 동안(throw_input.enabled)은 투척 입력이 먼저 받아 여기까지 오지 않는다.
+			# [2026-12-19 카드 새 조작] 든 카드 쓰기: 좌클릭 = 겨눈 사람에게 · 우클릭 = 나에게(소품을 들고 있으면 소품 던지기가 먼저).
+			# 다트를 들고 있는 동안(throw_input.enabled)은 투척 입력이 먼저 받아 여기까지 오지 않는다.
 			if event.button_index == MOUSE_BUTTON_LEFT and not throw_input.enabled and lounge_hud != null and lounge_hud.has_method("click_card"):
 				if lounge_hud.click_card():
 					get_viewport().set_input_as_handled()
@@ -596,17 +580,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				_prop_charge_from = Time.get_ticks_msec() / 1000.0
 				get_viewport().set_input_as_handled()
 				return
+			if event.button_index == MOUSE_BUTTON_RIGHT and not throw_input.enabled and lounge_hud != null and lounge_hud.has_method("click_card"):
+				if lounge_hud.click_card(true):
+					get_viewport().set_input_as_handled()
+					return
 		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and _prop_charge_from >= 0.0:
 			lounge.request("throw", prop_charge())
 			_prop_charge_from = -1.0
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventKey and event.pressed and not event.echo:
-			# F(상호작용 키) = 꺼내 든 카드 쓰기가 먼저다(2026-10-31 저녁 사용자 요청: Enter 대신 F 한 키로 빠르게).
-			# 카드를 꺼내 들지 않았을 때만 아래의 기계·착석으로 넘어간다 → 카드는 Q·E(1~7)로 들고 F 로 쓴다.
-			if event.keycode == Preferences.interact_key and lounge_hud != null and lounge_hud.use_lifted_card():
-				get_viewport().set_input_as_handled()
-				return
 			# 2026-11-15: 소품 잡기도 F(상호작용 키). 좌클릭은 다트 던지기 전용이 됐다(라운드당 다트 — 아무 때나 던질 수 있다).
 			# [요청 ④] "steal" = 돌아다니는 손님 손의 음식·병 뺏기(잡기와 같은 키 · 같은 요청 — 방장이 구별한다).
 			if event.keycode == Preferences.interact_key and hit.get("kind") in ["prop", "steal"] and lounge.held(id) < 0:
@@ -644,7 +627,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == Preferences.interact_key and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			request_seat()
 		if event.keycode == KEY_SPACE and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			# 앉아 있으면 Space = 일어서기(점프 대신). F 가 카드 쓰기로 바쁠 때도 언제든 일어날 수 있다.
+			# 앉아 있으면 Space = 일어서기(점프 대신). 
 			if is_seated(controller.local_peer_id): request_seat()
 			else: _jump = true
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1290,15 +1273,15 @@ func _process(delta: float) -> void:
 	# 라운드당 다트(2026-11-15): 다트 단계에 다트가 남아 있으면 차례가 아니어도 아무 데나 던질 수 있다(점수 없음 · 사람이 맞으면 2번에 쓰러짐).
 	# 내 다트가 날아가는 중(비행·정산)에는 막는다 — 방장도 같은 조건으로 거부한다(MatchController._accept_stray).
 	var dart_phase: bool = state.phase in MatchController.DART_PHASES and not (own_turn and state.phase != MatchState.Phase.AIMING)
-	# 카드 던지기 카드가 걸려 있으면 다트가 없어도 던질 수 있다(카드가 날아간다).
 	# [2026-12-17] 남의 차례 다트는 MatchController.OTHERS_TURN_DARTS 가 켜져 있을 때만(지금은 꺼짐 — 좌클릭은 카드 쓰기).
-	var card_throw: bool = bool(local.identity.card_effects.get("card_throw", false))
-	var can_stray: bool = dart_phase and (card_throw or (local.identity.darts > 0 and not disrupting and (own_turn or MatchController.OTHERS_TURN_DARTS)))
+	var can_stray: bool = dart_phase and local.identity.darts > 0 and not disrupting and (own_turn or MatchController.OTHERS_TURN_DARTS)
+	# [2026-12-19] 카드를 들고 있으면 다트는 내려간다 — 좌클릭은 손에 든 것 하나만 쓴다(Q 로 바꿔 든다).
+	var holding_card: bool = local.identity.pending_card >= 0
 	var hands_free: bool = lounge == null or (lounge.held(controller.local_peer_id) < 0 and not lounge.is_stunned(controller.local_peer_id))
-	throw_input.enabled = (can_aim or can_stray) and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	throw_input.enabled = (can_aim or can_stray) and not holding_card and not local.fallen and hands_free and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	throw_input.free_aim = true
 	_show_oche_warning(local, own_turn, delta)
-	_animate_hand(delta, can_aim)
+	_animate_hand(delta, can_aim and not holding_card)
 	# 조준 집중(2026-11-28): 좌클릭 충전 중에는 1인칭 손패가 화면 아래로 비켜 과녁을 가리지 않는다(HUD 와 같은 값).
 	if _fan != null and lounge_hud != null and lounge_hud.has_method("aim_focus"):
 		_fan.tuck = lounge_hud.aim_focus()
@@ -1775,7 +1758,7 @@ func _on_throw_requested(aim: Vector2, timing: float) -> void:
 	var own: bool = active != null and active.peer_id == id and state.phase == MatchState.Phase.AIMING
 	var scoring: bool = own and aim.is_finite() and can_throw_from(id)
 	var me: MatchPlayer = state.find_player(id)
-	if _hand.visible and me != null and not bool(me.card_effects.get("card_throw", false)):
+	if _hand.visible and me != null:
 		var starts: Array[Vector3] = _score_starts if scoring else _stray_starts
 		# 점수 투척은 한 발씩, 연속 자유 투척은 보유한 발수까지 입력 순서로 대응한다.
 		var available: int = 1 if scoring else me.darts

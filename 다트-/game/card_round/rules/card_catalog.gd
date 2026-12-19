@@ -6,6 +6,11 @@ extends RefCounted
 ## 누구에게 거는가: 자신 / 상대 한 명 / 모두 / 카드 쓴 사람 / Tab 으로 고른 사람(PICK, 2026-11-21).
 ## F5 경기에서는 SELF·OPPONENT 가 모두 "지금 던지는 사람"이다(CARD_PLAN §0-1, MatchCards.MatchRules).
 enum Target { SELF, OPPONENT, ALL, CASTER, PICK }
+## [2026-12-19 카드 새 조작] F5 펍 경기에서 카드가 날아갈 수 있는 곳(reach). 위 Target 은 F6 시연과 "좋은 카드 · 나쁜 카드" 구분에만 남는다.
+## BOARD = 과녁(어디를 겨눠도 지금 던지는 사람의 판에 바로) · NONE = 대상 없음 · OTHERS = 나에게는 못 쓰는 카드 · ANYONE = 누구에게나.
+enum Reach { BOARD, NONE, OTHERS, ANYONE }
+const NO_TARGET_EFFECTS: Array[String] = ["nullify", "hand_shuffle", "all_dizzy", "random_card"]
+const NOT_ON_SELF_EFFECTS: Array[String] = ["bind", "tackle", "pull", "pickpocket", "steal", "half", "card_throw"]
 ## 언제까지 걸리는가: 다음 다트 한 발 / 대상의 차례 하나 동안 / 이번 라운드 / 쓰는 순간 한 번(INSTANT, 2026-11-21).
 enum Timing { NEXT_DART, TURN, ROUND, INSTANT }
 ## 졸림의 발사 오차. 과녁 반지름 기준 각 축 최대값(F5 경기·F6 시연 공용).
@@ -54,14 +59,14 @@ const CARDS: Array[Dictionary] = [
 	{"id": "number_shuffle", "name": "숫자 섞기", "category": CardHandRules.Category.BOARD,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "shuffle", "weight": 1.5,
 		"art": "res://art/cards/card_number_shuffle.webp", "big": "?",
-		"text": "상대 차례 동안 과녁 숫자 배치가 뒤섞여요."},
+		"text": "차례 동안 과녁 숫자 배치가 뒤섞여요."},
 	{"id": "cover", "name": "셔터", "category": CardHandRules.Category.BOARD,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "cover", "weight": 1.0,
-		"art": "res://art/cards/card_cover.webp", "big": "가림", "text": "상대 차례 동안 다트 머신 셔터가 무작위로 정해진 좌우 한쪽 절반을 가려요. 가린 곳은 0점이에요."},
+		"art": "res://art/cards/card_cover.webp", "big": "가림", "text": "차례 동안 다트 머신 셔터가 무작위로 정해진 좌우 한쪽 절반을 가려요. 가린 곳은 0점이에요."},
 	{"id": "drowsy", "name": "졸림", "category": CardHandRules.Category.PHYSICAL,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "drowsy", "weight": 1.5,
 		"art": "res://art/cards/card_drowsy.webp", "big": "Zz",
-		"text": "상대 차례 동안 눈꺼풀이 자꾸 감기고 조준이 흔들려요. 한 번은 완전히 감기고, 한 번은 틈을 남기고 감겨요."},
+		"text": "차례 동안 눈꺼풀이 자꾸 감기고 조준이 흔들려요. 한 번은 완전히 감기고, 한 번은 틈을 남기고 감겨요."},
 	{"id": "wind", "name": "바람", "category": CardHandRules.Category.PHYSICAL,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "wind", "push": 0.32, "weight": 1.0,
 		"art": "res://art/cards/card_wind.webp", "big": "바람", "text": "차례 동안 다트가 무작위로 정해진 좌우 한쪽으로 밀려요."},
@@ -70,10 +75,10 @@ const CARDS: Array[Dictionary] = [
 	# 셔터·숫자 섞기와 겹치면 효과가 함께 걸린다(셔터 → 회전 → 분리 순서로 판정) — 여러 장을 몰아 쓰는 "시너지 방해".
 	{"id": "board_spin", "name": "과녁 회전", "category": CardHandRules.Category.BOARD,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "spin", "weight": 1.0,
-		"art": "res://art/cards/card_board_spin.webp", "big": "회전", "text": "상대 차례 동안 다트 머신 과녁이 빙글빙글 돌아요. 숫자도 자기 칸을 따라 돌아요."},
+		"art": "res://art/cards/card_board_spin.webp", "big": "회전", "text": "차례 동안 다트 머신 과녁이 빙글빙글 돌아요. 숫자도 자기 칸을 따라 돌아요."},
 	{"id": "board_split", "name": "피자 분리", "category": CardHandRules.Category.BOARD,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "split", "weight": 1.0,
-		"art": "res://art/cards/card_board_split.webp", "big": "분리", "text": "상대 차례 동안 과녁이 피자 다섯 조각으로 벌어졌다 모였다 해요. 벌어진 틈은 0점이에요."},
+		"art": "res://art/cards/card_board_split.webp", "big": "분리", "text": "차례 동안 과녁이 피자 다섯 조각으로 벌어졌다 모였다 해요. 벌어진 틈은 0점이에요."},
 	{"id": "dart_size", "name": "다트 크기 증가", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "large", "weight": 1.0, "art": "res://art/cards/card_dart_size.webp", "big": "크기", "text": "다트가 커져요. 겹친 면적이 가장 큰 구역으로 채점해요."},
 	{"id": "vertical_split", "name": "세로 분리", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "vertical", "weight": 1.0, "art": "res://art/cards/card_vertical_split.webp", "big": "좌우", "text": "과녁이 좌우로 갈라져요. 벌어진 틈은 0점이에요."},
 	{"id": "horizontal_split", "name": "가로 분리", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "horizontal", "weight": 1.0, "art": "res://art/cards/card_horizontal_split.webp", "big": "상하", "text": "과녁이 위아래로 갈라져요. 벌어진 틈은 0점이에요."},
@@ -87,7 +92,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "precision", "name": "정밀 조정", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "precision", "weight": 1.0, "art": "res://art/cards/card_precision.webp", "big": "±5", "text": "던지기 전에 +5 또는 −5를 골라요.", "choice": "adjust"},
 	{"id": "sector_bid", "name": "구역 지목", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "sector_bid", "weight": 1.0, "art": "res://art/cards/card_sector_bid.webp", "big": "지목", "text": "쓰는 순간 무작위 숫자 구역 하나가 지목돼요(과녁에 표시). 맞히면 +15점, 못 맞히면 그 구역 싱글 점수만큼 깎여요."},
 	{"id": "double_or_nothing", "name": "더블 오어 낫싱", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "double_target", "weight": 1.0, "art": "res://art/cards/card_double_or_nothing.webp", "big": "2/0", "text": "고른 구역을 맞히면 2배, 못 맞히면 0점이에요.", "choice": "sector"},
-	{"id": "retry", "name": "재도전", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "retry", "turn": "mine", "weight": 1.0, "art": "res://art/cards/card_retry.webp", "big": "한 번 더", "text": "경기당 한 번만 쓸 수 있어요. 내 차례에 쓰면 바로 다음에 3발 차례가 하나 더 생겨요."},
+	{"id": "retry", "name": "재도전", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "retry", "weight": 1.0, "art": "res://art/cards/card_retry.webp", "big": "한 번 더", "text": "경기당 한 번만 쓸 수 있어요. 받은 사람은 자기 차례 바로 다음에 3발 차례가 하나 더 생겨요."},
 	{"id": "hand_shuffle", "name": "손패 랜덤 섞기", "category": CardHandRules.Category.SPECIAL, "target": Target.ALL, "timing": Timing.NEXT_DART, "effect": "hand_shuffle", "weight": 1.0, "art": "res://art/cards/card_hand_shuffle.webp", "big": "섞기", "text": "모두의 남은 손패를 섞어요. 각자 장수는 그대로예요."},
 	{"id": "body_reward", "name": "몸으로 받기 보상", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "body_reward", "weight": 1.0, "art": "res://art/cards/card_body_reward.webp", "big": "+30", "text": "사용한 뒤 다른 사람의 다트를 몸으로 받으면 +30점을 받아요."},
 	{"id": "all_dizzy", "name": "전체 어지러움", "category": CardHandRules.Category.SPECIAL, "target": Target.ALL, "timing": Timing.ROUND, "effect": "all_dizzy", "weight": 1.0, "art": "res://art/cards/card_all_dizzy.webp", "big": "모두 빙글", "text": "사용한 나를 포함해 모두가 이번 라운드 동안 어지러워져요."},
@@ -95,45 +100,45 @@ const CARDS: Array[Dictionary] = [
 	# 읽는 곳: 점수 = RoundRules.resolve_dart, 조준·몸·화면 = RoundRules.dart_modifiers 의 "mod" 이름,
 	#          쓰는 순간 처리(차례 바꾸기·속박 같은 INSTANT) = game/match/match_card_actions.gd.
 	# "mod": dart_modifiers 에 그대로 실리는 이름. "value" 한 값 또는 "values" 중 무작위 하나(Effect.value)가 실린다.
-	# "aim": 쓰는 사람이 바라보는 쪽의 첫 사람에게 건다(빗나가면 카드만 사라진다).
+	# "aim": 사람 몸에 직접 닿아야 하는 카드(거리 · 벽을 본다, CardWorld.can_hit). 닿지 않으면 쓰이지 않고 손에 남는다(2026-12-19).
 	# "live": F5 펍 경기 전용(사람 몸·목소리·차례가 필요하다). F6 단독 시연은 나눠 주지 않는다.
 	# 연산
-	{"id": "steal", "name": "가로채기", "category": CardHandRules.Category.OPERATION, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "steal", "turn": "others", "live": true, "weight": 0.8, "art": "res://art/cards/card_steal.webp", "big": "뺏기", "text": "던지는 사람의 다음 다트 점수를 내가 가져와요. 내 차례에는 쓸 수 없어요."},
-	{"id": "half", "name": "반띵", "category": CardHandRules.Category.OPERATION, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "half", "turn": "others", "live": true, "weight": 1.0, "art": "res://art/cards/card_half.webp", "big": "½", "text": "던지는 사람의 다음 다트 점수를 반으로 나눠 절반을 내가 가져와요. 점수가 음수여도 반으로 나눠요(−9점이면 둘 다 −4.5). 내 차례에는 쓸 수 없어요."},
+	{"id": "steal", "name": "가로채기", "category": CardHandRules.Category.OPERATION, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "steal", "live": true, "weight": 0.8, "art": "res://art/cards/card_steal.webp", "big": "뺏기", "text": "상대의 다음 다트 점수를 내가 가져와요. 나에게는 쓸 수 없어요."},
+	{"id": "half", "name": "반띵", "category": CardHandRules.Category.OPERATION, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "half", "live": true, "weight": 1.0, "art": "res://art/cards/card_half.webp", "big": "½", "text": "상대의 다음 다트 점수를 반으로 나눠 절반을 내가 가져와요. 점수가 음수여도 반으로 나눠요(−9점이면 둘 다 −4.5). 나에게는 쓸 수 없어요."},
 	{"id": "parity", "name": "홀짝", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "parity", "live": true, "weight": 1.0, "art": "res://art/cards/card_parity.webp", "big": "홀짝", "text": "홀 또는 짝을 골라요(Z·X). 다음 다트 점수가 맞으면 ×2, 틀리면 ÷2예요. 0점은 짝이에요.", "choice": "parity"},
 	# 다트
 	{"id": "repeat_spot", "name": "좌표 고정", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "repeat_spot", "mod": "repeat", "live": true, "weight": 0.8, "art": "res://art/cards/card_repeat_spot.webp", "big": "고정", "text": "다음 다트가 이번 라운드에 마지막으로 꽂힌 자리로 똑같이 날아가요. 꽂힌 다트가 없으면 쓸 수 없어요."},
 	{"id": "pierce", "name": "관통 다트", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "pierce", "mod": "pierce", "live": true, "weight": 1.0, "art": "res://art/cards/card_pierce.webp", "big": "관통", "text": "다음 다트가 몸으로 막는 사람과 셔터를 뚫고 과녁에 꽂혀요."},
 	{"id": "rubber", "name": "고무 다트", "category": CardHandRules.Category.DART, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "rubber", "mod": "rubber", "live": true, "weight": 1.0, "art": "res://art/cards/card_rubber.webp", "big": "통", "text": "다음 다트가 과녁에 맞고 한 번 튕겨 근처 무작위 자리에 꽂혀요."},
-	{"id": "card_throw", "name": "카드 던지기", "category": CardHandRules.Category.DART, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "card_throw", "mod": "card_throw", "live": true, "weight": 1.0, "art": "res://art/cards/card_card_throw.webp", "big": "슝", "text": "다음 투척 한 번은 다트 대신 카드 한 장을 던져요. 다트를 다 쓴 남의 차례에도 던질 수 있고, 내 다트는 줄지 않아요. 사람을 맞히면 1.5초 기절하고, 병·잔은 깨져요."},
+	{"id": "card_throw", "name": "카드 던지기", "category": CardHandRules.Category.DART, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "card_throw", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_card_throw.webp", "big": "슝", "text": "겨눈 사람에게 카드를 바로 던져요. 맞은 사람은 살짝 뒤로 밀려나요. 가는 길의 병·잔은 깨져요."},
 	# 과녁
 	{"id": "board_zoom", "name": "과녁 크기 변화", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "board_zoom", "mod": "board_scale", "values": [0.5, 1.5], "value_names": ["과녁 작게", "과녁 크게"], "live": true, "weight": 1.0, "art": "res://art/cards/card_board_zoom.webp", "big": "줌", "text": "차례 동안 과녁이 무작위로 작아지거나(×0.5) 커져요(×1.5). 숫자·링도 같이 커져요."},
 	{"id": "ring_wide", "name": "링 확장", "category": CardHandRules.Category.BOARD, "target": Target.SELF, "timing": Timing.TURN, "effect": "ring_wide", "mod": "ring_scale", "value": 2.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_ring_wide.webp", "big": "링", "text": "차례 동안 트리플·더블 링이 2.5배 두꺼워져요."},
 	{"id": "mine", "name": "지뢰 심기", "category": CardHandRules.Category.BOARD, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "mine", "live": true, "weight": 0.8, "art": "res://art/cards/card_mine.webp", "big": "지뢰", "text": "보이지 않는 지뢰를 고른 구역에 심어요. 경기 끝까지 그 구역을 맞히면 누구든 −15점이에요. 같은 칸에 겹쳐 심을 수 있어요.", "choice": "sector"},
 	# 물리
-	{"id": "speed_up", "name": "이속 증가", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "speed_up", "mod": "move_scale", "value": 1.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_up.webp", "big": "빠름", "text": "이번 라운드 동안 내 이동 속도가 1.5배가 돼요."},
-	{"id": "speed_down", "name": "이속 감소", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "speed_down", "mod": "move_scale", "value": 0.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_down.webp", "big": "느림", "text": "Tab 으로 고른 사람의 이동 속도가 이번 라운드 동안 절반이 돼요."},
-	{"id": "bind", "name": "속박", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "bind", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_bind.webp", "big": "속박", "text": "조준점 방향으로 그물을 던져요. 처음 맞은 사람은 다리가 묶여 2.5초 동안 못 움직여요."},
-	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "조준점 방향으로 갈고리 밧줄을 던져요. 처음 걸린 사람을 내 앞으로 끌어당겨요(앉은 사람은 안 끌려와요)."},
-	{"id": "body_size", "name": "키 변화", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "body_size", "mod": "body_scale", "values": [1.5, 0.5], "value_names": ["거인", "꼬마"], "live": true, "weight": 1.0, "art": "res://art/cards/card_body_size.webp", "big": "키", "text": "Tab 으로 고른 사람의 키가 이번 라운드 동안 무작위로 커지거나 작아져요(눈높이도 바뀌어요)."},
-	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "던지는 사람의 차례 동안 펍 불이 꺼져요. 과녁도 안 보이고, 가끔 불이 지지직 깜빡일 때만 잠깐 보여요."},
+	{"id": "speed_up", "name": "이속 증가", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "speed_up", "mod": "move_scale", "value": 1.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_up.webp", "big": "빠름", "text": "이번 라운드 동안 이동 속도가 1.5배가 돼요."},
+	{"id": "speed_down", "name": "이속 감소", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "speed_down", "mod": "move_scale", "value": 0.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_down.webp", "big": "느림", "text": "이번 라운드 동안 이동 속도가 절반이 돼요."},
+	{"id": "bind", "name": "속박", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "bind", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_bind.webp", "big": "속박", "text": "겨눈 사람에게 그물을 던져요. 다리가 묶여 2.5초 동안 못 움직여요."},
+	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "겨눈 사람에게 갈고리 밧줄을 걸어 내 앞으로 끌어당겨요. 앉아 있으면 일어나서 끌려와요."},
+	{"id": "body_size", "name": "키 변화", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "body_size", "mod": "body_scale", "values": [1.5, 0.5], "value_names": ["거인", "꼬마"], "live": true, "weight": 1.0, "art": "res://art/cards/card_body_size.webp", "big": "키", "text": "이번 라운드 동안 키가 무작위로 커지거나 작아져요(눈높이도 바뀌어요)."},
+	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "받은 사람의 차례 동안 펍 불이 꺼져요. 과녁도 안 보이고, 가끔 불이 지지직 깜빡일 때만 잠깐 보여요."},
 	{"id": "hiccup", "name": "딸꾹질", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hiccup", "mod": "hiccup", "live": true, "weight": 1.0, "art": "res://art/cards/card_hiccup.webp", "big": "딸꾹", "text": "차례 동안 딸꾹질로 조준이 위로 툭 튀어요. 박자대로 튀다가 가끔 한 박 빠르거나 느리게 튀어요."},
 	{"id": "outbody", "name": "유체이탈", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "outbody", "mod": "outbody", "live": true, "weight": 1.0, "art": "res://art/cards/card_outbody.webp", "big": "유체", "text": "차례 동안 화면이 내 몸 뒤 위쪽(3인칭)에서 보여요. 조준점은 그대로 화면 가운데예요."},
 	{"id": "telescope", "name": "망원경", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "telescope", "mod": "telescope", "live": true, "weight": 1.0, "art": "res://art/cards/card_telescope.webp", "big": "망원", "text": "차례 동안 크게 확대된 동그란 망원경 화면으로만 봐요. 시야가 천천히 흔들려요."},
-	{"id": "oneshot", "name": "원샷", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "oneshot", "mod": "oneshot", "live": true, "weight": 1.0, "art": "res://art/cards/card_oneshot.webp", "big": "원샷", "text": "던지는 사람이 독한 술을 원샷한 것처럼 차례 동안 화면이 크게 출렁여요."},
+	{"id": "oneshot", "name": "원샷", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "oneshot", "mod": "oneshot", "live": true, "weight": 1.0, "art": "res://art/cards/card_oneshot.webp", "big": "원샷", "text": "독한 술을 원샷한 것처럼 차례 동안 화면이 크게 출렁여요."},
 	# 특수
-	{"id": "swap_turn", "name": "차례 바꾸기", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "swap_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_swap_turn.webp", "big": "교대", "text": "아직 안 던진 내가 지금 던지는 사람과 차례를 바꿔요. 내 차례에 쓰면 다음 사람과 바꿔요(던지기 전에만)."},
-	{"id": "skip_turn", "name": "점프", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "skip_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_skip_turn.webp", "big": "점프", "text": "다음 차례 사람을 한 번 건너뛰어요(UNO 점프)."},
-	{"id": "timer_cut", "name": "타이머 감소", "category": CardHandRules.Category.SPECIAL, "target": Target.OPPONENT, "timing": Timing.INSTANT, "effect": "timer_cut", "turn": "others", "live": true, "weight": 1.0, "art": "res://art/cards/card_timer_cut.webp", "big": "½초", "text": "던지는 사람의 남은 투척 시간이 절반이 돼요(최소 3초)."},
-	{"id": "voice_warp", "name": "목소리 변조", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "voice_warp", "mod": "voice_pitch", "values": [1.55, 0.68], "value_names": ["헬륨 목소리", "괴물 목소리"], "live": true, "weight": 1.0, "art": "res://art/cards/card_voice_warp.webp", "big": "변조", "text": "Tab 으로 고른 사람의 목소리가 이번 라운드 동안 헬륨(높게) 또는 괴물(낮게) 목소리가 돼요."},
-	{"id": "voice_mute", "name": "강제 음소거", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "voice_mute", "mod": "mute", "live": true, "weight": 1.0, "art": "res://art/cards/card_voice_mute.webp", "big": "쉿", "text": "Tab 으로 고른 사람의 마이크가 이번 라운드 동안 꺼져요."},
-	{"id": "pickpocket", "name": "소매치기", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.INSTANT, "effect": "pickpocket", "live": true, "weight": 1.0, "art": "res://art/cards/card_pickpocket.webp", "big": "슬쩍", "text": "Tab 으로 고른 사람의 손패에서 무작위 한 장을 훔쳐 내 빈 칸에 넣어요. 내 손패가 7장 가득이면 쓸 수 없어요."},
-	{"id": "big_head", "name": "왕머리", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "big_head", "mod": "head_scale", "value": 2.4, "pick_self": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_big_head.webp", "big": "왕", "text": "Tab 으로 고른 사람(나도 고를 수 있어요)의 머리가 이번 라운드 동안 2.4배로 커져요."},
+	{"id": "swap_turn", "name": "차례 바꾸기", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "swap_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_swap_turn.webp", "big": "교대", "text": "아직 안 던진 사람을 겨누면 나와 차례를 바꿔요. 나에게 쓰면 지금 던지는 사람과(내 차례면 다음 사람과) 바꿔요."},
+	{"id": "skip_turn", "name": "점프", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "skip_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_skip_turn.webp", "big": "점프", "text": "겨눈 사람의 다음 차례를 한 번 건너뛰어요(UNO 점프)."},
+	{"id": "timer_cut", "name": "타이머 감소", "category": CardHandRules.Category.SPECIAL, "target": Target.OPPONENT, "timing": Timing.INSTANT, "effect": "timer_cut", "live": true, "weight": 1.0, "art": "res://art/cards/card_timer_cut.webp", "big": "½초", "text": "투척 시간이 절반이 돼요(최소 3초). 던지는 중이면 남은 시간이, 아니면 다음 차례 시간이 줄어요."},
+	{"id": "voice_warp", "name": "목소리 변조", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "voice_warp", "mod": "voice_pitch", "values": [1.55, 0.68], "value_names": ["헬륨 목소리", "괴물 목소리"], "live": true, "weight": 1.0, "art": "res://art/cards/card_voice_warp.webp", "big": "변조", "text": "이번 라운드 동안 목소리가 헬륨(높게) 또는 괴물(낮게) 목소리가 돼요."},
+	{"id": "voice_mute", "name": "강제 음소거", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "voice_mute", "mod": "mute", "live": true, "weight": 1.0, "art": "res://art/cards/card_voice_mute.webp", "big": "쉿", "text": "이번 라운드 동안 마이크가 꺼져요."},
+	{"id": "pickpocket", "name": "소매치기", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.INSTANT, "effect": "pickpocket", "live": true, "weight": 1.0, "art": "res://art/cards/card_pickpocket.webp", "big": "슬쩍", "text": "겨눈 사람의 손패에서 무작위 한 장을 훔쳐 내 빈 칸에 넣어요. 내 손패가 7장 가득이면 쓸 수 없어요."},
+	{"id": "big_head", "name": "왕머리", "category": CardHandRules.Category.SPECIAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "big_head", "mod": "head_scale", "value": 2.4, "pick_self": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_big_head.webp", "big": "왕", "text": "이번 라운드 동안 머리가 2.4배로 커져요."},
 	{"id": "random_card", "name": "랜덤 카드", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "random_card", "live": true, "weight": 1.0, "art": "res://art/cards/card_random_card.webp", "big": "?!", "text": "게임 안의 카드 중 지금 쓸 수 있는 무작위 한 장이 바로 발동해요."},
 	# [2026-12-04 요청 ⑦] 태클: 조준 방향으로 몸을 날려 처음 부딪힌 사람을 넘어뜨린다(쓰러짐 = 래그돌 + 기절 PlayerView.FALL_SECONDS).
 	# 던지는 사람도 쓸 수 있다(차례 제한 없음 — 투척선 앞을 몸으로 막는 사람을 치울 수 있다). 앉아 있으면 일어나며 몸을 날린다.
 	# 카드 그림은 아직 없어 코드로 그린 앞면(card_faces._draw_face: 보라 바탕 + "태클")이 보인다 — 그림 주문은 작업 문서에.
-	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "", "big": "태클", "text": "조준한 방향으로 몸을 날려 태클해요. 4.5m 안에서 처음 부딪힌 사람은 넘어져 3초 동안 기절해요. 빗나가면 내가 잠깐 휘청여요. 던지는 사람도 쓸 수 있어요."},
+	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "", "big": "태클", "text": "겨눈 사람에게 몸을 날려 태클해요(4.5m 안). 부딪힌 사람은 넘어져 3초 동안 기절해요."},
 ]
 
 ## 경기 HUD 카드 설명판의 한 줄 효과(2026-12-03 HUD 시안 "글은 기호와 한두 단어로"). 자세한 규칙은 위 "text".
@@ -151,11 +156,11 @@ const SHORT_TEXTS: Dictionary = {
 	"hand_shuffle": "모두의 손패가 섞여요", "body_reward": "몸으로 받으면 +30점을 받아요", "all_dizzy": "모두 어지러워져요",
 	"steal": "다음 점수를 가져와요", "half": "다음 점수의 절반을 가져와요", "parity": "홀짝을 맞히면 점수가 ×2 돼요",
 	"repeat_spot": "지난 자리로 똑같이 날아가요", "pierce": "막는 사람을 뚫고 지나가요", "rubber": "과녁에서 튕겨 나가요",
-	"card_throw": "다트 대신 카드를 던져요", "board_zoom": "과녁이 작아지거나 커져요", "ring_wide": "배수 링이 넓어져요",
+	"card_throw": "카드를 던져 밀어내요", "board_zoom": "과녁이 작아지거나 커져요", "ring_wide": "배수 링이 넓어져요",
 	"mine": "숨은 지뢰를 밟으면 −15점이에요", "speed_up": "이동이 빨라져요", "speed_down": "이동이 느려져요", "bind": "그물로 발을 묶어요",
 	"pull": "밧줄로 끌어당겨요", "body_size": "키가 커지거나 작아져요", "blackout": "불이 꺼져요", "hiccup": "조준이 위로 튀어요",
 	"outbody": "3인칭으로 보여요", "telescope": "망원경으로만 보여요", "oneshot": "화면이 출렁여요", "swap_turn": "차례를 바꿔요",
-	"skip_turn": "다음 사람을 건너뛰어요", "timer_cut": "남은 시간이 절반이 돼요", "voice_warp": "목소리가 바뀌어요", "voice_mute": "마이크가 꺼져요",
+	"skip_turn": "다음 차례를 건너뛰어요", "timer_cut": "남은 시간이 절반이 돼요", "voice_warp": "목소리가 바뀌어요", "voice_mute": "마이크가 꺼져요",
 	"pickpocket": "카드 한 장을 훔쳐요", "big_head": "머리가 커져요", "random_card": "무작위 카드가 발동해요",
 	"tackle": "몸을 날려 넘어뜨려요",
 }
@@ -219,55 +224,19 @@ static func target_text(type: int) -> String:
 	if str(CARDS[type].effect) == "nullify": return "대상: 모두에게 걸린 카드 효과"
 	match int(CARDS[type].target):
 		Target.SELF: return "대상: 지금 던지는 사람(내 차례면 나)"
-		Target.OPPONENT: return "대상: 지금 던지는 사람" + ("" if turn_rule(type) == "others" else "(내 차례에 쓰면 나)")
+		Target.OPPONENT: return "대상: 지금 던지는 사람(내 차례에 쓰면 나)"
 		Target.ALL: return "대상: 모든 플레이어"
 		Target.CASTER: return "대상: 카드 사용자"
 		Target.PICK: return "대상: Tab 으로 고른 사람" + ("(나도 가능)" if bool(CARDS[type].get("pick_self", false)) else "")
 	return ""
 
 
-## 차례 제한(2026-11-28): "others" = 남의 차례에만(가로채기·반띵·타이머 감소), "mine" = 내 차례에만(재도전), "" = 아무 때나.
-## 화면(손패 어둡게·카드 설명)과 방장 검사(MatchCardActions.context_problem)가 같은 값을 읽는다.
-## [2026-12-17 고친 뒤 — 설문 "내 턴에 나한테 안좋은 카드들을 쓰긴 했다"(F)] 카드에 "turn" 이 따로 없으면 대상으로 정한다:
-##   상대에게 거는 방해 카드(OPPONENT) = 남의 차례에만 · 나를 돕는 카드(SELF) = 내 차례에만. 고르는 카드(PICK) · 나(CASTER) · 모두(ALL)는 언제나.
-##   효과는 늘 지금 던지는 사람에게 걸리므로, 이러면 방해 카드를 내 차례에 써서 내가 당하는 일이 없다.
-##   turn_by_target = false 면 예전처럼 "turn" 을 적은 카드(가로채기 · 반띵 · 타이머 감소 · 재도전)만 막는다.
-##   예전 규칙(아무 차례나)을 전제로 짠 팀 시험은 시작할 때 false 로 놓고 돈다(2026-12-17 · 시험마다 한 줄).
-static var turn_by_target: bool = true
-
-
-static func turn_rule(type: int) -> String:
-	if type < 0 or type >= CARDS.size():
-		return ""
-	var written: String = str(CARDS[type].get("turn", ""))
-	if not written.is_empty() or not turn_by_target:
-		return written
-	match int(CARDS[type].target):
-		Target.OPPONENT: return "others"
-		Target.SELF: return "mine"
-	return ""
-
-
-## 카드 앞면 · 설명판에 붙이는 짧은 대상 글(남에게 · 나에게). 고르는 카드 · 모두 카드는 빈 글자.
-static func side_text(type: int) -> String:
-	match turn_rule(type):
-		"others": return "남에게"
-		"mine": return "나에게"
-	return ""
-
-
-## 지금 차례(내 차례인가)에 이 카드를 쓸 수 있는가 — 차례 제한만 본다.
-static func usable_on_turn(type: int, my_turn: bool) -> bool:
-	var rule: String = turn_rule(type)
-	return not (rule == "others" and my_turn or rule == "mine" and not my_turn)
-
-
-## 차례 제한 안내 글(없으면 빈 글자).
-static func turn_text(type: int) -> String:
-	match turn_rule(type):
-		"others": return "내 차례에는 못 써요"
-		"mine": return "내 차례에만 써요"
-	return ""
+## [F5] 이 카드가 날아갈 수 있는 곳. 방장(MatchCards.MatchRules.valid_targets)과 화면(LoungeHud)이 같은 값을 읽는다.
+static func reach(type: int) -> Reach:
+	var effect: String = str(CARDS[type].effect)
+	if effect in NO_TARGET_EFFECTS: return Reach.NONE
+	if effect in NOT_ON_SELF_EFFECTS: return Reach.OTHERS
+	return Reach.BOARD if int(CARDS[type].category) == CardHandRules.Category.BOARD else Reach.ANYONE
 
 
 ## 카드 효과 시점 설명 글(다음 다트 한 발 / 대상의 차례 동안).
@@ -279,7 +248,7 @@ static func timing_text(type: int) -> String:
 
 
 ## 쓰는 사람이 직접 겨누거나(속박·끌어당기기) 값을 골라야(정밀 조정·홀짝·구역 카드) 하는 카드인가.
-## 개발자 모드는 이런 카드를 바로 쓰지 않고 손에 들려 준다 — 창을 닫고 직접 조준·선택한 뒤 F 로 쓴다(2026-11-29).
+## 개발자 모드는 이런 카드를 바로 쓰지 않고 손에 들려 준다 — 창을 닫고 직접 조준·선택한 뒤 클릭으로 쓴다(2026-11-29).
 static func player_picks(type: int) -> bool:
 	return bool(CARDS[type].get("aim", false)) or CARDS[type].has("choice")
 

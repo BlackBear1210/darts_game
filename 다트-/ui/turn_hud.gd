@@ -34,9 +34,6 @@ const NAME_LEFT: float = 44.0
 const NAME_WIDTH: float = 140.0
 const SCORE_RIGHT: float = 258.0
 const MAX_TAGS: int = 2
-## 유도선 고리(점수 줄 자리 표시 둘레): 반지름 · 점 수.
-const GUIDE_RADIUS: float = 22.0
-const GUIDE_DASHES: int = 14
 ## 흐린 판: 글 둘레 여백 · 둥글기 · 진한 갈색으로 누르는 정도(0 = 흐림만 · 1 = 갈색 판).
 const PANEL_PAD := Vector2(14, 10)
 const PANEL_RADIUS: float = 18.0
@@ -108,9 +105,6 @@ var _me: int = 0
 var _boxes: Dictionary = {}
 ## 점수 목록 뒤 흐린 판(부모 그림 뒤에 그린다 — show_behind_parent) · 그 자리.
 var _frost: ColorRect
-## [2026-12-18 유도선] 꺼내 든 카드가 걸리는 줄(사람)의 자리 표시 둘레에 크림 점선 고리를 그린다(0 = 없음).
-## 유도선(ui/card_guide_line.gd)은 이 판 밑에 깔려 가리므로, 나에게 걸리는 카드는 고리를 이 판 위에 따로 그린다.
-var _guide_peer: int = 0
 var _panel := Rect2()
 
 
@@ -342,25 +336,6 @@ func _head_point(peer: int, ratio: float) -> Vector2:
 	return point.clamp(Vector2(60, 60), size - Vector2(60, 60))
 
 
-## [2026-12-18 유도선] 왼쪽 위 점수 줄에서 이 사람 자리 표시(동그라미) 가운데 — 화면(캔버스) 좌표.
-## 줄이 안 보이면 Vector2.INF. 줄 순서 = 경기 상태의 사람 순서(_update_rows).
-func row_badge(peer: int) -> Vector2:
-	if not SHOW_SCORES or not visible or _rows.is_empty() or game == null:
-		return Vector2.INF
-	var players: Array = game.controller.state.players
-	for index in range(mini(players.size(), _rows.size())):
-		if (players[index] as MatchPlayer).peer_id == peer:
-			return get_global_transform_with_canvas() * Vector2(LIST_AT.x + 14, LIST_AT.y + ROW * index + ROW * 0.5)
-	return Vector2.INF
-
-
-## [2026-12-18 유도선] LoungeHud 가 매 프레임 부른다. 바뀔 때만 다시 그린다(점수 판 전체를 매 프레임 그리지 않게).
-func show_guide_ring(peer: int) -> void:
-	if peer != _guide_peer:
-		_guide_peer = peer
-		queue_redraw()
-
-
 ## 내 손패(왼쪽 아래 부채) 위쪽 가운데.
 func _hand_point() -> Vector2:
 	var rect: Rect2 = HandFan.HAND_RECT
@@ -389,8 +364,6 @@ func _draw_rows(font: Font) -> void:
 		if row[3]:
 			_plate(Rect2(LIST_AT.x - 8, top + 3, SCORE_RIGHT - LIST_AT.x + 18, ROW - 6), Look.TOMATO, 14)
 		EffectIcons.draw_seat_badge(self, Vector2(LIST_AT.x + 14, middle), int(row[0]), 12.0)
-		if _guide_peer != 0 and game != null and index < game.controller.state.players.size() and (game.controller.state.players[index] as MatchPlayer).peer_id == _guide_peer:
-			_draw_guide_ring(Vector2(LIST_AT.x + 14, middle))
 		var name: String = str(row[1])
 		var base: float = middle + NAME_SIZE * 0.36
 		_word(font, Vector2(LIST_AT.x + NAME_LEFT, base), name, NAME_SIZE, Look.PAPER, NAME_WIDTH)
@@ -410,20 +383,6 @@ func _draw_rows(font: Font) -> void:
 			x += tag_width + 24
 		if tags.size() > MAX_TAGS:
 			_word(font, Vector2(x, middle + TAG_SIZE * 0.36), "+%d" % (tags.size() - MAX_TAGS), TAG_SIZE, Look.PAPER)
-
-
-## 유도선과 같은 크림 점선 고리(옅은 잉크 그림자 위). 반지름 = GUIDE_RADIUS(HUD 배율 전 px).
-func _draw_guide_ring(center: Vector2) -> void:
-	var segments := PackedVector2Array()
-	for dash in range(GUIDE_DASHES):
-		var from: float = TAU * dash / GUIDE_DASHES
-		var to: float = from + TAU / GUIDE_DASHES * 0.55
-		segments.append(center + Vector2.from_angle(from) * GUIDE_RADIUS)
-		segments.append(center + Vector2.from_angle((from + to) * 0.5) * GUIDE_RADIUS)
-		segments.append(center + Vector2.from_angle((from + to) * 0.5) * GUIDE_RADIUS)
-		segments.append(center + Vector2.from_angle(to) * GUIDE_RADIUS)
-	draw_multiline(segments, Color(0.07, 0.08, 0.11, 0.45), 7.0, true)
-	draw_multiline(segments, Color("efe8d8"), 3.5, true)
 
 
 func _draw_banner(font: Font) -> void:

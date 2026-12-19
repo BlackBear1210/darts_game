@@ -1,3 +1,16 @@
+# 2026-12-19 · 카드 새 조작 규칙
+
+- 대상 종류는 `CardCatalog.reach` 하나에서 온다(BOARD · NONE · OTHERS · ANYONE). 새 카드는 `NO_TARGET_EFFECTS` · `NOT_ON_SELF_EFFECTS` 만 보면 된다. 예전 "turn" 규칙은 없앴다.
+- 화면: `ui/card_aim.gd` 가 겨눈 사람(`target`, 0 = 없음 · 봇은 음수)을 고르고 `LoungeHud._click_target` → `request_card("use", peer ID)`. 방장은 `MatchCards._use` 에서 다시 검사한다.
+- 다트 · 카드 바꿔 들기: `pending_card >= 0` 이면 `GameView` 가 `throw_input.enabled` 를 끈다(손의 다트도 같이 내려감). Q = `request_card("lower")`.
+- 아래 "유도선" 항목들은 이 변경으로 없어졌다(파일은 커밋 76ffb89 에 있음).
+
+# 2026-12-18 · 유도선 대상 규칙
+
+- 대상 칩 · 유도선은 `LoungeHud._target_player` 하나에서 온다. 지금 차례에 쓸 수 없는 카드(`_wrong_turn`, 카드 목록 `turn_rule`)는 대상 없음.
+- 겨누는 카드는 `_guide_peers` 가 아니라 `_aim_guide` 가 선 끝을 만든다 — `CardWorld._aim_card · _tackle` 의 출발점 · 방향 · 거리를 바꾸면 여기도 같이 바꿀 것.
+  사람에 안 걸린 선 끝의 열쇠는 `GUIDE_AIM_KEY`(-1000000, 봇 peer ID 가 음수라 -1 을 못 쓴다).
+
 # 2026-12-18 · 카드 유도선
 
 - 그리기는 `ui/card_guide_line.gd` 한 곳(LoungeHud 의 CanvasLayer 바로 아래 · `_root` 밖 · HUD 배율 없음 · 뷰포트 픽셀 좌표).

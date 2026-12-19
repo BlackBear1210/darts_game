@@ -1,8 +1,9 @@
 extends RefCounted
 ## 기존 카드 시연의 순수 규칙을 방장 경기로 연결한다. 카드 효과 계산은 RoundRules 한 곳에 둔다.
 ## 2026-10-31 사용자 결정: 카드 턴은 없다. 라운드 시작에 7장을 채우고 VIEW_SECONDS 동안 확인한 뒤 바로 다트.
-## 다트 턴(조준·비행) 동안 누구나 어떤 카드든 쓰고, 효과는 누가 쓰든 지금 던지는 사람에게 바로 걸린다.
-## 예외: 카드 사용자(CASTER)는 나, PICK 카드는 Tab 으로 고른 사람. 무효(×0)는 대상 없이 판 전체 카드 효과를 지운다(2026-11-30).
+## [2026-12-19 카드 새 조작] 다트 턴(조준·비행) 동안 누구나 어떤 카드든 겨눈 사람(좌클릭) 또는 나(우클릭)에게 쓴다.
+## 과녁 카드는 어디를 겨눠도 지금 던지는 사람의 판에 바로 걸리고, 투척 카드는 받은 사람이 던지는 중이면 바로 · 아니면 그 사람 차례에 켜진다.
+## 안 켜진 카드는 새 라운드에 사라진다(begin_round). 무효(×0)는 대상 없이 판 전체 카드 효과를 지운다(2026-11-30).
 ## 2026-11-21: 꺼낸 뒤 기다리기(Rules.READY_SECONDS)를 없앴다 — 고르면 바로 쓴다.
 ## 쓰는 순간 끝나는 카드(차례 바꾸기·속박 등)와 카드별 사용 조건은 match_card_actions.gd 한 곳이다.
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
@@ -48,7 +49,7 @@ var mines: Array[int] = []
 ## 이번 라운드에 마지막으로 과녁에 꽂힌 자리(과녁 정규화 좌표, 좌표 고정 카드). 없으면 INF.
 var last_landing := Vector2.INF
 
-## F5 경기 규칙: 카드 사용자·PICK 카드 말고는 누가 쓰든 대상이 지금 던지는 사람 하나다. 효과 계산은 RoundRules 그대로 쓴다.
+## F5 경기 규칙: 대상은 CardCatalog.reach 가 정한다. 효과 계산은 RoundRules 그대로 쓴다.
 class MatchRules extends "res://game/card_round/rules/round_rules.gd":
 	## 규칙 효과 말고 경기 쪽에만 남는 카드 흔적(지뢰·점프 예약·속박)이 있는가. MatchCards._has_board_traces 를 넣는다.
 	var board_traces: Callable
@@ -58,15 +59,15 @@ class MatchRules extends "res://game/card_round/rules/round_rules.gd":
 		return super() or (board_traces.is_valid() and bool(board_traces.call()))
 
 	func valid_targets(seat: int, type: int) -> Array[int]:
-		if int(CardCatalog.card(type).target) == CardCatalog.Target.CASTER:
-			return [seat]
-		if int(CardCatalog.card(type).target) == CardCatalog.Target.PICK:
-			var picked: Array[int] = super(seat, type)
-			# 나도 고를 수 있는 PICK 카드(왕머리, 2026-11-28 사용자 요청).
-			if bool(CardCatalog.card(type).get("pick_self", false)): picked.append(seat)
-			return picked
 		var targets: Array[int] = []
-		if active_seat() >= 0: targets.append(active_seat())
+		match CardCatalog.reach(type):
+			CardCatalog.Reach.NONE: targets.append(seat)
+			CardCatalog.Reach.BOARD:
+				if active_seat() >= 0: targets.append(active_seat())
+			CardCatalog.Reach.OTHERS:
+				for other in order:
+					if other != seat: targets.append(other)
+			_: targets.assign(order)
 		return targets
 
 func _init(owner: MatchController) -> void:
@@ -94,9 +95,11 @@ func _init(owner: MatchController) -> void:
 func begin_round() -> void:
 	_round_overrides.clear()
 	last_landing = Vector2.INF
+	actions.timer_cuts.clear()
 	for player in controller.state.players:
 		player.layout.reset()
 	rules.effects.clear()
+	for seat in rules.seats: seat.extra_turn = false
 	rules.turn_position = -1
 	rules.order.clear()
 	for player in controller.state.players:
@@ -132,6 +135,8 @@ func action(sender: int, action_name: String, value: int) -> void:
 			if rules.seats[seat].slots[index] != null: occupied.append(index)
 		if value >= occupied.size(): return
 		rules.lift(seat, occupied[value], controller._now())
+	elif action_name == "lower":
+		rules.lower(seat)
 	elif action_name == "choice":
 		var pending = rules.seats[seat].pending
 		if pending == null or not Catalog.card(pending.type).has("choice"): return
@@ -141,15 +146,29 @@ func action(sender: int, action_name: String, value: int) -> void:
 	elif action_name == "use":
 		var pending = rules.seats[seat].pending
 		if pending == null: return
+		var held: int = player.pending_slot
+		var was_mine: bool = controller.state.active_player() == player
 		var result: Dictionary = _use(seat, pending.type, value)
 		if result.is_empty(): return
-		_after_use(player, seat, result, value)
+		_after_use(player, seat, result)
+		# 쓴 뒤에도 계속 카드를 들고 있는다(옆 카드로, 2026-12-19). 차례 바꾸기로 막 내 차례가 됐으면 다트를 든다.
+		if not player.is_bot and (was_mine or controller.state.active_player() != player):
+			_lift_near(seat, held)
 	else: return
 	_sync()
 	controller._publish()
 
+## 공유 손패 번호 index(없으면 맨 끝) 카드를 꺼내 든다. 손패가 비었으면 아무것도 들지 않는다.
+func _lift_near(seat: int, index: int) -> void:
+	var occupied: Array[int] = []
+	for slot in range(Rules.HAND_SLOTS):
+		if rules.seats[seat].slots[slot] != null: occupied.append(slot)
+	if not occupied.is_empty():
+		rules.lift(seat, occupied[clampi(index, 0, occupied.size() - 1)], controller._now())
+
+
 ## 쓴 카드를 킬로그에 적고 바로 건다. 쓰는 순간 끝나는 카드는 Actions.apply 가 처리하고, 랜덤 카드는 다른 카드를 대신 쓴다.
-func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) -> void:
+func _after_use(player: MatchPlayer, seat: int, result: Dictionary) -> void:
 	var effect = result.effect
 	var data: Dictionary = Catalog.card(result.card.type)
 	var card_text: String = str(data.big)
@@ -164,25 +183,27 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary, value: int) 
 	# 그냥 카드를 쓴 줄("played")은 화면이 카드 알림·효과 아이콘으로 보여 주므로 킬로그에 띄우지 않는다(ui/kill_feed.gd).
 	# 쓰는 순간 결과가 나오는 카드·무작위 값·판 초기화는 다른 곳에 안 보이므로 "card" 로 남긴다(2026-12-03 HUD 시안).
 	var plain: bool = card_text == str(data.big)
-	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, null if result.has("wiped") else controller.state.find_player(peers[effect.target])))
+	# 대상 없는 카드와 지뢰(누구든 밟는다)는 이름을 적지 않는다.
+	var aimed: int = 0 if Catalog.reach(int(result.card.type)) == Catalog.Reach.NONE or str(data.effect) == "mine" else peers[effect.target]
+	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, controller.state.find_player(aimed)))
 	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 카드가 날아가 꽂히는 연출 · 알림(ui/turn_hud.gd).
-	var aimed: int = 0 if result.has("wiped") or effect.target < 0 else peers[effect.target]
 	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text})
-	_apply_now(effect)
+	# 기다리는 사람에게 붙인 카드는 지금 판을 바꾸지 않는다(그 사람 차례에 begin_dart_turn 이 켠다).
+	if peers[effect.target] == controller.state.active_player().peer_id: _apply_now(effect)
 	if str(data.effect) == "random_card":
-		_random_card(player, seat, value)
+		_random_card(player, seat)
 
 
 ## 랜덤 카드: 지금 쓸 수 있는 카드 중 무작위 한 장을 내 손에 잠깐 쥐여 바로 쓴다(값·대상도 무작위).
 ## 쓸 수 있는 것을 못 찾으면 꽝(카드만 사라진다).
-func _random_card(player: MatchPlayer, seat: int, value: int) -> void:
+func _random_card(player: MatchPlayer, seat: int) -> void:
 	var skip: Array[String] = ["random_card", "nullify", "retry"]
 	var types: Array[int] = []
 	for type in range(Catalog.count()):
 		if Catalog.is_available(type) and str(Catalog.card(type).effect) not in skip: types.append(type)
 	for attempt in range(12):
 		var type: int = types[_random.randi_range(0, types.size() - 1)]
-		var target: int = _default_pick(player.peer_id) if int(Catalog.card(type).target) == Catalog.Target.PICK else value
+		var target: int = default_target(type, player.peer_id)
 		var free: Array[int] = rules.empty_slots(seat)
 		if free.is_empty(): return
 		var card = rules.new_card(type)
@@ -191,13 +212,28 @@ func _random_card(player: MatchPlayer, seat: int, value: int) -> void:
 		var result: Dictionary = _use(seat, type, target)
 		if not result.is_empty():
 			controller.add_feed(controller.feed_entry("card", player, "랜덤 카드 → %s" % Catalog.card(type).name))
-			_after_use(player, seat, result, target)
+			_after_use(player, seat, result)
 			return
 		rules._remove_card(seat, card)
 	controller.add_feed(controller.feed_entry("card", player, "랜덤 카드 · 꽝!"))
 
 
-## PICK 카드의 기본 대상: 지금 던지는 사람(내가 던지는 중이면 다른 사람 중 무작위).
+## 사람이 겨누지 않고 쓰는 카드(봇 · 랜덤 카드)의 대상: 좋은 카드는 나, 방해 카드는 지금 던지는 사람(나면 다른 사람).
+func default_target(type: int, caster: int) -> int:
+	var active: MatchPlayer = controller.state.active_player()
+	match Catalog.reach(type):
+		Catalog.Reach.BOARD: return active.peer_id
+		Catalog.Reach.NONE: return caster
+		Catalog.Reach.OTHERS: return _default_pick(caster)
+	match str(Catalog.card(type).effect):
+		"swap_turn": return caster
+		"skip_turn":
+			var next: MatchPlayer = Actions.next_player(controller.state)
+			return next.peer_id if next.peer_id != caster else _default_pick(caster)
+	return caster if Catalog.helps_target(type) else _default_pick(caster)
+
+
+## 방해 카드의 기본 대상: 지금 던지는 사람(내가 던지는 중이면 다른 사람 중 무작위).
 func _default_pick(caster: int) -> int:
 	var active: MatchPlayer = controller.state.active_player()
 	if active != null and active.peer_id != caster: return active.peer_id
@@ -207,22 +243,22 @@ func _default_pick(caster: int) -> int:
 	return others[_random.randi_range(0, others.size() - 1)] if not others.is_empty() else 0
 
 
-## PICK 은 value 로 고른 사람에게, 카드 사용자(CASTER) 카드는 나에게, 나머지는 지금 던지는 사람에게 건다.
-## 카드별 사용 조건(내 차례에 못 쓰는 카드 등)은 Actions.context_problem — 화면 안내와 같은 함수다.
+## value = 카드가 날아갈 사람(peer ID, 손님이 보낸 값이라 여기서 다시 검사한다). 과녁 카드와 대상 없는 카드는 value 를 보지 않는다.
+## 카드별 사용 조건은 Actions.context_problem — 화면 안내와 같은 함수다.
 func _use(seat: int, type: int, value: int) -> Dictionary:
-	var target_kind: int = int(Catalog.card(type).target)
-	var pick: bool = target_kind == Catalog.Target.PICK
-	var self_ok: bool = bool(Catalog.card(type).get("pick_self", false))
-	if pick and (value == peers[seat] and not self_ok or peers.find(value) < 0):
-		value = _default_pick(peers[seat])
-	var target: int = seat if target_kind == Catalog.Target.CASTER else peers.find(value if pick else controller.state.active_player().peer_id)
-	if target < 0:
+	var target: int = peers.find(value)
+	match Catalog.reach(type):
+		Catalog.Reach.BOARD: target = peers.find(controller.state.active_player().peer_id)
+		Catalog.Reach.NONE: target = seat
+	if target < 0 or controller.state.find_player(peers[target]) == null:
 		return {}
-	if str(Catalog.card(type).effect) == "retry" and peers[seat] != controller.state.active_player().peer_id:
-		return {}
-	if not Actions.context_problem(type, peers[seat], controller.state, peers[target], _any_turn or controller.card_test_active).is_empty():
+	if not Actions.context_problem(type, peers[seat], controller.state, peers[target]).is_empty():
 		return {}
 	if not duplicate_reason(type, modifiers(peers[target]), peers[seat]).is_empty():
+		return {}
+	# 몸에 닿아야 하는 카드(속박 · 끌어당기기 · 태클 · 카드 던지기)는 닿지 않으면 손에 남는다.
+	if bool(Catalog.card(type).get("aim", false)) and controller.card_world.is_valid() \
+			and not bool(controller.card_world.call("can_hit", {"peer_id": peers[seat], "target": peers[target], "kind": str(Catalog.card(type).effect)})):
 		return {}
 	return rules.use(seat, target, controller._now())
 
@@ -259,6 +295,7 @@ func _apply_now(effect) -> void:
 func _wipe_board() -> void:
 	mines.clear()
 	actions.skips.clear()
+	actions.timer_cuts.clear()
 	_round_overrides.clear()
 	for player in controller.state.players:
 		player.layout.reset()
@@ -271,7 +308,7 @@ func _wipe_board() -> void:
 
 ## 규칙 쪽 효과 말고 경기 쪽에 남은 카드 흔적이 있는가(무효를 쓸 수 있는지, MatchRules.has_wipeable).
 func _has_board_traces() -> bool:
-	if not mines.is_empty() or not actions.skips.is_empty():
+	if not mines.is_empty() or not actions.skips.is_empty() or not actions.timer_cuts.is_empty():
 		return true
 	return controller.card_world.is_valid() and bool(controller.card_world.call("holding", {}))
 
@@ -321,6 +358,8 @@ func begin_dart_turn() -> void:
 	if active == null: return
 	var seat: int = peers.find(active.peer_id)
 	rules.begin_turn(rules.order.find(seat))
+	# 내 차례가 오면 카드를 내리고 다트를 든다(2026-12-19 기본값 — Q 로 다시 카드).
+	if not active.is_bot: rules.lower(seat)
 	var mods: Dictionary = rules.dart_modifiers(seat)
 	active.layout.reset()
 	active.layout.overrides = _round_overrides.duplicate()
@@ -353,7 +392,7 @@ func tick_bots() -> void:
 			action(player.peer_id, "select", reset)
 		elif plan >= 0.0 and now >= plan:
 			_bot_plans[player.peer_id] = -1.0
-			# 내 차례 = 나에게 거는 카드·카드 사용자 카드, 남의 차례 = 방해 카드·PICK(던지는 사람을 고른다)·카드 사용자 카드.
+			# 내 차례 = 나를 돕는 카드, 남의 차례 = 방해 카드(던지는 사람에게)와 언제 써도 좋은 나를 돕는 카드(CASTER).
 			var index: int = _bot_card(player, [Catalog.Target.SELF, Catalog.Target.CASTER, Catalog.Target.ALL] if player == thrower else [Catalog.Target.OPPONENT, Catalog.Target.ALL, Catalog.Target.PICK, Catalog.Target.CASTER])
 			if index >= 0:
 				action(player.peer_id, "select", index)
@@ -367,13 +406,13 @@ func _bot_card(player: MatchPlayer, targets: Array) -> int:
 	for index in range(player.hand.size()):
 		var type: int = player.hand[index]
 		if int(Catalog.card(type).target) not in targets: continue
-		# 봇이 고르지 않는 것: 조준이 필요한 카드(속박·끌어당기기 — 봇은 사람을 겨누지 않는다)·카드 던지기, 지금 쓸 수 없는 카드.
+		# 봇이 고르지 않는 것: 몸에 닿아야 하는 카드(봇은 사람을 겨누지 않는다), 지금 쓸 수 없는 카드, 남의 차례의 재도전(이미 던졌으면 헛되다).
 		# 무효는 따로 고른다(_bot_nullify — 나에게 남이 건 효과가 있을 때만).
-		if bool(Catalog.card(type).get("aim", false)) or str(Catalog.card(type).effect) in ["card_throw", "nullify"]: continue
-		var target: int = _default_pick(player.peer_id) if int(Catalog.card(type).target) == Catalog.Target.PICK else 0
+		if bool(Catalog.card(type).get("aim", false)) or str(Catalog.card(type).effect) == "nullify": continue
+		if str(Catalog.card(type).effect) == "retry" and player != controller.state.active_player(): continue
+		var target: int = default_target(type, player.peer_id)
 		if not Actions.context_problem(type, player.peer_id, controller.state, target).is_empty(): continue
-		var aimed: int = player.peer_id if int(Catalog.card(type).target) == Catalog.Target.CASTER else (target if target != 0 else controller.state.active_player().peer_id)
-		if duplicate_reason(type, modifiers(aimed), player.peer_id).is_empty():
+		if duplicate_reason(type, modifiers(target), player.peer_id).is_empty():
 			found.append(index)
 	return found[_random.randi_range(0, found.size() - 1)] if not found.is_empty() else -1
 
@@ -391,10 +430,7 @@ func _hurt_by_others(seat: int) -> bool:
 
 ## 준비된 봇 카드를 쓴다. 못 썼으면(이미 걸린 효과·무효로 지울 효과가 사라짐 등) 내려놓는다.
 func _bot_use(player: MatchPlayer, seat: int, type: int) -> void:
-	var aimed: int = player.peer_id if int(Catalog.card(type).target) == Catalog.Target.CASTER else controller.state.active_player().peer_id
-	if duplicate_reason(type, modifiers(aimed), player.peer_id).is_empty():
-		var pick: bool = int(Catalog.card(type).target) == Catalog.Target.PICK
-		action(player.peer_id, "use", _default_pick(player.peer_id) if pick else controller.state.active_player().peer_id)
+	action(player.peer_id, "use", default_target(type, player.peer_id))
 	if rules.seats[seat].pending != null:
 		rules.lower(seat)
 		_sync()
@@ -429,10 +465,7 @@ func disrupt(peer_id: int) -> String:
 ## [개발자 모드] 손패와 상관없이 카드 한 장을 바로 쓴다(방장 전용 치트, ui/settings_panel.gd 의 카드 시험대).
 ## 진짜 사용 경로(_use → _after_use)를 그대로 지나므로 시험대에서 본 것이 경기에서 보는 것과 같다.
 ## 돌려주는 글자: 빈 글자 = 썼음, 아니면 못 쓴 이유.
-## developer_play 가 _use 를 부르는 동안만 true(차례 제한을 건너뛴다).
-var _any_turn: bool = false
-
-
+## target_peer 0 = 지금 던지는 사람(나에게 못 쓰는 카드를 던지는 사람이 쓰면 다른 사람).
 func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	var seat: int = peers.find(peer_id)
 	var player: MatchPlayer = controller.state.find_player(peer_id)
@@ -447,23 +480,22 @@ func developer_play(peer_id: int, type: int, target_peer: int) -> String:
 	var card = rules.new_card(type)
 	rules.place(seat, free[0], card)
 	rules.lift(seat, free[0], controller._now())
-	# 개발자 카드는 차례 제한(CardCatalog.turn_rule)을 보지 않는다 — 내 차례에 방해 카드를 나에게 걸어 보는 도구다.
-	_any_turn = true
+	if target_peer == 0:
+		target_peer = _default_pick(peer_id) if Catalog.reach(type) == Catalog.Reach.OTHERS else controller.state.active_player().peer_id
 	var result: Dictionary = _use(seat, type, target_peer)
-	_any_turn = false
 	if result.is_empty():
 		rules._remove_card(seat, card)
 		_sync()
 		controller._publish()
 		return "지금은 조건이 안 맞아요(차례·대상·이미 걸려 있음)"
-	_after_use(player, seat, result, target_peer)
+	_after_use(player, seat, result)
 	_sync()
 	controller._publish()
 	return ""
 
 
 ## [개발자 모드] 카드 한 장을 손패에 넣고 꺼내 든다(쓰지는 않는다). 직접 조준·선택하는 카드(CardCatalog.player_picks)를
-## 시험할 때 쓴다 — 창을 닫고 사람을 겨누거나 값을 고른 뒤 F 로 진짜 사용 경로를 지난다. 손패가 가득이면 첫 칸을 비운다.
+## 시험할 때 쓴다 — 창을 닫고 사람을 겨누거나 값을 고른 뒤 클릭으로 진짜 사용 경로를 지난다. 손패가 가득이면 첫 칸을 비운다.
 func developer_hold(peer_id: int, type: int) -> String:
 	var seat: int = peers.find(peer_id)
 	if seat < 0 or controller.state.find_player(peer_id) == null:
@@ -582,12 +614,6 @@ func score(base: float, hit: Dictionary = {}) -> Dictionary:
 	return result
 
 
-## 카드 던지기 카드를 한 번 썼다(던졌다) — 효과를 끝낸다.
-func consume_card_throw(peer_id: int) -> void:
-	var seat: int = peers.find(peer_id)
-	if seat >= 0 and rules.consume_mod(seat, "card_throw"):
-		_sync()
-
 func _sync() -> void:
 	for player in controller.state.players:
 		var seat: int = peers.find(player.peer_id)
@@ -640,7 +666,8 @@ func _effect_icons(seat: int) -> Array[Dictionary]:
 	for effect in rules.effects:
 		if effect.target != seat or effect.card_type < 0 or effect.uid <= 0:
 			continue
-		var queued: bool = effect.timing == Catalog.Timing.NEXT_DART and effect.state == Rules.EffectState.QUEUED
+		# 기다리는 사람에게 붙은 투척 카드(차례 동안, 아직 안 켜짐)도 보여 준다(2026-12-19).
+		var queued: bool = effect.timing in [Catalog.Timing.NEXT_DART, Catalog.Timing.TURN] and effect.state == Rules.EffectState.QUEUED
 		var running: bool = effect.timing in [Catalog.Timing.TURN, Catalog.Timing.ROUND] and effect.state == Rules.EffectState.ACTIVE
 		if not queued and not running:
 			continue
@@ -665,10 +692,11 @@ func _effect_details(seat: int) -> Array[String]:
 			continue
 		var next_dart: bool = effect.timing == Catalog.Timing.NEXT_DART and effect.state == Rules.EffectState.QUEUED
 		var turn: bool = effect.timing in [Catalog.Timing.TURN, Catalog.Timing.ROUND] and effect.state == Rules.EffectState.ACTIVE
-		if not next_dart and not turn:
+		var waiting: bool = effect.timing == Catalog.Timing.TURN and effect.state == Rules.EffectState.QUEUED
+		if not next_dart and not turn and not waiting:
 			continue
 		var name: String = str(effect.label) if _shows_value(effect) else str(Catalog.card(effect.card_type).name)
-		var key: String = "%s · %s" % [name, "다음 한 발" if next_dart else ("이번 라운드 끝까지" if effect.timing == Catalog.Timing.ROUND else "이번 차례 끝까지")]
+		var key: String = "%s · %s" % [name, "다음 한 발" if next_dart else "차례가 되면" if waiting else ("이번 라운드 끝까지" if effect.timing == Catalog.Timing.ROUND else "이번 차례 끝까지")]
 		counts[key] = int(counts.get(key, 0)) + 1
 	var lines: Array[String] = []
 	for key: String in counts:

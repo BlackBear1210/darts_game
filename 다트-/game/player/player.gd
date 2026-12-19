@@ -239,6 +239,15 @@ func name_anchor() -> Vector3:
 	return _rig.head_top + Vector3.UP * (NAME_GAP + hat * _rig.head_scale) * body_scale
 
 
+## 몸 · 옷의 메시들(카드로 겨눴을 때 금색 윤곽선, ui/card_aim.gd).
+func body_meshes() -> Array[MeshInstance3D]:
+	var meshes: Array[MeshInstance3D] = []
+	if _model != null:
+		for node in _model.find_children("*", "MeshInstance3D", true, false):
+			if (node as MeshInstance3D).is_visible_in_tree(): meshes.append(node)
+	return meshes
+
+
 ## [요청 ②] 화면 이름표로 바꾼다(GameView 가 화면이 있을 때 켠다). 3D 글자·마이크 그림을 숨긴다.
 func use_screen_plate(on: bool) -> void:
 	screen_plate = on

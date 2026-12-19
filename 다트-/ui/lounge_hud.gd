@@ -11,7 +11,7 @@ extends CanvasLayer
 ##   가운데     조준점 + 충전 막대(다트·소품 던지기)
 ##   아래 가운데 키 안내 칩(키캡 + 할 일), 대기실이면 준비 현황(✓ 이름). 경기 중 카드 안내는 처음 몇 번만
 ##   가운데 위  라운드 점 + 남은 초(내 차례 = 크게) · 단계가 바뀌면 가운데 판 — ui/round_banner.gd
-##   오른쪽 아래 꺼내 든 카드 설명판(이름 · 한 줄 · [단위] 대상 [● 이름] [Tab] ··· [F]) — 글은 해요체(2026-12-03 사용자 결정)
+##   오른쪽 아래 꺼내 든 카드 설명판(이름 · 한 줄 · [단위] 대상 [● 이름] ··· [좌클릭]) — 글은 해요체(2026-12-03 사용자 결정)
 ##   화면 전체  장난 효과(인형에 얼굴 가림 · 가챠 먹물)
 ## 2026-11-28 조준 집중(상황별 UI): 좌클릭을 꾹 눌러 충전하는 동안 위 배너·효과 로그·킬로그·카드 그림·키 안내가 옅어지고
 ##   화면 가장자리가 살짝 어두워진다 → 다트판과 머신 표시창만 또렷하게 남는다. 손을 떼면 다시 돌아온다(_update_focus).
@@ -37,15 +37,9 @@ const DartFormula = preload("res://ui/dart_formula.gd")
 const MatchRoster = preload("res://ui/match_roster.gd")
 const TurnHud = preload("res://ui/turn_hud.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
-const CardGuide = preload("res://ui/card_guide_line.gd")
-const CardWorld = preload("res://game/match/card_world.gd")
-## [2026-12-18 유도선] 화면 밖 대상 화살촉이 멈추는 가장자리 여백(px, 높이 1080 기준) · 대상 고리 반지름(m) · 고리 점 수 ·
-## 선 끝이 가슴에서 비켜나는 몸 반 너비(m). 나(왼쪽 위 점수 줄) 고리는 TurnHud.GUIDE_RADIUS.
-const GUIDE_EDGE: float = 48.0
-const GUIDE_RING_STANDING: float = 0.42
-const GUIDE_RING_SEATED: float = 0.38
-const GUIDE_RING_POINTS: int = 36
-const GUIDE_BODY_HALF: float = 0.28
+const CardAim = preload("res://ui/card_aim.gd")
+## 조준점 아래 "좌클릭 → 민수 · 우클릭 → 나" 줄의 자리: 화면 가운데에서 아래로(px).
+const AIM_LABEL_BELOW: float = 56.0
 ## 경기 중 카드 고르기 키 안내를 보여 줄 횟수(카드를 꺼내 들 때마다 하나씩 준다).
 const CARD_HINT_TIMES: int = 3
 ## 카드 설명판: 화면 오른쪽·아래와의 거리 · 너비.
@@ -126,7 +120,6 @@ var _card_unit_timing: int = -1
 var _card_target: Label
 ## 대상 칩 앞에 그릴 자리 기호(이름 목록과 같은 ●▲■◆). -1 = 모두·조준·없음(기호 없음).
 var _card_target_seat: int = -1
-var _card_tab: Label
 var _card_use: Label
 const Reticle = preload("res://ui/aim_reticle.gd")
 var _reticle: Reticle
@@ -142,8 +135,8 @@ var _time: float = 0.0
 ## 조준 집중 정도(0 = 평소, 1 = 충전 중). 손 부채(game.gd)도 이 값을 읽어 아래로 비켜 준다.
 var _focus: float = 0.0
 var _vignette: TextureRect
-## Tab 으로 고른 PICK 카드 대상(peer ID).
-var _pick: int = 0
+## 마지막으로 들었던 카드 번호 — Q · 휠로 다시 들 때 이 카드부터(2026-12-19).
+var _last_slot: int = 0
 var _hint_toast: Label
 var _hint_toast_until: float = 0.0
 ## 내 차례 알림(2026-11-24 사용자 요청 "차례 표시 더 부각되게").
@@ -160,8 +153,8 @@ var _picker_card: int = -1
 ## 이 카드에 대해서는 이미 고르거나 닫았다 — 카드를 내렸다 다시 꺼낼 때까지 팝업을 다시 띄우지 않는다.
 ## (2026-11-25: 닫을 때 _picker_card 만 비워서 다음 프레임에 곧바로 다시 열리는 고리가 있었다.)
 var _picker_done: int = -1
-## F 로 팝업을 부른 구역 카드(-1 = 안 부름). 2026-11-26: Q·E 로 넘기다 구역 카드에 닿을 때마다 팝업이 떠서 불편하다
-## → 꺼내 들기만 해서는 안 뜨고, F 를 눌러야 뜬다.
+## 클릭으로 팝업을 부른 구역 카드(-1 = 안 부름). 2026-11-26: 넘기다 구역 카드에 닿을 때마다 팝업이 떠서 불편하다
+## → 꺼내 들기만 해서는 안 뜨고, 쓰려고 클릭해야 뜬다.
 var _picker_request: int = -1
 ## 칸을 사람이 직접 고른(Z·X 또는 팝업) 구역 카드. 규칙은 꺼내 드는 순간 무작위 칸을 기본값으로 넣으므로
 ## (round_rules.lift) 값만 보고는 "아직 안 골랐다"를 알 수 없어 따로 기억한다.
@@ -169,21 +162,25 @@ var _sector_confirmed: int = -1
 ## 팝업에서 칸을 고른 카드와 그 칸. 고른 칸이 상태로 돌아오면(손님은 한 박자 늦다) 그 카드를 바로 쓴다.
 var _use_after_pick: int = -1
 var _use_after_sector: int = -1
+## 칸을 고른 뒤 카드가 날아갈 사람(peer ID) — 클릭하던 순간에 겨눈 사람(우클릭이면 나).
+var _use_after_target: int = 0
 ## 값 고르기 두 칸(정밀 조정 +5/−5 · 홀짝 홀/짝).
 var _choice_picker: ChoicePicker
-## 꺼내 든 카드 → 대상 유도선(2026-12-18). HUD 배율이 걸리지 않게 _root 바깥, 맨 아래에 둔다.
-var _guide: CardGuide
+## 겨눈 사람 고르기와 금색 표시(2026-12-19). HUD 배율이 걸리지 않게 _root 바깥, 맨 아래에 둔다.
+var _aim: CardAim
+var _aim_label: Label
+var _aim_note: Label
 ## 구역 카드를 든 동안 조준점이 가리키는 과녁 칸(0~19, -1 = 과녁 칸이 아님). 2026-11-28 사용자 요청
-## "구역 고르는 HUD 가 불편하다" → 과녁의 칸을 조준하면 그 칸이 파랗게 켜지고 F 로 바로 쓴다(판 팝업 없이).
+## "구역 고르는 HUD 가 불편하다" → 과녁의 칸을 조준하면 그 칸이 파랗게 켜지고 클릭으로 바로 쓴다(판 팝업 없이).
 var aim_sector: int = -1
 
 
 func _ready() -> void:
 	layer = 10
-	_guide = CardGuide.new()
-	_guide.name = "CardGuide"
-	_guide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_guide)
+	_aim = CardAim.new()
+	_aim.name = "CardAim"
+	_aim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_aim)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -312,6 +309,12 @@ func _build_bottom() -> void:
 	_charge.size = Vector2(180, 10)
 	_root.add_child(_charge)
 	_build_card_panel()
+	_aim_label = Style.hud_label(_root, "", 22, Style.CREAM)
+	_aim_note = Style.hud_label(_root, "", 18, Style.GOLD)
+	for line: Label in [_aim_label, _aim_note]:
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.add_theme_constant_override("outline_size", 10)
+		line.visible = false
 	_hint_toast = Style.hud_label(_root, "", 20, Style.CREAM)
 	_hint_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_toast.visible = false
@@ -327,8 +330,8 @@ func _build_bottom() -> void:
 	_root.add_child(_ready_box)
 
 
-## 오른쪽 아래 카드 설명판(2026-12-03 HUD 시안): 이름 · 한 줄 효과 · [단위 기호] 대상 [● 이름] [Tab] ··· [F].
-## 대상 칩 색: 초록 = 나에게 이로움(내가 좋은 카드를 받거나 남이 나쁜 카드를 받음) · 빨강 = 나에게 손해 · 크림 = 모두.
+## 오른쪽 아래 카드 설명판(2026-12-03 HUD 시안): 이름 · 한 줄 효과 · [단위 기호] 대상 [● 이름] ··· [좌클릭].
+## 대상 칩 색: 금색 = 지금 빛나는 사람 · 과녁 · 크림 = 아직 안 겨눔 · 모두.
 func _build_card_panel() -> void:
 	_card_panel = PanelContainer.new()
 	_card_panel.add_theme_stylebox_override("panel", Style.flat(EffectIcons.PLATE, Color(0, 0, 0, 0), 0, 16, 26, 18))
@@ -358,15 +361,14 @@ func _build_card_panel() -> void:
 	_card_target.draw.connect(func() -> void:
 		if _card_target_seat >= 0:
 			EffectIcons.draw_seat_badge(_card_target, Vector2(TARGET_BADGE_LEFT, _card_target.size.y * 0.5), _card_target_seat, TARGET_BADGE_RADIUS))
-	_card_tab = _key_cap(chips, "Tab")
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chips.add_child(spacer)
-	_card_use = _key_cap(chips, "F")
+	_card_use = _key_cap(chips, "좌클릭")
 
 
-## 크림색 키캡 하나(설명판의 [Tab] · [F]).
+## 크림색 키캡 하나(설명판의 [좌클릭]).
 static func _key_cap(parent: Node, key: String) -> Label:
 	var cap := Style.label(parent, key, 17, Style.INK)
 	cap.add_theme_stylebox_override("normal", Style.card(Style.CREAM, Style.INK, Vector2(0, 2), 0, 7, 9))
@@ -375,7 +377,7 @@ static func _key_cap(parent: Node, key: String) -> Label:
 	return cap
 
 
-## 구역 고르기 팝업(2026-11-24 사용자 요청). 구역을 고르는 카드를 꺼내 들고 F 를 누르면 다트판을 띄운다(2026-11-26).
+## 구역 고르기 팝업(2026-11-24 사용자 요청). 구역을 고르는 카드를 꺼내 들고 클릭하면 다트판을 띄운다(2026-11-26).
 ## 예전 Z·X 로 넘기는 길은 그대로 둔다(홀짝·정밀 조정처럼 판이 필요 없는 카드가 쓴다).
 func _build_picker() -> void:
 	_picker = SectorPicker.new()
@@ -391,8 +393,8 @@ func _build_picker() -> void:
 	_root.add_child(_picker)
 
 
-## F 로 부른 구역 카드를 들고 있는 동안 팝업을 띄우고, 아니면 닫는다.
-## 팝업에서 고른 값이 상태로 돌아오면 그 카드를 바로 쓴다(F → 칸 고르기 → 끝).
+## 클릭으로 부른 구역 카드를 들고 있는 동안 팝업을 띄우고, 아니면 닫는다.
+## 팝업에서 고른 값이 상태로 돌아오면 그 카드를 바로 쓴다(클릭 → 칸 고르기 → 끝).
 func _update_picker(me: MatchPlayer) -> void:
 	if me == null or me.pending_card != _sector_confirmed:
 		_sector_confirmed = -1
@@ -400,12 +402,12 @@ func _update_picker(me: MatchPlayer) -> void:
 		_use_after_pick = -1
 	elif int(me.card_effects.get("choice", -1)) == _use_after_sector:
 		_use_after_pick = -1
-		use_lifted_card()
+		_send_use(me, _use_after_target)
 	var wants: int = -1
 	if me != null and me.pending_card >= 0 and me.pending_card == _picker_request and _picks_sector(me.pending_card):
 		wants = me.pending_card
 	if wants < 0:
-		# 카드를 넘기거나 내렸다 → 다음에 F 를 누르면 또 띄운다.
+		# 카드를 넘기거나 내렸다 → 다음에 클릭하면 또 띄운다.
 		_picker_request = -1
 		_picker_done = -1
 		_close_picker()
@@ -453,7 +455,7 @@ func _picks_sector(card_type: int) -> bool:
 	return str(Catalog.card(card_type).get("choice", "")) == "sector"
 
 
-## 꺼내 든 구역 카드의 칸을 아직 직접 고르지 않았다 → F 가 '쓰기' 대신 '구역 고르기'다.
+## 꺼내 든 구역 카드의 칸을 아직 직접 고르지 않았다 → 클릭이 '쓰기' 대신 '구역 고르기'다.
 func _needs_sector_pick(me: MatchPlayer) -> bool:
 	return me.pending_card >= 0 and _picks_sector(me.pending_card) and me.pending_card != _sector_confirmed
 
@@ -578,7 +580,10 @@ func _process(delta: float) -> void:
 	_feed.show_feed(state.feed, delta)
 	_feed.position = Vector2(width - EDGE - _feed.size.x, TOP + _room.size.y + (72 if _copy.visible else 14))
 	_update_cards(state, waiting, finished)
-	_update_guide(state, delta)
+	var holder: MatchPlayer = state.find_player(game.controller.local_peer_id)
+	_aim.game = game
+	_aim.refresh(holder.pending_card if _card_panel.visible else -1, delta)
+	_update_aim_label(state, holder, width, height)
 	# 라운드와 남은 시간은 위 배너 한 곳에 둔다.
 	_phase_title.visible = waiting
 	_phase_detail.visible = waiting
@@ -743,7 +748,7 @@ func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: 
 	else:
 		var active: MatchPlayer = state.active_player()
 		_phase_title.text = "%s의 다트" % (active.display_name if active != null else "대기")
-		_phase_detail.text = "%d발 남음 · 누구나 카드 사용\n효과는 지금 던지는 사람에게" % state.darts_left
+		_phase_detail.text = "%d발 남음 · 누구나 카드 사용\n겨눈 사람에게 · 우클릭은 나에게" % state.darts_left
 		limit = game.controller.config.turn_seconds
 		phase = "다트 라운드"
 		# 차례·남은 다트는 머신 LED·다트 창이 보여 준다(2026-12-03 HUD 시안 "정보마다 한 곳만"). 내 차례면 남은 초만 크게.
@@ -756,6 +761,7 @@ func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: 
 func _update_cards(state: MatchState, waiting: bool, finished: bool) -> void:
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	var holding: bool = me != null and me.pending_card >= 0
+	if holding: _last_slot = me.pending_slot
 	if holding and not _was_holding:
 		_card_hints_left = maxi(0, _card_hints_left - 1)
 	_was_holding = holding
@@ -765,85 +771,59 @@ func _update_cards(state: MatchState, waiting: bool, finished: bool) -> void:
 	if waiting or finished or me == null or not _card_phase(state): return
 	aim_sector = _aimed_sector(me)
 	if me.pending_card >= 0:
-		# 카드를 꺼내 들면 오른쪽 아래 설명판이 이름·대상·[F] 를 다 보여 준다 → 아래 키 안내는 숨긴다(겹침 방지).
+		# 카드를 꺼내 들면 오른쪽 아래 설명판이 이름·대상을 다 보여 준다.
 		_show_card_panel(me)
 
 
-## [2026-12-18 유도선] 꺼내 든 카드에서 걸릴 사람까지 점선(ui/card_guide_line.gd). 설명판이 떠 있을 때만, 좌클릭 충전 중에는 옅어져 숨는다.
-func _update_guide(state: MatchState, delta: float) -> void:
-	var quad := PackedVector2Array()
-	var targets: Array = []
-	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
-	var card: Node3D = game.lifted_card() if _card_panel.visible and me != null and me.pending_card >= 0 else null
-	var camera: Camera3D = game.camera
-	if card != null and camera != null:
-		for corner in card.face_corners():
-			quad.append(camera.unproject_position(corner))
-		var start: Vector2 = CardGuide.start_point(quad)
-		for peer in _guide_peers(state, me):
-			var target: Dictionary = _guide_target(peer, me, camera, start)
-			if not target.is_empty(): targets.append(target)
-	_guide.refresh(quad, targets, 1.0 - _focus, delta)
-	var mine: bool = false
-	for target: Dictionary in targets:
-		if int(target.key) == game.controller.local_peer_id: mine = true
-	_turns.show_guide_ring(game.controller.local_peer_id if mine and _focus < 0.5 else 0)
+## 조준점 아래 한 줄: 지금 클릭하면 카드가 어디로 가는가. 둘째 줄 = 언제 켜지는가 · 못 쓰는 이유(빨강).
+func _update_aim_label(state: MatchState, me: MatchPlayer, width: float, height: float) -> void:
+	_aim_label.visible = _card_panel.visible and not _picker.visible
+	_aim_note.visible = _aim_label.visible
+	if not _aim_label.visible: return
+	var target: int = _click_target(me, false)
+	_aim_label.text = _aim_text(state, me, target)
+	# 겨눈 사람이 없으면 우클릭(나)이 언제 켜지는지 알려 준다.
+	var told: int = target if target != 0 or Catalog.reach(me.pending_card) == Catalog.Reach.OTHERS else me.peer_id
+	var blocked: String = _blocked_card_reason(me, told) if told != 0 else ""
+	_aim_note.text = blocked.get_slice(" · 다른 카드", 0) if not blocked.is_empty() else start_note(state, me.pending_card, told, me.peer_id)
+	_aim_note.add_theme_color_override("font_color", Style.GOLD if blocked.is_empty() else Style.PINK)
+	for line: Label in [_aim_label, _aim_note]:
+		line.size = Vector2.ZERO
+		line.position = Vector2((width - line.get_combined_minimum_size().x) * 0.5, height * 0.5 + AIM_LABEL_BELOW + (30.0 if line == _aim_note else 0.0))
 
 
-## 유도선이 갈 사람들: 무효 = 없음, 모두 = 나까지 전원, 겨누는 카드 = 지금 조준선에 걸린 사람, 나머지 = 설명판 대상 칩과 같은 사람.
-func _guide_peers(state: MatchState, me: MatchPlayer) -> Array[int]:
-	var peers: Array[int] = []
-	var card: Dictionary = Catalog.card(me.pending_card)
-	if str(card.effect) == "nullify":
-		return peers
-	if int(card.target) == Catalog.Target.ALL:
-		for player in state.players: peers.append(player.peer_id)
-		return peers
-	if bool(card.get("aim", false)):
-		var caster: PlayerView = game.actors.get(me.peer_id)
-		if caster != null and game.card_world != null:
-			var aimed: PlayerView = game.card_world.aimed_player(caster, caster.eye_position(), CardWorld.look_direction(caster))
-			if aimed != null: peers.append(aimed.peer_id)
-		return peers
-	var who: MatchPlayer = _target_player(state, me)
-	if who != null: peers.append(who.peer_id)
-	return peers
+func _aim_text(state: MatchState, me: MatchPlayer, target: int) -> String:
+	match Catalog.reach(me.pending_card):
+		Catalog.Reach.NONE: return "클릭 → 쓰기"
+		Catalog.Reach.BOARD:
+			if not _picks_sector(me.pending_card): return "클릭 → 과녁"
+			return "클릭 → %d번 칸" % _board_numbers()[aim_sector] if aim_sector >= 0 else "클릭 → 구역 고르기"
+	var aimed: MatchPlayer = state.find_player(target)
+	var left: String = "좌클릭 → %s" % aimed.display_name if aimed != null else "사람을 겨누고 좌클릭"
+	# 소품을 들고 있으면 우클릭은 소품 던지기다.
+	var throwing_prop: bool = game.lounge != null and game.lounge.held(me.peer_id) >= 0
+	if Catalog.reach(me.pending_card) == Catalog.Reach.OTHERS or throwing_prop: return left
+	return left + "  ·  우클릭 → 나"
 
 
-## 한 사람의 선 끝 · 고리(화면 좌표). 나 = 왼쪽 위 점수 줄의 내 자리 표시, 화면 밖 = 가장자리 + 화살촉. 못 그리면 빈 사전.
-func _guide_target(peer: int, me: MatchPlayer, camera: Camera3D, start: Vector2) -> Dictionary:
-	var extent: Vector2 = get_viewport().get_visible_rect().size
-	var unit: float = extent.y / 1080.0
-	if peer == me.peer_id:
-		var badge: Vector2 = _turns.row_badge(peer)
-		if not badge.is_finite(): return {}
-		# 선은 점수 판 밑으로 들어가고, 고리는 TurnHud 가 판 위에 그린다(show_guide_ring).
-		var radius: float = TurnHud.GUIDE_RADIUS * Preferences.ui_scale
-		return {"key": peer, "end": badge + (start - badge).normalized() * (radius + 6.0 * unit), "edge": false}
-	var actor: PlayerView = game.actors.get(peer)
-	if actor == null or not actor.visible: return {}
-	var body: float = actor.body_scale
-	var chest: Vector3 = actor.eye_position() - Vector3.UP * 0.35 * body if actor.seated else actor.global_position + Vector3.UP * 1.1 * body
-	var area := Rect2(Vector2.ZERO, extent).grow(-GUIDE_EDGE * unit)
-	var point: Vector2 = camera.unproject_position(chest)
-	if camera.is_position_behind(chest) or not area.has_point(point):
-		# 화면 밖: 카메라 기준 좌우 · 위아래 방향으로 가장자리까지(뒤에 있으면 주로 좌우를 가리킨다).
-		var local: Vector3 = camera.global_transform.affine_inverse() * chest
-		var toward := Vector2(local.x, -local.y * (0.3 if local.z > 0.0 else 1.0))
-		if local.z < 0.0: toward = point - area.get_center()
-		return {"key": peer, "end": CardGuide.edge_point(area, toward), "edge": true}
-	var half: float = camera.unproject_position(chest + camera.global_basis.x * GUIDE_BODY_HALF * body).distance_to(point)
-	var center: Vector3 = actor.global_position + Vector3.UP * (CharacterRig.HIP_HEIGHT * body if actor.seated else 0.02)
-	var radius: float = (GUIDE_RING_SEATED if actor.seated else GUIDE_RING_STANDING) * body
-	var ring := PackedVector2Array()
-	for index in range(GUIDE_RING_POINTS):
-		var angle: float = TAU * index / GUIDE_RING_POINTS
-		var spot: Vector3 = center + Vector3(cos(angle), 0.0, sin(angle)) * radius
-		if camera.is_position_behind(spot):
-			ring.clear()
-			break
-		ring.append(camera.unproject_position(spot))
-	return {"key": peer, "end": point + (start - point).normalized() * half, "ring": ring, "edge": false}
+## 이 카드를 target 에게 쓰면 언제 켜지는가. 바로 끝나는 카드 · 라운드 카드 · 과녁 카드는 빈 글자(늘 바로다).
+static func start_note(state: MatchState, type: int, target: int, me: int) -> String:
+	var who: MatchPlayer = state.find_player(target)
+	var waits: bool = int(Catalog.card(type).timing) in [Catalog.Timing.TURN, Catalog.Timing.NEXT_DART] or str(Catalog.card(type).effect) == "retry"
+	if who == null or not waits or Catalog.reach(type) in [Catalog.Reach.BOARD, Catalog.Reach.NONE]: return ""
+	var order: int = state.players.find(who)
+	if order == state.turn_index: return "지금 바로 시작"
+	var name: String = "나" if target == me else who.display_name
+	if order < state.turn_index: return "%s 이번 라운드에 이미 던졌어요 · 효과 없음" % ("나는" if target == me else name + " ·")
+	return "내 차례에 시작" if target == me else "%s 차례에 시작" % name
+
+
+## 클릭하면 카드가 날아갈 사람(peer ID, 0 = 아무도 안 겨눔). 과녁 카드 = 지금 던지는 사람, 대상 없는 카드 = 나(방장은 보지 않는다).
+func _click_target(me: MatchPlayer, on_self: bool) -> int:
+	match Catalog.reach(me.pending_card):
+		Catalog.Reach.BOARD: return game.controller.state.active_player().peer_id
+		Catalog.Reach.NONE: return me.peer_id
+	return me.peer_id if on_self else _aim.target
 
 
 ## 카드를 쓸 수 있는 때 = 다트 턴(조준·비행). 2026-10-31부터 따로 카드 턴은 없다.
@@ -851,63 +831,13 @@ static func _card_phase(state: MatchState) -> bool:
 	return state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT]
 
 
-## Tab 이 대상 바꾸기인지: PICK 카드(이속 감소·왕머리 등)를 꺼내 들었고 고를 사람이 둘 이상일 때만.
-## 아니면 Tab = 플레이어 목록(ui/player_list.gd).
-func tab_picks_target() -> bool:
-	if game == null or not _card_phase(game.controller.state): return false
-	var state: MatchState = game.controller.state
-	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
-	if me == null or me.pending_card < 0: return false
-	return int(Catalog.card(me.pending_card).target) == Catalog.Target.PICK and _pick_targets(state, me).size() >= 2
-
-
-## PICK 카드 대상 후보 = 나 말고 모두. 처음 고른 사람은 지금 던지는 사람(내가 던지는 중이면 첫 사람).
-## 나도 고를 수 있는 카드(왕머리 — 카드 목록 "pick_self")는 맨 끝에 나를 붙인다(2026-11-28).
-func _pick_targets(state: MatchState, me: MatchPlayer) -> Array[int]:
-	var ids: Array[int] = []
-	var active: MatchPlayer = state.active_player()
-	if active != null and active.peer_id != me.peer_id: ids.append(active.peer_id)
-	for player in state.players:
-		if player.peer_id != me.peer_id and not ids.has(player.peer_id): ids.append(player.peer_id)
-	if me.pending_card >= 0 and bool(Catalog.card(me.pending_card).get("pick_self", false)): ids.append(me.peer_id)
-	return ids
-
-
-func _pick_target(state: MatchState, me: MatchPlayer) -> int:
-	var ids: Array[int] = _pick_targets(state, me)
-	if ids.is_empty(): return 0
-	if not ids.has(_pick): _pick = ids[0]
-	return _pick
-
-
-## 꺼내 든 카드가 걸릴 사람(설명판 "대상" 칩). PICK 은 Tab 으로 고른 사람, 무효·모두 카드는 "모두",
-## 겨누는 카드는 "조준", 나머지는 누가 쓰든 지금 던지는 사람이다.
+## 꺼내 든 카드가 날아갈 곳(설명판 "대상" 칩).
 func _target_label(state: MatchState, me: MatchPlayer) -> String:
-	var card: Dictionary = Catalog.card(me.pending_card)
-	if str(card.effect) == "nullify" or int(card.target) == Catalog.Target.ALL: return "모두"
-	if bool(card.get("aim", false)): return "조준"
-	var who: MatchPlayer = _target_player(state, me)
-	if who == null: return "없음"
-	return "나" if who == me else who.display_name
-
-
-## 대상이 한 사람이면 그 사람(모두·조준 카드는 null).
-func _target_player(state: MatchState, me: MatchPlayer) -> MatchPlayer:
-	var card: Dictionary = Catalog.card(me.pending_card)
-	if str(card.effect) == "nullify" or int(card.target) == Catalog.Target.ALL or bool(card.get("aim", false)): return null
-	if int(card.target) == Catalog.Target.CASTER: return me
-	if int(card.target) == Catalog.Target.PICK:
-		var picked: int = _pick_target(state, me)
-		return state.find_player(picked) if picked != 0 else null
-	return state.active_player()
-
-
-## 대상 칩 색: 초록 = 나에게 이로움 · 빨강 = 나에게 손해 · 크림 = 모두에게.
-func _target_color(state: MatchState, me: MatchPlayer, label: String) -> Color:
-	var card: Dictionary = Catalog.card(me.pending_card)
-	if label == "모두" or label == "없음": return Style.CREAM
-	if bool(card.get("aim", false)): return EffectIcons.GREEN
-	return EffectIcons.GREEN if (label == "나") == Catalog.helps_target(me.pending_card) else EffectIcons.BAD
+	match Catalog.reach(me.pending_card):
+		Catalog.Reach.BOARD: return "과녁"
+		Catalog.Reach.NONE: return "무작위" if str(Catalog.card(me.pending_card).effect) == "random_card" else "모두"
+	var who: MatchPlayer = state.find_player(_aim.target)
+	return who.display_name if who != null else "겨눈 사람"
 
 
 func _show_card_panel(me: MatchPlayer) -> void:
@@ -921,8 +851,8 @@ func _show_card_panel(me: MatchPlayer) -> void:
 		_card_unit.queue_redraw()
 	_card_unit.visible = timing != Catalog.Timing.INSTANT
 	var label: String = _target_label(state, me)
-	var color: Color = _target_color(state, me, label)
-	var who: MatchPlayer = _target_player(state, me)
+	var who: MatchPlayer = state.find_player(_aim.target)
+	var color: Color = Style.GOLD if who != null or Catalog.reach(type) == Catalog.Reach.BOARD else Style.CREAM
 	var seat: int = who.seat if who != null else -1
 	_card_target.text = label
 	var chip: StyleBoxFlat = Style.flat(Color(color, 0.24), color, 2, 15, 12, 2)
@@ -931,22 +861,14 @@ func _show_card_panel(me: MatchPlayer) -> void:
 	if seat != _card_target_seat:
 		_card_target_seat = seat
 		_card_target.queue_redraw()
-	# 대상 칩 바로 옆 [Tab] 은 정말 바꿀 수 있을 때만(고를 사람이 한 명뿐이면 Tab 은 플레이어 목록이다, 2026-11-27).
-	_card_tab.visible = tab_picks_target()
-	_card_use.text = OS.get_keycode_string(Preferences.interact_key)
-	# 한 줄 효과 자리에 막힌 이유(빨강)를 대신 쓴다. 막혔으면 [F] 도 흐리게.
-	var blocked: String = _blocked_card_reason(me)
-	_card_line.text = Catalog.short_text(type) if blocked.is_empty() else blocked.replace(" · 다른 카드를 선택하세요", "")
-	_card_line.add_theme_color_override("font_color", EffectIcons.SOFT if blocked.is_empty() else Style.PINK)
-	_card_use.modulate.a = 1.0 if blocked.is_empty() else 0.35
+	_card_line.text = Catalog.short_text(type)
 	_choice_label.visible = false
 	var choice_kind: String = str(Catalog.card(type).get("choice", ""))
 	var choice: int = int(me.card_effects.get("choice", -1))
 	if choice_kind in ["adjust", "parity"]:
 		# 두 값 카드는 화면 아래 가운데 큰 두 칸(ChoicePicker)이 보여 준다.
 		_choice_picker.visible = true
-		var use_key: String = OS.get_keycode_string(Preferences.interact_key)
-		_choice_picker.show_choice(choice_options(type), choice, "Z · X" if choice < 0 else "%s 쓰기" % use_key)
+		_choice_picker.show_choice(choice_options(type), choice, "Z · X 로 고르기")
 	elif choice_kind == "sector":
 		var board: Array[int] = _board_numbers()
 		_choice_label.visible = true
@@ -958,22 +880,16 @@ func _show_card_panel(me: MatchPlayer) -> void:
 			_choice_label.text = "◎ 과녁 칸 조준"
 
 
-func _blocked_card_reason(me: MatchPlayer) -> String:
-	if me.pending_card >= 0 and str(Catalog.card(me.pending_card).effect) == "retry":
-		if bool(me.card_effects.get("retry_used", false)): return "재도전은 경기당 한 번만 쓸 수 있어요"
-		if game.controller.state.active_player() != me: return "내 차례에 쓰는 카드예요"
-	if me.pending_card >= 0 and Catalog.card(me.pending_card).has("choice"):
-		if game.controller.state.phase != MatchState.Phase.AIMING: return "던지기 전에 쓰는 카드예요"
-		if int(me.card_effects.get("choice", -1)) < 0: return "Z 또는 X 로 값을 먼저 고르세요"
+## 든 카드를 target(peer ID)에게 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). 방장(MatchCards._use)과 같은 조건이다.
+func _blocked_card_reason(me: MatchPlayer, target: int) -> String:
 	var state: MatchState = game.controller.state
-	var active: MatchPlayer = state.active_player()
-	if active == null or me.pending_card < 0: return ""
-	var kind: int = int(Catalog.card(me.pending_card).target)
-	var picked: int = _pick_target(state, me) if kind == Catalog.Target.PICK else 0
-	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, picked, game.controller.card_test_active)
-	if not context.is_empty(): return context + " · 다른 카드를 선택하세요"
-	# 효과가 걸릴 사람의 지금 효과로 중복을 본다(나 = 카드 사용자 카드, 고른 사람 = PICK, 나머지 = 던지는 사람).
-	var aimed: MatchPlayer = me if kind == Catalog.Target.CASTER else (state.find_player(picked) if kind == Catalog.Target.PICK else active)
+	if me.pending_card < 0 or state.active_player() == null: return ""
+	if str(Catalog.card(me.pending_card).effect) == "retry" and bool(me.card_effects.get("retry_used", false)):
+		return "재도전은 경기당 한 번만 쓸 수 있어요"
+	if Catalog.card(me.pending_card).has("choice") and int(me.card_effects.get("choice", -1)) < 0: return "Z 또는 X 로 값을 먼저 고르세요"
+	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, target)
+	if not context.is_empty(): return context
+	var aimed: MatchPlayer = state.find_player(target)
 	return MatchCards.duplicate_reason(me.pending_card, aimed.card_effects if aimed != null else {}, me.peer_id)
 
 
@@ -1177,26 +1093,26 @@ func _prompt_for(focus: Dictionary) -> Array:
 		if lounge.objects[index].kind in lounge.DRINKS: pairs.push_front(["좌클릭", "한 모금"])
 		if lounge.objects[index].kind == "capsule": pairs.push_front(["좌클릭", "내가 열어 보기"])
 		return pairs
-	# 키 배치(2026-10-31 저녁 정리): 카드 = Q·E 로 꺼내고 F 로 쓴다 · 앉으면 A·D 엿보기 · Space 일어서기 · T 감정표현.
-	# 카드 칩은 다트 턴(카드를 쓸 수 있을 때)에만 보인다. 꺼내 든 카드가 있으면 F 가 카드 쓰기다.
+	# 키 배치(2026-12-19): 카드 = 휠로 꺼내고 좌클릭(겨눈 사람) · 우클릭(나), Q = 카드 ↔ 다트 · 앉으면 A·D 엿보기 · Space 일어서기 · T 감정표현.
+	# 카드 칩은 다트 턴(카드를 쓸 수 있을 때)에만 보인다.
 	var state: MatchState = game.controller.state
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
-	# 2026-12-03 HUD 시안: 카드를 든 동안은 설명판의 [F] 가 안내다. 카드 고르기 안내는 처음 몇 번만(CARD_HINT_TIMES).
+	# 2026-12-03 HUD 시안: 카드를 든 동안은 조준점 아래 줄(_update_aim_label)이 안내다. 카드 고르기 안내는 처음 몇 번만(CARD_HINT_TIMES).
 	var card_keys: Array = []
 	if me != null and _card_phase(state) and not me.hand.is_empty() and me.pending_card < 0 and _card_hints_left > 0:
 		card_keys = [["휠", "카드 고르기"]]
 	# [2026-12-17 고친 뒤 — 첫 판 안내(설문 A·B·D·F 가 처음에 헤맸다)] 첫 FIRST_GUIDE_ROUNDS 라운드 동안
-	# 좌클릭이 지금 무엇인지 앞에 붙인다: 내 차례(방해 시간 뒤) = 다트 · 남의 차례 · 방해 시간 = 카드.
-	if me != null and _card_phase(state) and state.round_number <= FIRST_GUIDE_ROUNDS and state.punish_target == 0:
+	# 내 차례에 다트를 들고 있으면 좌클릭 = 다트 던지기라고 앞에 붙인다.
+	if me != null and _card_phase(state) and me.pending_card >= 0:
+		card_keys = [["Q", "다트 들기" if state.active_player() == me else "카드 내리기"]]
+	elif me != null and _card_phase(state) and state.round_number <= FIRST_GUIDE_ROUNDS and state.punish_target == 0:
 		var throwing: bool = state.active_player() == me and game.controller.disrupt_left() <= 0.0
-		card_keys = [["좌클릭", "다트 던지기" if throwing else "카드 쓰기"]] + card_keys
+		if throwing: card_keys = [["좌클릭", "다트 던지기"]] + card_keys
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
-	# 카드를 들고 있으면 F 는 카드 쓰기라 "착석" 칩은 뺀다(한 키에 두 안내가 겹치지 않게).
 	# 2026-11-30 사용자 요청: 늘 떠 있으면 시선을 뺏는다 → 내 의자 옆(앉을 수 있을 때)에서만 띄운다.
 	# 기계·소품·꾸미기 방은 가까이 가면 위의 focus 안내가 따로 뜬다.
-	var holding_card: bool = me != null and me.pending_card >= 0 and _card_phase(state)
-	var interact: Array = [[key, "착석"]] if not holding_card and game.can_sit(game.controller.local_peer_id) else []
+	var interact: Array = [[key, "착석"]] if game.can_sit(game.controller.local_peer_id) else []
 	# 남은 다트는 다트 창이 보여 준다(2026-12-03 HUD 시안) — 던질 수 있을 때는 카드 안내만.
 	if game.can_throw_from(game.controller.local_peer_id) and me != null and me.darts > 0:
 		return card_keys
@@ -1214,13 +1130,13 @@ func _voice_keys() -> Array:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# 마우스 휠로도 손패를 넘긴다(2026-11-25 사용자 요청). Q·E 와 같은 동작이다.
+	# 휠 = 카드 고르기(다트를 들고 있었으면 바로 카드를 든다, 2026-12-19). 다트를 당기는 동안은 잠근다.
 	# F5 에서 휠을 쓰는 곳이 여기뿐이라 다른 조작과 부딪히지 않는다.
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var wheel: int = (event as InputEventMouseButton).button_index
 		if wheel in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var state_now: MatchState = game.controller.state
-			if not _card_phase(state_now): return
+			if not _card_phase(state_now) or game.throw_input.charging: return
 			var holder: MatchPlayer = state_now.find_player(game.controller.local_peer_id)
 			if holder == null: return
 			_browse_card(holder, -1 if wheel == MOUSE_BUTTON_WHEEL_UP else 1)
@@ -1232,7 +1148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_key_hints()
 		get_viewport().set_input_as_handled()
 		return
-	if not _card_phase(state): return
+	if not _card_phase(state) or game.throw_input.charging: return
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	if me == null: return
 	if event.keycode >= KEY_1 and event.keycode <= KEY_7:
@@ -1242,77 +1158,101 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.keycode in [KEY_Z, KEY_X]:
 		_cycle_choice(me, -1 if event.keycode == KEY_Z else 1)
 		get_viewport().set_input_as_handled()
-	elif event.keycode in [KEY_Q, KEY_E]:
-		_browse_card(me, -1 if event.keycode == KEY_Q else 1)
+	elif event.keycode == KEY_Q:
+		_toggle_card(me)
 		get_viewport().set_input_as_handled()
-	elif event.keycode == KEY_TAB and tab_picks_target():
-		# 대상을 고르는 건 PICK 카드뿐이다. 나머지 카드는 언제나 지금 던지는 사람에게 걸린다(무효는 판 전체).
-		# 고를 사람이 둘 이상일 때만 Tab 이 대상 바꾸기다. 그 밖의 Tab 은 플레이어 목록(ui/player_list.gd, 2026-11-01).
-		var picks: Array[int] = _pick_targets(state, me)
-		_pick = picks[(picks.find(_pick_target(state, me)) + 1) % picks.size()]
-		get_viewport().set_input_as_handled()
-	elif event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-		# Enter 는 예전 습관용 예비 키로만 남긴다(화면 안내는 F).
-		use_lifted_card()
 
 
-## 꺼내 든 카드를 쓴다(F · Enter). 다트 턴이 아니거나 든 카드가 없으면 false → GameView 가 F 를 착석·기계로 넘긴다.
-## PICK 카드는 Tab 으로 고른 사람에게, 나머지는 지금 던지는 사람에게 건다(무효는 대상 없이 판 전체).
-func use_lifted_card() -> bool:
+## Q = 이전으로 돌아가기: 카드를 들고 있으면 내리고(내 차례면 다트가 다시 올라온다), 아니면 마지막에 든 카드를 다시 든다.
+func _toggle_card(me: MatchPlayer) -> void:
+	if me.pending_card >= 0:
+		game.controller.request_card("lower", 0)
+	elif not me.hand.is_empty():
+		game.controller.request_card("select", clampi(_last_slot, 0, me.hand.size() - 1))
+
+
+## 꺼내 든 카드를 쓴다. 좌클릭(on_self = false) = 겨눈 사람에게, 우클릭 = 나에게. 과녁 카드 · 대상 없는 카드는 어느 쪽이든 같다.
+## 다트 턴이 아니거나 든 카드가 없으면 false. 못 쓰면 이유를 잠깐 띄우고 카드는 손에 남는다.
+func use_lifted_card(on_self: bool = false) -> bool:
 	if game == null: return false
 	var state: MatchState = game.controller.state
 	if not _card_phase(state): return false
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	if me == null or me.pending_card < 0: return false
-	if not _blocked_card_reason(me).is_empty(): return true
-	# 구역 카드: 과녁의 칸을 조준하고 있으면 그 칸으로 바로 쓴다(값이 상태로 돌아오면 _update_picker 가 이 함수를 다시 불러 쓴다).
-	# 이미 그 칸이 상태에 들어와 있으면 다시 보내지 않고 아래로 내려가 쓴다 — 안 그러면 보내기만 되풀이한다.
-	var aimed_ready: bool = me.pending_card == _sector_confirmed and int(me.card_effects.get("choice", -1)) == aim_sector
-	if _picks_sector(me.pending_card) and aim_sector >= 0 and not aimed_ready:
+	var target: int = _click_target(me, on_self)
+	var sector_card: bool = _picks_sector(me.pending_card)
+	var on_person: bool = Catalog.reach(me.pending_card) == Catalog.Reach.ANYONE
+	if target == 0:
+		if sector_card and aim_sector >= 0:
+			# 사람에게 쓰는 구역 카드(더블 오어 낫싱): 과녁을 겨누고 누르면 칸만 고른다 → 이어서 사람을 겨누고 쓴다.
+			game.controller.request_card("choice", aim_sector)
+			_sector_confirmed = me.pending_card
+			_toast("%d번 칸 · 이제 쓸 사람을 겨누세요" % _board_numbers()[aim_sector])
+		else:
+			_toast("쓸 사람을 겨누고 누르세요")
+		return true
+	var blocked: String = _blocked_card_reason(me, target)
+	if not blocked.is_empty():
+		_toast(blocked)
+		return true
+	# 구역 카드: 과녁의 칸을 조준하고 있으면 그 칸으로 바로 쓴다(값이 상태로 돌아오면 _update_picker 가 이어서 쓴다).
+	var chosen: bool = me.pending_card == _sector_confirmed and (on_person or int(me.card_effects.get("choice", -1)) == aim_sector)
+	if sector_card and aim_sector >= 0 and not chosen:
 		game.controller.request_card("choice", aim_sector)
 		_sector_confirmed = me.pending_card
 		_use_after_pick = me.pending_card
 		_use_after_sector = aim_sector
+		_use_after_target = target
 		return true
-	# 조준한 칸이 없으면 F 로 판 팝업을 띄운다(칸을 고르면 _update_picker 가 이어서 쓴다).
-	# 막힌 카드(발사 뒤·이미 적용 중)는 위에서 걸러 팝업부터 뜨지 않게 한다.
+	# 조준한 칸이 없으면 판 팝업을 띄운다(칸을 고르면 _update_picker 가 이어서 쓴다).
 	if _needs_sector_pick(me):
 		_picker_request = me.pending_card
+		_use_after_target = target
 		return true
-	var kind: int = int(Catalog.card(me.pending_card).target)
-	var active: MatchPlayer = state.active_player()
-	var value: int = active.peer_id if active != null else 0
-	if kind == Catalog.Target.PICK: value = _pick_target(state, me)
-	game.controller.request_card("use", value)
+	_send_use(me, target)
 	return true
 
 
-## [2026-12-17 고친 뒤] 남의 차례 좌클릭(GameView): 꺼내 든 카드가 있으면 쓴다. 없으면 "휠로 카드 고르기" 를 잠깐 띄운다.
-## 다트 단계가 아니면 false(좌클릭은 원래 하던 일 — 마우스 잡기 등 — 로 넘어간다).
-func click_card() -> bool:
+func _send_use(me: MatchPlayer, target: int) -> void:
+	var blocked: String = _blocked_card_reason(me, target)
+	if not blocked.is_empty():
+		_toast(blocked)
+		return
+	# 다음에 들 카드가 같은 종류여도 칸은 새로 고른다.
+	_sector_confirmed = -1
+	game.controller.request_card("use", target)
+
+
+## 좌클릭 · 우클릭(GameView — 다트를 당길 수 있는 동안은 투척 입력이 먼저 받는다): 든 카드가 있으면 쓴다.
+## 좌클릭인데 든 카드가 없으면 "휠로 카드 고르기" 를 잠깐 띄운다. 할 일이 없으면 false.
+func click_card(on_self: bool = false) -> bool:
 	if game == null: return false
 	var state: MatchState = game.controller.state
 	if not _card_phase(state): return false
-	if use_lifted_card(): return true
+	if use_lifted_card(on_self): return true
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
-	if me == null or me.hand.is_empty(): return false
-	_hint_toast.text = "휠로 카드 고르기"
-	_hint_toast_until = _time + HINT_TOAST_SECONDS
+	if on_self or me == null or me.hand.is_empty(): return false
+	_toast("휠로 카드 고르기")
 	return true
+
+
+func _toast(text: String) -> void:
+	_hint_toast.text = text
+	_hint_toast.reset_size()
+	_hint_toast_until = _time + HINT_TOAST_SECONDS
 
 
 ## N 키: 키 안내 칩·카드 쓰는 법 한 줄을 숨기거나 다시 보인다(저장 — 다음 판에도 그대로). 잠깐 알림을 띄운다.
 func toggle_key_hints() -> void:
 	Preferences.show_key_hints = not Preferences.show_key_hints
 	Preferences.save()
-	_hint_toast.text = "키 안내 보이기 · N 으로 숨기기" if Preferences.show_key_hints else "키 안내 숨김 · N 으로 다시 보기"
-	_hint_toast_until = _time + HINT_TOAST_SECONDS
+	_toast("키 안내 보이기 · N 으로 숨기기" if Preferences.show_key_hints else "키 안내 숨김 · N 으로 다시 보기")
 
 
-## Q(-1)·E(+1): 손패를 왼쪽·오른쪽으로 넘기며 꺼내 든다. 끝에서는 반대쪽 끝으로 돈다. 아무것도 안 들었으면 E = 첫 장, Q = 마지막 장.
+## 휠: 손패를 왼쪽(-1)·오른쪽(+1)으로 넘기며 꺼내 든다. 끝에서는 반대쪽 끝으로 돈다. 아무것도 안 들었으면 마지막에 든 카드부터.
 func _browse_card(me: MatchPlayer, step: int) -> void:
 	if me.hand.is_empty(): return
-	var index: int = (0 if step > 0 else me.hand.size() - 1) if me.pending_slot < 0 else posmod(me.pending_slot + step, me.hand.size())
+	var index: int = clampi(_last_slot, 0, me.hand.size() - 1) if me.pending_slot < 0 else posmod(me.pending_slot + step, me.hand.size())
 	game.controller.request_card("select", index)
 
 
@@ -1335,5 +1275,5 @@ func _cycle_choice(me: MatchPlayer, step: int) -> void:
 	# 두 값 카드는 넘기기가 아니라 바로 고르기다: Z = 왼쪽 칸(+5 · 홀), X = 오른쪽 칸(−5 · 짝) — 화면 두 칸 아래 키캡과 같다.
 	if two_way: chosen = 0 if step < 0 else 1
 	game.controller.request_card("choice", chosen)
-	# Z·X 로 직접 골랐으면 F 는 팝업 없이 바로 쓴다.
+	# Z·X 로 직접 골랐으면 클릭은 팝업 없이 바로 쓴다.
 	_sector_confirmed = me.pending_card

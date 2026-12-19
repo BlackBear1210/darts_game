@@ -62,7 +62,7 @@ const EFFECT_DEFAULTS := {
 	"spin": false, "split": false, "vertical": false, "horizontal": false, "move": false, "large": false,
 	"dizzy": 0.0, "reverse_axes": Vector2.ONE, "body_reward": false, "hit_penalty": 0, "marked_sector": -1,
 	"move_scale": 1.0, "body_scale": 1.0, "head_scale": 1.0, "voice_pitch": 1.0, "board_scale": 1.0, "ring_scale": 1.0,
-	"mute": false, "repeat": false, "pierce": false, "rubber": false, "card_throw": false, "blackout": false,
+	"mute": false, "repeat": false, "pierce": false, "rubber": false, "blackout": false,
 	"hiccup": false, "outbody": false, "telescope": false, "oneshot": false,
 	"active_kinds": [], "active_mods": [], "details": [], "used_cards": [], "effect_icons": [],
 	"choice": -1, "retry_used": false, "extra_turn": false, "nullify_ready": false, "repeat_ready": false,

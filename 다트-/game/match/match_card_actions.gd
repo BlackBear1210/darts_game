@@ -18,6 +18,10 @@ const TIMER_FLOOR: float = 3.0
 
 ## 소유자 MatchCards가 방을 나가거나 새 판을 시작하면 이전 손패까지 함께 해제되어야 한다.
 var _owner: WeakRef
+## 나에게 못 쓰는 카드를 우클릭으로 나에게 쓰려 할 때의 글(2026-12-19 사용자 문구).
+const SELF_BLOCKED: String = "자신에게 사용할 수 없는 카드입니다"
+## 기다리는 사람에게 쓴 타이머 감소(peer ID, 겹친 만큼 여러 번). 그 사람 차례가 열릴 때 take_timer_cut 으로 꺼내고 라운드가 바뀌면 지운다.
+var timer_cuts: Array[int] = []
 ## 다음 차례를 건너뛸 사람(peer ID). 점프 카드가 넣고 MatchController._begin_turn 이 take_skip 으로 꺼낸다.
 var skips: Array[int] = []
 var _random := RandomNumberGenerator.new()
@@ -28,9 +32,9 @@ func _init(owner) -> void:
 	_random.randomize()
 
 
-## 이 카드를 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). caster = 쓰는 사람, target = Tab 으로 고른 사람(PICK 카드만).
-## any_turn = 차례 제한을 보지 않는다(개발자 카드 · 혼자 카드 시험 — 나 혼자 던지므로 남에게 카드도 나에게 걸어 본다, 2026-12-17).
-static func context_problem(type: int, caster: int, state: MatchState, target: int = 0, any_turn: bool = false) -> String:
+## 이 카드를 target 에게 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). caster = 쓰는 사람, target = 카드가 날아갈 사람(0 = 대상 없음).
+## [2026-12-19 카드 새 조작] 차례 제한은 없다 — 누구 차례든 누구에게나. 기다리는 사람에게 쓴 투척 카드는 그 사람 차례에 켜진다.
+static func context_problem(type: int, caster: int, state: MatchState, target: int = 0) -> String:
 	if type < 0 or type >= Catalog.count():
 		return ""
 	var data: Dictionary = Catalog.card(type)
@@ -38,23 +42,21 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 	var me: MatchPlayer = state.find_player(caster)
 	if active == null or me == null:
 		return ""
-	var mine: bool = active.peer_id == caster
+	if Catalog.reach(type) == Catalog.Reach.OTHERS and target == caster: return SELF_BLOCKED
 	var aiming: bool = state.phase == MatchState.Phase.AIMING
-	# 차례 제한은 카드 목록의 "turn" 한 곳에서 온다(손패를 어둡게 하는 화면 안내와 같은 값, 2026-11-28).
-	if Catalog.turn_rule(type) == "others" and mine and not any_turn: return "내 차례에는 쓸 수 없어요"
-	if Catalog.turn_rule(type) == "mine" and not mine and not any_turn: return "내 차례에만 쓸 수 있어요"
+	# 지금 던지는 사람에게 바로 걸리는가(기다리는 사람에게는 조준 중이 아니어도 미리 붙여 둘 수 있다).
+	var on_thrower: bool = target == active.peer_id
 	match str(data.effect):
 		"timer_cut":
-			if not aiming: return "조준 중일 때만 쓸 수 있어요"
+			if on_thrower and not aiming: return "조준 중일 때만 쓸 수 있어요"
 		"swap_turn":
 			if not aiming: return "조준 중일 때만 쓸 수 있어요"
-			if mine and state.turn_index + 1 >= state.players.size(): return "바꿀 다음 사람이 없어요"
-			if not mine and state.players.find(me) < state.turn_index: return "이번 라운드에 이미 던졌어요"
-		"skip_turn":
-			var next: MatchPlayer = next_player(state)
-			if next == null or next.peer_id == caster: return "다음 차례가 나라서 쓸 수 없어요"
+			if state.players.find(me) < state.turn_index: return "이번 라운드에 이미 던졌어요"
+			var other: MatchPlayer = swap_partner(state, me, target)
+			if other == null: return "바꿀 다음 사람이 없어요"
+			if state.players.find(other) < state.turn_index: return "그 사람은 이미 던졌어요"
 		"repeat_spot":
-			if not aiming: return "조준 중일 때만 쓸 수 있어요"
+			if on_thrower and not aiming: return "조준 중일 때만 쓸 수 있어요"
 			if not bool(active.card_effects.get("repeat_ready", false)): return "이번 라운드에 꽂힌 다트가 없어요"
 		"mine":
 			if int(me.card_effects.get("mine_count", 0)) >= MINE_LIMIT: return "지뢰는 경기당 %d개까지 심을 수 있어요" % MINE_LIMIT
@@ -69,11 +71,20 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 			# 같은 카드는 손패에 2장까지(2026-11-29) — 내가 이미 2장씩 가진 카드뿐이면 훔칠 게 없다.
 			if victim != null and not victim.hand.any(func(card: int) -> bool: return me.hand.count(card) < CardHandRules.SAME_CARD_LIMIT):
 				return "훔칠 수 있는 카드가 없어요(같은 카드는 2장까지)"
-	# 구역을 고르는 카드는 지금 던지는 사람의 판을 바꾸므로 조준 중에만 쓴다.
+	# 값을 고르는 카드는 던지는 사람의 판 · 이번 발을 바꾸므로 조준 중에만 쓴다(기다리는 사람에게는 언제나).
 	# 지뢰 심기는 예외다 — 경기 끝까지 남는 카드라 아무 때나 심고, 칸만 고르면 된다.
-	if Catalog.card(type).has("choice") and str(Catalog.card(type).effect) != "mine" and not aiming:
+	if Catalog.card(type).has("choice") and str(Catalog.card(type).effect) != "mine" and on_thrower and not aiming:
 		return "조준 중일 때만 쓸 수 있어요"
 	return ""
+
+
+## 차례 바꾸기 카드로 나와 바뀔 사람. 나에게 쓰면 지금 던지는 사람(내가 던지는 중이면 다음 사람). 없으면 null.
+static func swap_partner(state: MatchState, me: MatchPlayer, target: int) -> MatchPlayer:
+	if target != me.peer_id and target != 0:
+		return state.find_player(target)
+	if state.active_player() != me:
+		return state.active_player()
+	return state.players[state.turn_index + 1] if state.turn_index + 1 < state.players.size() else null
 
 
 ## 다음 차례 사람(이번 라운드 마지막이면 다음 라운드 첫 사람 = 자리 번호가 가장 작은 사람). 없으면 null.
@@ -106,15 +117,19 @@ func apply(effect, caster: int, target: int) -> String:
 			effect.result = "지뢰 %d개째" % cards.mines.size()
 			return "보이지 않는 지뢰를 심음" if stacked == 1 else "같은 칸에 지뢰 %d겹" % stacked
 		"swap_turn":
-			return _swap_turn(caster, cards)
+			return _swap_turn(caster, target, cards)
 		"skip_turn":
-			var next: MatchPlayer = next_player(state)
-			if next == null:
+			var skipped: MatchPlayer = state.find_player(target)
+			if skipped == null:
 				return ""
-			skips.append(next.peer_id)
-			effect.result = "%s 건너뜀 예약" % next.display_name
-			return "%s의 다음 차례를 건너뜀" % next.display_name
+			skips.append(skipped.peer_id)
+			effect.result = "%s 건너뜀 예약" % skipped.display_name
+			return "%s의 다음 차례를 건너뜀" % skipped.display_name
 		"timer_cut":
+			if target != state.active_player().peer_id:
+				timer_cuts.append(target)
+				effect.result = "다음 차례 시간 절반"
+				return "다음 차례 시간이 절반"
 			var left: float = controller.cut_timer(TIMER_RATIO, TIMER_FLOOR)
 			effect.result = "남은 %.0f초" % left
 			return "남은 시간 %.0f초로" % left
@@ -125,16 +140,19 @@ func apply(effect, caster: int, target: int) -> String:
 		"bind", "pull", "tackle":
 			var victim: int = 0
 			if controller.card_world.is_valid():
-				victim = int(controller.card_world.call(str(effect.kind), {"peer_id": caster}))
+				victim = int(controller.card_world.call(str(effect.kind), {"peer_id": caster, "target": target}))
 			var hit: MatchPlayer = state.find_player(victim)
 			effect.result = "빗나감" if hit == null else "%s 명중" % hit.display_name
 			if hit == null:
-				# [2026-12-04 요청 ⑦] 빗나간 태클은 내가 휘청인다(CardWorld._tackle).
-				return "헛태클!" if effect.kind == "tackle" else "빗나감"
+				return "빗나감"
 			match str(effect.kind):
 				"bind": return "%s 속박!" % hit.display_name
 				"tackle": return "%s 태클! 쓰러짐" % hit.display_name
 			return "%s 끌어당김!" % hit.display_name
+		"card_throw":
+			if controller.card_world.is_valid():
+				controller.card_world.call("card_throw", {"peer_id": caster, "target": target})
+			return "카드를 휙 던짐!"
 	return ""
 
 
@@ -146,22 +164,34 @@ func take_skip(peer_id: int) -> bool:
 	return true
 
 
-## 차례 바꾸기: 아직 안 던진 사람이 지금 던지는 사람과 자리를 바꾼다(지금 던지는 사람이 쓰면 다음 사람과).
+## 이 사람 차례를 열 때 투척 시간에 곱할 비율(미리 쓴 타이머 감소 카드. 꺼내면 지운다). 없으면 1.
+func take_timer_cut(peer_id: int) -> float:
+	var ratio: float = 1.0
+	while peer_id in timer_cuts:
+		timer_cuts.erase(peer_id)
+		ratio *= TIMER_RATIO
+	return ratio
+
+
+## 차례 바꾸기: 아직 안 던진 두 사람(나와 겨눈 사람, swap_partner)이 자리를 바꾼다. 둘 다 기다리는 중이면 순서만 바뀐다.
 ## 차례를 넘겨준 사람의 "차례 동안" 효과는 대기로 돌리고, 같은 차례 번호(turn_index)에서 새 사람으로 다시 시작한다.
 ## 라운드가 끝나면 MatchController 가 자리 순서로 되돌린다.
-func _swap_turn(caster: int, cards) -> String:
+func _swap_turn(caster: int, target: int, cards) -> String:
 	var controller: MatchController = cards.controller
 	var state: MatchState = controller.state
 	var me: MatchPlayer = state.find_player(caster)
-	var index: int = state.players.find(me)
-	var other_index: int = state.turn_index + 1 if index == state.turn_index else state.turn_index
-	if me == null or other_index < 0 or other_index >= state.players.size():
+	var other: MatchPlayer = swap_partner(state, me, target) if me != null else null
+	if other == null or other == me:
 		return ""
-	var leaving: MatchPlayer = state.players[state.turn_index]
-	var other: MatchPlayer = state.players[other_index]
-	cards.rules.pause_turn(cards.peers.find(leaving.peer_id))
+	var index: int = state.players.find(me)
+	var other_index: int = state.players.find(other)
+	var leaving: MatchPlayer = state.active_player()
 	state.players[other_index] = me
 	state.players[index] = other
+	if state.active_player() == leaving:
+		cards.reorder()
+		return "%s와 차례를 바꿈" % other.display_name
+	cards.rules.pause_turn(cards.peers.find(leaving.peer_id))
 	cards.reorder()
 	controller.restart_turn()
 	return "%s와 차례를 바꿈" % other.display_name

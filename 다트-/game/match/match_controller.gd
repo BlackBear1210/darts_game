@@ -249,8 +249,6 @@ func _accept_throw(sender: int, match_id: int, turn_id: int, request_id: int, ai
 	if in_throw_zone.is_valid() and not in_throw_zone.call(sender):
 		return
 	_last_requests[sender] = request_id
-	if _card_throw(sender, charge):
-		return
 	_launch(sender, aim, charge, request_id)
 
 
@@ -260,9 +258,7 @@ func _accept_stray(sender: int, match_id: int, request_id: int, charge: float) -
 	var player: MatchPlayer = state.find_player(sender)
 	if player == null or player.is_bot or match_id != state.match_id:
 		return
-	# 카드 던지기 카드가 걸려 있으면 다트가 없어도 카드는 던질 수 있다.
-	var card_ready: bool = cards != null and bool(cards.modifiers(sender).get("card_throw", false))
-	if state.phase not in DART_PHASES or (player.darts <= 0 and not card_ready):
+	if state.phase not in DART_PHASES or player.darts <= 0:
 		return
 	if not is_finite(charge) or charge < 0 or charge > 1 or request_id <= int(_last_requests.get(sender, 0)):
 		return
@@ -271,13 +267,10 @@ func _accept_stray(sender: int, match_id: int, request_id: int, charge: float) -
 	var mine: bool = active != null and active.peer_id == sender
 	if mine and state.phase != MatchState.Phase.AIMING:
 		return
-	# [2026-12-17] 남의 차례에는 다트를 못 던진다(카드 던지기 카드만). 방해 시간에는 던지는 사람도 기다린다.
-	if not OTHERS_TURN_DARTS and not mine and not card_ready:
+	# [2026-12-17] 남의 차례에는 다트를 못 던진다. 방해 시간에는 던지는 사람도 기다린다.
+	if not OTHERS_TURN_DARTS and not mine:
 		return
-	if mine and _now() < _throw_open_at and not card_ready:
-		return
-	if _card_throw(sender, charge):
-		_last_requests[sender] = request_id
+	if mine and _now() < _throw_open_at:
 		return
 	if not throw_stray.is_valid() or not bool(throw_stray.call(sender, charge)):
 		return
@@ -341,22 +334,7 @@ func bot_throw(aim: Vector2, charge: float) -> void:
 	if in_throw_zone.is_valid() and not in_throw_zone.call(active.peer_id):
 		return
 	_request_number += 1
-	if _card_throw(active.peer_id, charge):
-		return
 	_launch(active.peer_id, aim, charge, _request_number)
-
-
-## 카드 던지기 카드(2026-11-21): 걸려 있으면 이번 투척은 다트 대신 카드가 날아간다(다트·점수·차례는 그대로).
-## 맞은 사람 기절·병 깨기는 CardWorld 가 한다. 던졌으면 true.
-func _card_throw(peer_id: int, charge: float) -> bool:
-	if cards == null or not bool(cards.modifiers(peer_id).get("card_throw", false)) or not card_world.is_valid():
-		return false
-	if not bool(card_world.call("card_throw", {"peer_id": peer_id, "charge": charge})):
-		return false
-	cards.consume_card_throw(peer_id)
-	add_feed(feed_entry("card", state.find_player(peer_id), "카드를 휙 던짐!"))
-	_publish()
-	return true
 
 
 ## 차례 바꾸기 카드: 지금 차례를 끝내지 않고 같은 차례 번호(turn_index)에서 바뀐 사람으로 다시 시작한다.
@@ -644,7 +622,12 @@ func _begin_turn() -> void:
 	# 방해 시간(벌칙 차례는 카드가 없어 빼고): 던질 수 있는 때를 늦추고, 그만큼 차례 시간을 늘린다.
 	var window: float = 0.0 if punishing or card_test_active else DISRUPT_SECONDS
 	_throw_open_at = _now() + window
-	_turn_end = _throw_open_at + config.turn_seconds
+	var seconds: float = config.turn_seconds
+	# 기다리는 동안 받은 타이머 감소 카드(2026-12-19): 이번 차례 투척 시간을 줄여서 연다.
+	if thrower != null and cards != null and not punishing:
+		var ratio: float = cards.actions.take_timer_cut(thrower.peer_id)
+		if ratio < 1.0: seconds = minf(seconds, maxf(cards.actions.TIMER_FLOOR, seconds * ratio))
+	_turn_end = _throw_open_at + seconds
 	_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
 
 
@@ -1013,9 +996,9 @@ func start_card_test(selection: Dictionary) -> void:
 				continue
 			if (str(CardCatalog.card(type).effect) == "nullify") != reset_pass:
 				continue
+			# 봇이 고른 카드는 모두 나에게. 내가 고른 카드도 나에게 걸되, 나에게 못 쓰는 카드 · 고르는 카드만 봇에게.
 			var target: int = local_peer_id
-			if player == thrower:
-				target = 0
+			if player == thrower and (CardCatalog.reach(type) == CardCatalog.Reach.OTHERS or int(CardCatalog.card(type).target) == CardCatalog.Target.PICK):
 				for other: MatchPlayer in participants:
 					if other != thrower:
 						target = other.peer_id
