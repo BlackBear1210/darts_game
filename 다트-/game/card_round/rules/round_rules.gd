@@ -382,6 +382,7 @@ func use(seat: int, target: int, now: float) -> Dictionary:
 		effect.state = EffectState.ACTIVE
 	if effect.kind == "hand_shuffle":
 		_shuffle_hands()
+		for index in range(seats.size()): _sort_hand(index)
 		effect.state = EffectState.DONE
 	if effect.kind == "retry":
 		seats[seat].retry_used = true
@@ -573,7 +574,16 @@ func steal_card(from: int, to: int) -> Card:
 	var card: Card = owned[random.randi_range(0, owned.size() - 1)]
 	_remove_card(from, card)
 	seats[to].slots[empty[0]] = card
+	_sort_hand(to)
 	return card
+
+
+## 손패를 계열끼리 묶는다(CardCatalog.hand_before). 빈 칸은 뒤로 간다. 꺼내 든 카드(pending)는 카드 자체를 가리키므로 그대로다.
+func _sort_hand(seat: int) -> void:
+	var held: Array = seats[seat].slots.slice(0, HAND_SLOTS).filter(func(card: Card) -> bool: return card != null)
+	held.sort_custom(func(a: Card, b: Card) -> bool: return CardCatalog.hand_before(a.type, b.type))
+	for slot in range(HAND_SLOTS):
+		seats[seat].slots[slot] = held[slot] if slot < held.size() else null
 
 
 ## 점수 반영. 500→0 모드는 빼고, 0 아래로 내려가면 이번 차례 점수를 되돌린다(버스트).

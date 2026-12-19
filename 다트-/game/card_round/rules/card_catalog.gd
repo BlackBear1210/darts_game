@@ -231,6 +231,13 @@ static func target_text(type: int) -> String:
 	return ""
 
 
+## 손패에 놓는 순서: 같은 계열(연산 · 다트 · 과녁 · 피지컬 · 특수)끼리, 그 안에서 같은 카드끼리 나란히(2026-12-19).
+static func hand_before(a: int, b: int) -> bool:
+	var first: int = int(CARDS[a].category)
+	var second: int = int(CARDS[b].category)
+	return first < second if first != second else a < b
+
+
 ## [F5] 이 카드가 날아갈 수 있는 곳. 방장(MatchCards.MatchRules.valid_targets)과 화면(LoungeHud)이 같은 값을 읽는다.
 static func reach(type: int) -> Reach:
 	var effect: String = str(CARDS[type].effect)

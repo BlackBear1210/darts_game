@@ -59,7 +59,7 @@ def main():
         assert deck(client.status())['hidden'] == 0 and not deck(client.status())['playing'], deck(client.status())
         # 다트 턴에 둘 다 카드 한 장씩 쓴다 → 다음 라운드에 한 장씩만 다시 받는다.
         host.command('card', ['select', 0]); time.sleep(1.5); host.command('card', ['use', 1])
-        client.command('card', ['select', 0]); time.sleep(1.5); client.command('card', ['use', 1])
+        client.command('card', ['select', 0]); time.sleep(1.5); client.command('card', ['use', client.status()['local_id']])  # 각자 자기에게(같은 사람에게 같은 효과는 한 번만)
         wait_for([host], lambda ss: all(len(p['hand']) == 6 for p in ss[0]['match']['players']), 'both used a card', timeout=10)
         states = wait_for([client], lambda ss: ss[0]['match']['round'] == 2 and ss[0]['match']['phase'] == 5 and deck(ss[0])['played'] >= 2,
                           'round 2 refill deck show on client', timeout=60)

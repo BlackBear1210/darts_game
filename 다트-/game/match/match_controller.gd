@@ -560,6 +560,7 @@ func _begin_cards(before: String = "") -> void:
 			player.hand.append(type)
 			dealt += 1
 	_deal_single_nullify()
+	for player in state.players: player.hand.sort_custom(CardCatalog.hand_before)
 	var text: String = "카드 나눠 주기 — 각자 %d장" % CardHandRules.HAND_LIMIT if dealt > 0 else "모두 %d장 그대로" % CardHandRules.HAND_LIMIT
 	notice = text if before.is_empty() else "%s · %s" % [before, text]
 	if cards != null:
