@@ -1,10 +1,11 @@
-# 2026-12-20 · 카드 새 조작과 카드 몸짓을 합친 뒤의 규칙 (로컬 dev_1 병합 · 푸시 전)
+# 2026-12-20 · 카드 새 조작과 카드 몸짓을 합친 뒤의 규칙 (dev_1 병합 ae748cc)
 
 - 카드가 누구에게 가는지는 방장에게 온 `target` 하나다. 예전의 `victim` 따로 보내기는 없앴다.
 - `CardWorld.host_action`: `bind` · `pull` · `tackle` · `card_throw` 는 `target` 이 있어야 한다. `blast`(강제 발사 터짐)만 대상이 없어 먼저 처리한다.
 - 사람 몸의 `material_overlay` 는 메시마다 하나뿐이다. 겨눈 사람 금색 윤곽선(`ui/card_aim.gd`)이 먼저이고, 카드 그을음 · 빛(`art/characters/card_gear.gd _cover`)은 비어 있을 때만 쓴다. 새 덧칠을 더할 때도 같은 규칙을 지킨다.
 - 손에 든 것의 겉모습은 `DartDress.held_look(player)` 로 묻는다(카드 던지기를 꺼내 들었으면 카드). 날아가는 다트는 `DartDress.look(card_effects)`.
 - 정전(`GameView.lights_out`) 동안에는 화면 글에 사람 이름을 쓰지 않는다.
+- **내린 팔은 자세 안전장치가 바깥으로 민다.** 팔을 몸에 딱 붙여야 하는 몸짓(속박)은 안전장치 뒤에 다시 놓는다(`card_motion.gd settle_tied`). 손 자리는 편 팔 길이(약 0.54m)에 맞춘다. 더 가까우면 팔꿈치가 꺾인다.
 
 ---
 

@@ -500,6 +500,13 @@ func _top_heavy(p: Pose, w: float, t: float) -> void:
 	p.head += Vector3(0.12 * b, 0.0, a * 0.20) * w
 
 
+## 묶인 손목 자리(쉬는 자세 좌표, 오른손)와 팔꿈치가 향하는 쪽. 팔 길이(약 0.54m)만큼 거의 다 내려야 팔이 곧게 몸에 붙는다.
+## 더 높이 두면 남는 길이만큼 팔꿈치가 바깥으로 꺾이고 밧줄이 팔 안쪽을 지나간다(2026-12-20 사용자 지적).
+## TUBE = 허리에 튜브를 낀 사람(settle_tied).
+const TIED_HAND := Vector3(0.265, 0.690, -0.01)
+const TIED_HAND_TUBE := Vector3(0.46, 0.74, 0.0)
+const TIED_ELBOW := Vector3(0.3, 0.0, 1.0)
+
 ## 속박: 두 팔은 몸통에, 두 다리는 서로 묶였다. 조여 드는 순간에만 비틀고 그 뒤로는 꼼짝 못 한 채 가끔 움찔한다.
 func _bind(p: Pose, w: float, t: float) -> void:
 	var caught: float = 1.0 - smoothstep(0.15, 0.55, t)
@@ -509,9 +516,9 @@ func _bind(p: Pose, w: float, t: float) -> void:
 	p.spine += Vector3(0.05, twitch * 0.10, 0.0) * w
 	p.chest += Vector3(0.02, twitch * 0.10, twitch * 0.05) * w
 	p.head += Vector3(0.12 - 0.20 * caught, -twitch * 0.22, 0.0) * w
-	p.shrug += 0.16 * w
+	p.shrug += 0.04 * w
 	for side in range(2):
-		p.move_hand(side, Vector3(0.245, 0.80, 0.0), 4.0 * w, Vector3(1.0, 0.0, 0.7))
+		p.move_hand(side, TIED_HAND, 4.0 * w, TIED_ELBOW)
 	left_take = maxf(left_take, w)
 
 
@@ -890,6 +897,27 @@ func apply_bones(layer: SkeletonModifier3D) -> void:
 		layer._turn(_rig, _bones["clavicle.L"], Vector3.BACK, -p.shrug)
 	_place_arm(layer, p, 0, "R")
 	_place_arm(layer, p, 1, "L")
+
+
+## 묶인 두 팔을 몸 옆에 곧게 붙이고 손목을 편 채 손바닥을 허벅지에 댄다(엄지가 앞).
+## CharacterPoseLayer 가 자세 안전장치 뒤에 부른다 — 안전장치는 손 크기를 넉넉히 잡아 내린 팔을 10cm 쯤 바깥으로 민다.
+## tube = 허리에 튜브를 낀 사람: 팔이 튜브를 뚫지 않게 곧게 편 채로 살짝 벌린다.
+func settle_tied(layer: SkeletonModifier3D, tube: bool) -> void:
+	var tied: float = smoothstep(0.0, 1.0, power("bind"))
+	if tied < 0.001 or layer.prop_grip == null:
+		return
+	var body: Transform3D = _rig.get_bone_global_pose(_bones.chest) * _rig.get_bone_global_rest(_bones.chest).affine_inverse()
+	var turn: Basis = body.basis.orthonormalized()
+	for index in range(2):
+		var side: String = "R" if index == 0 else "L"
+		var amount: float = tied * (_free.x if index == 0 else maxf(_free.y, left_take))
+		if amount < 0.001:
+			continue
+		var fore: int = _bones["forearm." + side]
+		var hand: int = _bones["hand." + side]
+		var mirror := Vector3(1.0 if index == 0 else -1.0, 1.0, 1.0)
+		TackleMotion.bend(layer, _rig, _bones["upper_arm." + side], fore, hand, body * ((TIED_HAND_TUBE if tube else TIED_HAND) * mirror), turn * (TIED_ELBOW * mirror), amount)
+		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, turn * Vector3.FORWARD, amount)
 
 
 func _twist(layer: SkeletonModifier3D, bone: int, angles: Vector3) -> void:

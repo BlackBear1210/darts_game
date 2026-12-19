@@ -63,6 +63,10 @@ func seen() -> bool:
 		if plane.distance_to(center)>reach: return false
 	return true
 
+## 허리에 팔이 피해 가야 하는 소품(튜브)을 끼고 있는가.
+func guarded() -> bool:
+	return not (_model.get_meta(&"outfit_guards",[]) as Array).is_empty()
+
 func apply() -> void:
 	# 다른 체형에서 옮겨온 70도 쇄골 회전을 그대로 쓰면 소매가 귀까지 올라간다.
 	for arm:Dictionary in _arms:

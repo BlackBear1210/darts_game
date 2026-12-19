@@ -578,7 +578,8 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 ## 차렷·잔 들기)이 없을 때만. 앉아 있을 때는 손이 허벅지 위(character_seat_pose)라 그대로 둔다.
 func _carrying(aiming: bool, drink_lift: float) -> bool:
 	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and point_progress <= 0.0 and mug_weight == 0.0 and not standing_at_attention
-	return carrying_dart and free and _standing
+	# 묶인 손에는 다트가 없다(다트를 앞으로 향하게 쥐면 내린 손목이 바깥으로 꺾인다).
+	return carrying_dart and free and _standing and not card.held("bind")
 
 
 func _update_left_arm(amount: float) -> void:

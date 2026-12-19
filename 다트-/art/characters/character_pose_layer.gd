@@ -170,6 +170,8 @@ func _process_modification() -> void:
 		card.apply_bones(self)
 	if pose_safety != null and pose_safety.seen():
 		pose_safety.apply()
+		if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001):
+			card.settle_tied(self, pose_safety.guarded())
 	if seat_pose != null and seat_hands > 0.001:
 		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
 		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
