@@ -25,6 +25,7 @@ const CharacterLooks = preload("res://art/characters/character_looks.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const GlassShards = preload("res://art/fx/glass_shards.gd")
+const BurstFx = preload("res://art/fx/burst_fx.gd")
 ## 손에 드는 소품(prop_looks.gd make → "res://art/props/%s.tscn"). 펍·오락실 모두 경기 방에 처음부터 놓인다.
 const PROP_DIR := "res://art/props/%s.tscn"
 const PROP_KINDS: Array[String] = ["bottle", "mug", "ball", "cue", "hoop_ball", "plush", "capsule"]
@@ -75,7 +76,8 @@ static func start() -> void:
 ## 다 읽은 것을 붙잡는다. 아직 할 일이 남았으면 true(매 프레임 부른다 — 다 끝나면 그만 불러도 된다).
 ## 파일 읽기가 다 끝나면 캐릭터 3안(준·솜·온) 메시를 한 프레임에 하나씩 미리 만든다(character_looks.gd prewarm_step)
 ## → 경기 시작·꾸미기 방에서 처음 고를 때 멈추지 않는다. 화면 없는 실행(시험·전용 서버)은 필요할 때 만든다.
-static func poll() -> bool:
+## host = 미리 만들 효과를 잠깐 붙일 곳(app/main.gd 가 자기를 넘긴다). 없으면 효과 미리 만들기만 건너뛴다.
+static func poll(host: Node = null) -> bool:
 	for path in _loading.duplicate():
 		var status := ResourceLoader.load_threaded_get_status(path)
 		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -91,6 +93,9 @@ static func poll() -> bool:
 		return true
 	# 유리 파편 묶음도 미리 깎아 둔다 — 안 하면 처음 병이 깨질 때 그 프레임이 41ms 멈춘다(2026-12-19 실측).
 	if GlassShards.prewarm_step():
+		return true
+	# 터지는 효과(불꽃·폭발·색종이·별·나무 조각 …)도 종류별로 한 번씩 미리 만든다.
+	if BurstFx.prewarm_step(host):
 		return true
 	if _sound_index < Sfx.SECONDS.size():
 		Sfx.stream(Sfx.SECONDS.keys()[_sound_index])

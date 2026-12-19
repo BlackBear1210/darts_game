@@ -49,6 +49,28 @@ var _puddle_color: Color = Color.WHITE
 
 
 ## 효과 하나를 띄운다. 화면 없는 시험(--headless)에서는 아무것도 만들지 않는다.
+## 미리 만들어 본 종류 수(아래 prewarm_step).
+static var _warmed: int = 0
+
+
+## [2026-12-20 사용자 "처음 쓸 때도 렉 안 걸리게"] 효과를 처음 터뜨릴 때 그 종류의 재질·조각 모양을 그때 깎는다
+## → 카드·다트·소품이 처음 터질 때마다 그 프레임이 멈춘다. 로딩 중에 종류별로 한 번씩 만들었다 바로 지워
+## 재질 캐시(_materials)와 유리 조각 묶음(GlassShards)을 채워 둔다.
+## app/asset_warmup.gd 가 한 프레임에 한 종류씩 부른다. 더 만들 게 없으면 false.
+## 화면 밖(바닥 한참 아래)에서 만들고 그 프레임에 지우므로 보이지 않는다.
+static func prewarm_step(host: Node) -> bool:
+	var kinds: Array = KINDS.keys()
+	if _warmed >= kinds.size():
+		return false
+	if host == null or not host.is_inside_tree():
+		return false
+	var fx: Node3D = spawn(host, str(kinds[_warmed]), Vector3(0, -80.0, 0))
+	if fx != null:
+		fx.queue_free()
+	_warmed += 1
+	return true
+
+
 static func spawn(parent: Node, kind: String, at: Vector3, push: Vector3 = Vector3.ZERO, tint: Color = Color.WHITE) -> Node3D:
 	if parent == null or not parent.is_inside_tree() or DisplayServer.get_name() == "headless" or not KINDS.has(kind):
 		return null

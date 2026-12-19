@@ -380,7 +380,7 @@ func _drop_room_loading() -> void:
 
 ## 뒤에서 읽던 모델이 다 오면 붙잡아 두고, 남은 게 없으면 이 프레임 처리를 끈다.
 func _process(_delta: float) -> void:
-	set_process(AssetWarmup.poll())
+	set_process(AssetWarmup.poll(self))
 
 
 func _input(event: InputEvent) -> void:
