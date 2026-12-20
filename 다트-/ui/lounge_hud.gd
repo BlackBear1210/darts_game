@@ -743,7 +743,7 @@ func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: 
 		limit = MatchCards.VIEW_SECONDS
 	elif state.phase == MatchState.Phase.TABLE:
 		_phase_title.text = "테이블 집합!"
-		_phase_detail.text = "자기 자리로 돌아와 앉으세요.\n늦으면 슬로우!"
+		_phase_detail.text = "모두 앉으면 카드를 나눠요.\n늦으면 슬로우!"
 		limit = game.controller.config.table_seconds
 		phase = "테이블 집합"
 	else:
@@ -756,6 +756,7 @@ func _update_phase(state: MatchState, room: RoomState, waiting: bool, finished: 
 		big = active != null and active.peer_id == game.controller.local_peer_id
 	_banner.visible = not waiting and not finished
 	if _banner.visible:
+		_banner.ask = "자리에 앉으세요" if state.phase == MatchState.Phase.TABLE and not game.is_seated(game.controller.local_peer_id) else ""
 		_banner.show_state(state.round_number, 1 if game.controller.card_test_active else game.controller.config.rounds, phase, seconds, limit, big, delta)
 
 

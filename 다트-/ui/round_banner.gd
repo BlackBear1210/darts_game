@@ -33,6 +33,7 @@ const BAR_WIDTH: float = 168.0
 const PHASE_TOP: float = 170.0
 const PHASE_SIZE := Vector2(460, 100)
 const PHASE_SECONDS: float = 1.8
+const PHASE_FADE: float = 0.4
 const URGENT := Look.TOMATO
 ## 스티커 테 굵기 · 아래 그림자 · 단계 판 기울기(차례 알림과 반대쪽으로 살짝).
 const EDGE: int = 3
@@ -45,6 +46,8 @@ var _left: float = 0.0
 var _limit: float = 1.0
 var _big: bool = false
 var _phase_title: String = ""
+## 지금 해야 할 일(테이블 집합 중 서 있으면 "자리에 앉으세요"). 비어 있지 않으면 단계 판이 사라지지 않고 이 글을 보인다(ui/lounge_hud.gd).
+var ask: String = ""
 var _phase_age: float = PHASE_SECONDS
 var _time: float = 0.0
 var _last_tick: int = -1
@@ -69,6 +72,8 @@ func show_state(round_number: int, total_rounds: int, phase: String, seconds: fl
 	_total = total_rounds
 	_phase_title = phase
 	_phase_age += delta
+	if not ask.is_empty():
+		_phase_age = minf(_phase_age, PHASE_SECONDS - PHASE_FADE)
 	_left = maxf(0.0, seconds)
 	_limit = maxf(1.0, limit)
 	_big = big
@@ -86,7 +91,7 @@ func show_state(round_number: int, total_rounds: int, phase: String, seconds: fl
 ## 그림을 정하는 값. 단계 판이 떠 있거나 급한 초(맥박)면 매 프레임 달라진다. 막대는 반 픽셀 단위로 본다.
 func _look() -> Array:
 	var moving: bool = _left <= URGENT_SECONDS and _left > 0.0
-	return [_round, _total, _big, _phase_title, ceili(_left), _left if moving else 0.0, minf(_phase_age, PHASE_SECONDS),
+	return [_round, _total, _big, _phase_title, ask, ceili(_left), _left if moving else 0.0, minf(_phase_age, PHASE_SECONDS),
 		roundi(BAR_WIDTH * 2.0 * clampf(_left / _limit, 0.0, 1.0)) if _big else 0]
 
 
@@ -138,14 +143,17 @@ func _draw() -> void:
 			draw_style_box(_box(URGENT if urgent else Look.MUSTARD, Color.TRANSPARENT, 0, 4), fill)
 	# 단계 판: 머스터드색 스티커가 통 튀어나왔다가 사라진다(살짝 기울어짐).
 	if _phase_age < PHASE_SECONDS:
-		var alpha: float = clampf(_phase_age / 0.15, 0.0, 1.0) * clampf((PHASE_SECONDS - _phase_age) / 0.4, 0.0, 1.0)
+		var alpha: float = clampf(_phase_age / 0.15, 0.0, 1.0) * clampf((PHASE_SECONDS - _phase_age) / PHASE_FADE, 0.0, 1.0)
 		var grow: float = clampf(_phase_age / 0.26, 0.0, 1.0)
 		var pop: float = 1.0 + 2.70158 * pow(grow - 1.0, 3.0) + 1.70158 * pow(grow - 1.0, 2.0)
 		var center := Vector2(middle, PHASE_TOP + PHASE_SIZE.y * 0.5)
 		draw_set_transform(center, PHASE_TILT, Vector2.ONE * lerpf(0.6, 1.0, pop))
 		_sticker(Rect2(-PHASE_SIZE * 0.5, PHASE_SIZE), Color(Look.MUSTARD, alpha), 20, alpha, 6.0)
 		_draw_centered(heading, Vector2(0, 8), _phase_title, 54, Color(Look.INK, alpha))
-		_draw_centered(heading, Vector2(0, 38), "%d 라운드" % _round, 21, Color(Look.INK, 0.72 * alpha))
+		if ask.is_empty():
+			_draw_centered(heading, Vector2(0, 38), "%d 라운드" % _round, 21, Color(Look.INK, 0.72 * alpha))
+		else:
+			_draw_centered(heading, Vector2(0, 39), ask, 25, Color(Look.INK, alpha))
 		draw_set_transform(Vector2.ZERO)
 
 

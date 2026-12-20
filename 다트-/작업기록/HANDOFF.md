@@ -1,3 +1,12 @@
+# 2026-12-20 · 라운드 사이 테이블 집합 다시 켬 (dev_1)
+
+- **카드는 모두 자리에 앉은 다음에 나눈다.** 라운드 끝 → `TABLE`(최대 `table_seconds` 10초) → `CARDS`. 스위치는 `match_controller.gd TABLE_BETWEEN_ROUNDS` 하나다(12-17 에 껐다가 사용자 신고로 다시 켰다).
+- 사람은 앉을 때까지 · 봇은 `BOT_SEAT_WAIT`(4초)까지 기다린다. 시간이 다 되면 `_close_table` 이 앉힌다. 지각 벌칙(이동 50%)은 사람만 받는다.
+- 화면 안내는 `ui/round_banner.gd ask` 에 글을 넣으면 단계 판이 사라지지 않고 그 글을 보인다(비우면 1.8초 뒤 사라짐). 지금 쓰는 곳은 집합 중 서 있을 때뿐이다.
+- 시험에서 라운드를 넘길 때는 모두 `force_seat` 하거나 `config.table_seconds` 를 줄일 것.
+
+---
+
 # 2026-12-20 · 자세를 이어 주는 규칙 (dev_1)
 
 - **자리(`position`)는 한 번에 바뀌어도 되고, 보이는 몸만 이어 준다.** 충돌 · 판정 · 네트워크는 예전 그대로다. 앉기 · 서기는 `PlayerView._advance_step`, 몸 방향은 `_turn_body`(`_body_yaw`), 1인칭 눈은 `step_view_offset()`.
@@ -120,7 +129,7 @@
 
 - **메뉴 모양**은 `ui/ui_look.gd` 한 곳(`current()` · `neon()`). `ui/sign_parts.gd` 부품은 `Look.neon()` 이 아니면 Look 그리기로 간다 — 새 부품을 만들면 두 갈래 다 그릴 것.
   팀이 하나로 정하면 설정 "메뉴 모양" 줄(`settings_panel.gd _screen`)을 빼고 나머지 모양을 지운다.
-- **경기 규칙 스위치**(`match_controller.gd` 위쪽 상수): `OTHERS_TURN_DARTS` · `TABLE_BETWEEN_ROUNDS` · `DISRUPT_SECONDS`, 카드 차례 `CardCatalog.turn_by_target`.
+- **경기 규칙 스위치**(`match_controller.gd` 위쪽 상수): `OTHERS_TURN_DARTS` · `TABLE_BETWEEN_ROUNDS`(2026-12-20 다시 켬 — 맨 위 항목) · `DISRUPT_SECONDS`, 카드 차례 `CardCatalog.turn_by_target`.
   방해 시간 동안은 `_accept_throw` · `bot_throw` · `_accept_stray` 가 거절한다. 시험에서 바로 던지려면 `_begin_turn()` 뒤 `_throw_open_at = 0.0`.
   카드 효과만 보는 시험은 `Catalog.turn_by_target = false` 로 예전 차례 규칙을 고정해 둔다(test_card_plan 등).
 - **카드 알림**은 `MatchController.announce_card()` → 신호 `card_played` + 방장 "card" 이벤트. 화면은 `ui/turn_hud.gd` 가 그린다.

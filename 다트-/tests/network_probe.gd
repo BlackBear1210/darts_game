@@ -164,6 +164,8 @@ func _tune_game() -> void:
 		game.controller.config.settle_seconds = 0.12
 		game.controller.config.table_seconds = 1.0
 		game.controller.config.card_seconds = 0.4
+		# 다섯 라운드의 점수 · 집합을 보는 시험이다. 경기 뒤 벌칙(사람마다 20초)은 기다리지 않고 바로 끝낸다.
+		game.controller.room_settings.punishment = false
 	if _options.get("afk-match", "false") == "true" and _session.is_host():
 		game.controller.config.rounds = 1
 		game.controller.config.turn_seconds = 0.25

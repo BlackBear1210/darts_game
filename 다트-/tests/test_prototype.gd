@@ -235,7 +235,7 @@ func _run() -> void:
 	assert(_game.controller.state.phase == MatchState.Phase.FLIGHT)
 	await create_timer(1.2).timeout
 	assert(_game.controller.state.find_player(1).score == 200)
-	# 2026-12-17: 라운드 사이 테이블 집합은 MatchController.TABLE_BETWEEN_ROUNDS 로 켜고 끈다(지금 시연값 = 끔).
+	# 2026-12-17: 라운드 사이 테이블 집합은 MatchController.TABLE_BETWEEN_ROUNDS 로 켜고 끈다(2026-12-20 사용자 신고로 다시 켬 — 앉기 전에 카드가 나뉘었다).
 	# 켜져 있을 때만 예전 집합 · 지각 슬로우 검사를 하고, 꺼져 있으면 라운드가 끝나자마자 카드 나눠 주기로 가는지 본다.
 	if MatchController.TABLE_BETWEEN_ROUNDS:
 		# 라운드 사이 테이블 집합: 제한시간 안에 앉지 않으면 자동 착석 + 다음 라운드 슬로우. 봇은 늘 앉아 있다.
@@ -248,10 +248,17 @@ func _run() -> void:
 		controller._refill_darts()
 		controller._begin_turn()
 		controller._timeout_turn()
+		# 손패를 두 장만 남겨 둔다 → 자리에 앉기 전에는 한 장도 늘면 안 된다(2026-12-20 "앉기 전에 이미 카드를 뽑아 버린다").
+		for player in controller.state.players: player.hand.resize(mini(2, player.hand.size()))
+		var before: Array = controller.state.players.map(func(player: MatchPlayer) -> int: return player.hand.size())
 		controller._advance_turn()
 		assert(controller.state.phase == MatchState.Phase.TABLE and controller.state.round_number == 2)
 		assert(controller.state.turn_index == 0 and not local.seated)
+		controller._process(0)
+		assert(controller.state.phase == MatchState.Phase.TABLE, "내가 서 있으면 카드를 나누지 않고 기다린다")
+		assert(controller.state.players.map(func(player: MatchPlayer) -> int: return player.hand.size()) == before, "앉기 전에는 손패가 늘지 않는다")
 		await create_timer(0.7).timeout
+		assert(controller.state.find_player(1).hand.size() == CardHandRules.HAND_LIMIT, "앉은 다음에 손패가 찬다")
 		assert(controller.state.phase == MatchState.Phase.AIMING and local.seated)
 		assert(local.position == TableView.SEATS[local.identity.seat])
 		assert(controller.state.find_player(1).speed_scale == controller.config.slow_speed_scale)
@@ -274,7 +281,15 @@ func _run() -> void:
 		controller._timeout_turn()
 		controller._advance_turn()
 		assert(controller.state.find_player(1).speed_scale == 1.0)
+		# 봇이 아직 서 있으면(투척선에서 걸어오는 중) 나는 앉아 있어도 잠깐 기다리고, BOT_SEAT_WAIT 가 지나면 앉혀서 진행한다.
+		controller._phase_end = controller._now() + controller.config.table_seconds
+		bots[0].seated = false
 		controller._process(0)
+		assert(controller.state.phase == MatchState.Phase.TABLE, "걸어오는 봇을 기다린다")
+		controller._phase_end = controller._now() + controller.config.table_seconds - MatchController.BOT_SEAT_WAIT
+		assert(controller._everyone_seated(), "봇이 막혀 못 와도 계속 기다리지 않는다")
+		controller._process(0)
+		assert(bots[0].seated and controller.state.find_player(bots[0].identity.peer_id).speed_scale == 1.0, "봇은 지각 벌칙 없이 앉힌다")
 		# 집합이 닫히면 카드 나눠 주기 → 그 시간이 지나야 다트다.
 		assert(controller.state.phase == MatchState.Phase.CARDS)
 		await create_timer(0.15).timeout

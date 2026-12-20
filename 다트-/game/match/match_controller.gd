@@ -15,8 +15,13 @@ signal card_played(data: Dictionary)
 ## 남의 차례에 다트 던지기(2026-11-15 "라운드당 다트"). false = 던지는 사람만 좌클릭으로 다트를 던진다
 ## (남의 차례 좌클릭 = 꺼내 든 카드 쓰기 · GameView). 카드 던지기 카드는 그대로 던질 수 있다.
 const OTHERS_TURN_DARTS: bool = false
-## 라운드 사이 테이블 집합(2026-10-26). false = 모이지 않고 서 있는 자리에서 바로 카드를 받는다.
-const TABLE_BETWEEN_ROUNDS: bool = false
+## 라운드 사이 테이블 집합(2026-10-26). true = 모두 자리에 앉은 다음에 카드를 나눈다. false = 서 있는 자리에서 바로 받는다.
+## [2026-12-20 사용자] "자리에 앉아야 하는데 앉기 전에 이미 카드를 뽑아 버린다" → 12-17 에 껐던 것을 다시 켰다.
+## 카드를 끈 방은 받을 카드가 없으니 모이지 않고 바로 다음 라운드로 간다.
+const TABLE_BETWEEN_ROUNDS: bool = true
+## 봇이 자리로 걸어와 앉기를 기다리는 시간(초, 집합이 시작된 때부터). 투척선에서 자리까지 약 2.5초 걸린다.
+## 길이 막혀 못 온 봇 때문에 경기가 멈추지 않게, 넘으면 그냥 앉힌다(봇은 지각으로 치지 않는다).
+const BOT_SEAT_WAIT: float = 4.0
 ## 방해 시간: 차례가 시작되면 던지는 사람은 이만큼(초) 기다리고, 그동안 다른 사람이 카드를 쓴다. 0 = 없음.
 ## 설문 "카드를 읽고 쓸 시간이 모자라요"(D · E · F) — 테이블 모임을 빼면 쉬는 시간이 없어져 같이 넣는다. 2초 · 3초 시험 → 시연값 2.5.
 const DISRUPT_SECONDS: float = 2.5
@@ -904,20 +909,24 @@ func _begin_table() -> void:
 	_pending_hit.clear()
 	for player in state.players:
 		player.speed_scale = 1.0
-	if not TABLE_BETWEEN_ROUNDS:
-		# [2026-12-17] 테이블에 모이지 않는다 — 서 있는 자리에서 바로 다음 라운드 카드를 받는다(테이블은 앉고 싶은 사람만).
+	if not TABLE_BETWEEN_ROUNDS or (room_settings.social_lobby and not room_settings.cards_enabled):
 		_begin_cards()
 		return
+	notice = "모두 자리에 앉으면 카드를 나눠 줍니다."
 	_set_phase(MatchState.Phase.TABLE, config.table_seconds)
 
 
 func _everyone_seated() -> bool:
 	if not check_seated.is_valid():
 		return true
+	var bot_walking: bool = false
 	for player in state.players:
-		if not player.is_bot and not check_seated.call(player.peer_id):
+		if check_seated.call(player.peer_id):
+			continue
+		if not player.is_bot:
 			return false
-	return true
+		bot_walking = true
+	return not bot_walking or _now() >= _phase_end - config.table_seconds + BOT_SEAT_WAIT
 
 
 ## 전원 착석 또는 제한시간 종료. 서 있는 사람은 자기 자리로 옮기고 다음 라운드 동안 슬로우를 건다.
@@ -926,10 +935,12 @@ func _close_table() -> void:
 		return
 	var late := PackedStringArray()
 	for player in state.players:
-		if player.is_bot or not check_seated.is_valid() or check_seated.call(player.peer_id):
+		if not check_seated.is_valid() or check_seated.call(player.peer_id):
 			continue
 		if force_seat.is_valid():
 			force_seat.call(player.peer_id)
+		if player.is_bot:
+			continue
 		player.speed_scale = config.slow_speed_scale
 		late.append(player.display_name)
 	var late_text: String = ""
