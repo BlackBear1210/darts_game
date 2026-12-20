@@ -10,6 +10,7 @@ const Preferences = preload("res://ui/player_preferences.gd")
 const HEIGHT: float = 2.78
 const SECONDS: float = 2.4
 const PIXELS: int = 256
+const NEAR_DISTANCE: float = 2.6
 
 ## 어떤 감정인지(emote_art.gd 순서). 트리에 넣기 전에 정한다.
 var index: int = 0
@@ -64,6 +65,10 @@ func _process(delta: float) -> void:
 	# 0~0.22초: 0 → 1.15 → 1 로 톡 튀어나온다. 그 뒤 살짝 위아래로 흔들리고, 마지막 0.4초에 사라진다.
 	var pop: float = _age / 0.22
 	var size: float = lerpf(0.01, 1.15, pop) if pop < 1.0 else lerpf(1.15, 1.0, clampf((_age - 0.22) / 0.12, 0.0, 1.0))
+	# 카메라 바로 앞 사람의 말풍선이 화면을 덮지 않게, 이 거리보다 가까우면 그만큼 작게 그린다.
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera != null:
+		size *= clampf(camera.global_position.distance_to(global_position) / NEAR_DISTANCE, 0.3, 1.0)
 	_sprite.scale = Vector3.ONE * size
 	_sprite.position.y = sin(_age * 5.0) * 0.03
 	_sprite.modulate.a = clampf((SECONDS - _age) / 0.4, 0.0, 1.0)

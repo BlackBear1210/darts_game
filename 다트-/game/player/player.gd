@@ -9,7 +9,8 @@ const COLORS: Array[Color] = PlayerLook.COLORS
 const SPEED: float = 3.8
 ## 이속 카드: 이 배율을 넘으면 미끄러진다 · 미끄러질 때 속도가 바뀌는 빠르기(m/s²) · 봇 배율의 한도(제자리를 지나치거나 차례 안에 못 가지 않게).
 const SLIDE_PACE: float = 1.6
-const SLIDE_GRIP: float = 24.0
+## 2026-12-20 피드백 "두 배 더 빠르게"(3배 → 6배): 같은 거리 안에서 서도록 잡아 주는 힘도 올린다.
+const SLIDE_GRIP: float = 42.0
 const BOT_PACE := Vector2(0.4, 2.0)
 ## 2026-11-27 사용자 요청 "점프로 투척을 막는 게 의미가 거의 없다": 4.8 → 5.6 (최고 0.96 → 1.31m).
 ## 2026-12-18 과녁을 10% 키워(맨 위 3.35 → 3.43m) 같은 규칙을 지키려고 5.6 → 5.75 (최고 1.38m).
@@ -29,6 +30,8 @@ const FALL_GRAVITY: float = 26.0
 ## 탁 치면 약 0.65m, 꼭대기까지(약 0.47초) 누르고 있으면 최대 1.31m — 그 사이는 누른 만큼. 한 번 떼면 다시 눌러도 더 오르지 않는다.
 ## 조작에 "jump_held" 가 없으면(봇·막는 봇·놀리는 봇) 누르고 있는 것으로 본다 → 늘 최대 높이(_jump_cut).
 const EYE_HEIGHT: float = 1.55
+## 머리가 목에 붙은 높이(m). 왕머리는 여기서부터 커지므로 눈도 그만큼 올라간다(eye_position).
+const HEAD_JOINT: float = 1.40
 ## 앉은 눈높이(m). 스툴 위에 앉은 캐릭터의 눈(character_factory.gd 의 눈 높이 1.34m)과 같게 맞춘다.
 ## 2026-10-31: 예전 0.95m 는 테이블 윗면(0.85m)보다 10cm 높을 뿐이라 매트 위 카드가 거의 안 보였다(사용자 피드백).
 const SEATED_EYE_HEIGHT: float = 1.34
@@ -108,6 +111,8 @@ var _shown_lean: float = 0.0
 const MOTION_FOLLOW: float = 18.0
 ## 이보다 멀리 떨어진 스냅샷은 보간하지 않고 바로 붙인다(자리 앉기·쓰러진 뒤 복귀 같은 순간이동).
 const MOTION_SNAP: float = 1.5
+## 아주 빠른 사람(이속 6배 = 초당 약 23m)은 스냅샷 사이에 1.5m 넘게 움직인다 → 그만큼은 순간이동으로 보지 않는다(초).
+const MOTION_SNAP_SECONDS: float = 0.2
 ## [2026-11-27 사용자 "중간중간 툭툭 끊긴다"] 스냅샷 사이(0.05초)를 보간만으로 메우면 목표가 "멈춰 있는 점"이라
 ## 매 구간 감속했다가 다음 스냅샷에 튄다 — 일정하게 3.8m/s 로 걷는 사람이 화면에서는 2.0~6.4m/s 로 출렁였다(실측).
 ## 받은 속도로 목표를 계속 밀어 주어 그 사이를 메운다. 꾸러미가 늦어도 이만큼까지만 밀어 본다 —
@@ -135,6 +140,10 @@ var _glide: Vector3 = Vector3.ZERO
 var _jump_cut: bool = false
 ## 가챠 "왕머리" 같은 장난 효과(보이기만). LoungeWorld 가 매 프레임 넣는다.
 var head_scale: float = 1.0
+## 왕머리로 올라간 눈높이(m). 머리가 커지는 동안 카메라가 튀지 않게 천천히 따라간다.
+var _eye_lift: float = 0.0
+## 지금 카드 손짓의 상대(가로채기 · 소매치기). 그쪽으로 몸을 돌리고 팔을 뻗는다.
+var _card_partner: PlayerView
 ## 카드 키 변화(2026-11-21): 지금 보이는 몸 배율(경기 상태 card_effects.body_scale 로 부드럽게 따라간다).
 ## 겉모습·눈높이·이름표만 바뀐다. 충돌 캡슐·몸으로 막기 판정은 그대로(작아져도 막는 판정이 쉬워지지 않게).
 var body_scale: float = 1.0
@@ -305,6 +314,7 @@ func use_screen_plate(on: bool) -> void:
 ## 기본 몸짓은 위치·자세·속도로 만들고, 선택 모션은 방장이 승인한 감정표현 이벤트로 시작한다.
 func _process(delta: float) -> void:
 	_follow_motion(delta)
+	_eye_lift = move_toward(_eye_lift, (EYE_HEIGHT - HEAD_JOINT) * (maxf(head_scale, _card_value("head_scale")) - 1.0), delta * 0.7)
 	if _rig == null:
 		return
 	if fallen:
@@ -327,6 +337,7 @@ func _process(delta: float) -> void:
 	if identity != null:
 		_rig.card.effects = identity.card_effects
 	_rig.card.calm = Preferences.reduced_motion
+	_rig.card.goal = _card_partner.pocket_at(global_position) if is_instance_valid(_card_partner) and _card_partner.visible else Vector3.INF
 	_shown_lean = lerpf(_shown_lean, seat_lean if seated else 0.0, 1.0 - exp(-18.0 * delta))
 	# 왕머리·엿보기는 시각 표현만 바꾼다. 충돌 캡슐은 움직이지 않는다.
 	# 오락실 캡슐 왕머리(head_scale)와 왕머리 카드(card_effects.head_scale) 중 큰 쪽.
@@ -481,6 +492,9 @@ func _advance_step(delta: float) -> void:
 func step_view_offset() -> Vector3:
 	if not fallen and seated != _shown_seated and _shown_eye.is_finite() and _shown_at.distance_to(position) <= STEP_REACH:
 		return _shown_eye - eye_position()
+	# 점프 카드에 당해 튕겨 오르면 내 화면도 같이 떠오른다.
+	if _rig != null and _rig.card.gesture == "boing":
+		return _eye_offset + Vector3.UP * _rig.card.hop * body_scale
 	return _eye_offset
 
 
@@ -488,14 +502,18 @@ func step_view_offset() -> Vector3:
 func _turn_body(delta: float) -> void:
 	if _model == null:
 		return
-	var want: float = rotation.y
+	var look: float = rotation.y
+	if _rig != null and _rig.card.faces_partner() and is_instance_valid(_card_partner):
+		var way: Vector3 = _card_partner.global_position - global_position
+		look = atan2(-way.x, -way.z)
+	var want: float = look
 	var in_chair: bool = seated and identity != null
 	var chair_yaw: float = 0.0
 	if in_chair:
 		var to_table: Vector3 = TableView.TABLE_CENTER - TableView.seat_spot(identity.seat)
 		# 모델 정면 = -Z. -Z 가 테이블을 보는 yaw.
 		chair_yaw = atan2(-to_table.x, -to_table.z)
-		want = chair_yaw + clampf(wrapf(rotation.y - chair_yaw, -PI, PI), -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT)
+		want = chair_yaw + clampf(wrapf(look - chair_yaw, -PI, PI), -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT)
 	if not is_finite(_body_yaw):
 		_body_yaw = want
 	if in_chair and _step_time >= STEP_SECONDS:
@@ -577,14 +595,28 @@ func _show_card_effects(delta: float, tackling: bool) -> void:
 
 ## 카드를 쓰거나(쓴 사람) 당한 순간의 손짓을 한 번 한다(game/match/card_world.gd 가 모든 화면에서 부른다).
 ## sign = 머리 위에 잠깐 뜨는 표시(card_props.gd SIGNS), 없으면 빈 글자.
-## type = 쓴 카드의 종류 번호(손에 든 카드 그림).
-func play_card_gesture(gesture: String, sign_name: String = "", type: int = -1) -> void:
+## type = 쓴 카드의 종류 번호(손에 든 카드 그림). partner = 손을 뻗는 상대(가로채기 · 소매치기).
+func play_card_gesture(gesture: String, sign_name: String = "", type: int = -1, partner: PlayerView = null) -> void:
 	if _rig == null or fallen or not visible:
 		return
-	_rig.card.play(gesture)
+	# 무시된 손짓(훔치는 중의 움찔)이 손을 뻗던 상대를 지우지 않게, 정말 시작했을 때만 바꾼다.
+	if _rig.card.play(gesture): _card_partner = partner
 	if _props != null: _props.card_type = type
 	if _props != null and not sign_name.is_empty():
 		_props.flash(sign_name)
+
+
+## 머리 위 표시만 띄운다(손짓보다 늦게 뜨는 표시 — CardMotion.LATE_SIGN).
+func show_card_sign(sign_name: String) -> void:
+	if _props != null and visible and not fallen:
+		_props.flash(sign_name)
+
+
+## 바지 주머니 자리(월드): from 에서 볼 때 가까운 쪽 골반 겉면. 가로채기의 손이 닿고 소매치기의 카드가 빠져나오는 곳.
+func pocket_at(from: Vector3) -> Vector3:
+	var hip: Vector3 = global_position + Vector3.UP * (CharacterRig.HIP_HEIGHT if seated else 0.70) * body_scale
+	var toward := Vector3(from.x - hip.x, 0.0, from.z - hip.z).normalized()
+	return hip + (toward * 0.14 + toward.cross(Vector3.UP) * 0.10) * body_scale
 
 
 ## 잠깐 걸리는 몸 상태("bind" · "pulled" · "soot"). seconds 0 이하면 바로 푼다.
@@ -615,6 +647,11 @@ func rod_tip() -> Vector3:
 ## 지금 하는 카드 손짓 [이름, 지난 시간].
 func card_gesture() -> Array:
 	return [_rig.card.gesture, _rig.card.gesture_time] if _rig != null else ["", 0.0]
+
+
+## 지금 카드 손짓을 하는 상대(없으면 null).
+func card_partner() -> PlayerView:
+	return _card_partner if is_instance_valid(_card_partner) and _card_partner.visible else null
 
 
 ## 손바닥 자리(월드). right = 오른손.
@@ -761,9 +798,9 @@ func eye_position() -> Vector3:
 		# 골반을 축으로 윗몸이 기운다 → 눈은 원을 그리며 옆으로 나가고 살짝 내려간다(그냥 옆으로 미끄러지지 않는다).
 		var peek: float = peek_amount()
 		var tilt: float = peek * PEEK_ANGLE
-		var torso: float = SEATED_EYE_HEIGHT - CharacterRig.HIP_HEIGHT
+		var torso: float = SEATED_EYE_HEIGHT - CharacterRig.HIP_HEIGHT + _eye_lift
 		return global_position + Vector3.UP * (CharacterRig.HIP_HEIGHT + cos(tilt) * torso) * body_scale 			+ basis.x * (sin(tilt) * torso + peek * PEEK_SLIDE) * body_scale
-	return global_position + Vector3.UP * (0.95 if crouched else EYE_HEIGHT) * body_scale
+	return global_position + Vector3.UP * ((0.95 if crouched else EYE_HEIGHT) + _eye_lift) * body_scale
 
 
 ## 경기 카드가 건 배율(이동·몸·머리). 경기 밖이거나 카드가 없으면 1.
@@ -876,7 +913,7 @@ func apply_motion(data: Dictionary) -> void:
 	if rising and to.distance_to(_rise_from) < 0.05:
 		to = position
 	# 처음 받은 스냅샷 · 멀리 건너뛴 자리 · 앉고 서기는 보간하지 않고 바로 옮긴다.
-	var jump: bool = not _motion_to.is_finite() or position.distance_to(to) > MOTION_SNAP or bool(data.seated) != seated
+	var jump: bool = not _motion_to.is_finite() or position.distance_to(to) > maxf(MOTION_SNAP, Vector3(data.velocity).length() * MOTION_SNAP_SECONDS) or bool(data.seated) != seated
 	_motion_to = to
 	_motion_yaw = float(data.yaw)
 	_motion_lead = MOTION_LEAD

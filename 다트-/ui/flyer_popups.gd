@@ -20,15 +20,19 @@ const CHALK := Color("f1efe4")
 ## 한 장씩 붙는 간격(초) · 떨어지는 시간(초).
 const STICK_GAP: float = 0.09
 const DROP_SECONDS: float = 0.32
-## 전단지 [종류, 크기(px, 화면 높이 1080 기준), 가운데 자리(화면 높이의 비율, 화면 가운데에서), 기울기(도)]. 뒤에 적은 것이 위에 붙는다.
+## 전단지 [종류, 크기(px, 화면 높이 1080 기준)].
+## [2026-12-20 피드백 "랜덤으로 다 다르게"] 어느 종이가 · 어디에 · 어떤 순서로 · 얼마나 기울어 붙는지 매번 새로 뽑는다(_places).
 const SHEETS: Array = [
-	["menu", Vector2(400, 560), Vector2(-0.34, -0.04), -5.0],
-	["telescope", Vector2(420, 400), Vector2(0.36, -0.20), 6.0],
-	["lesson", Vector2(400, 480), Vector2(0.30, 0.16), -4.0],
-	["lost", Vector2(380, 470), Vector2(-0.14, 0.20), 5.0],
-	["beer", Vector2(460, 500), Vector2(0.07, -0.13), -3.0],
-	["prize", Vector2(440, 300), Vector2(-0.10, -0.24), 4.0],
+	["menu", Vector2(400, 560)], ["telescope", Vector2(420, 400)], ["lesson", Vector2(400, 480)],
+	["lost", Vector2(380, 470)], ["beer", Vector2(460, 500)], ["prize", Vector2(440, 300)],
 ]
+## 과녁을 꼭 가리는 장수와 그 자리가 화면 가운데에서 벗어나는 폭(화면 높이의 비율).
+const COVERING: int = 2
+const COVER_RANGE := Vector2(0.12, 0.10)
+## 나머지가 흩어지는 폭(화면 너비 · 높이의 비율) · 서로 떨어지는 거리(화면 높이의 비율) · 가장 크게 기우는 각(도).
+const SPREAD := Vector2(0.40, 0.34)
+const APART: float = 0.24
+const TILT: float = 17.0
 
 var _root: Control
 var _turn: int = -1
@@ -89,21 +93,51 @@ func _stick() -> void:
 		sheet.queue_free()
 	visible = true
 	var area: Vector2 = _root.size
+	var kinds: Array = range(SHEETS.size())
+	for k in range(kinds.size() - 1, 0, -1):
+		var other: int = _random.randi_range(0, k)
+		var keep: int = kinds[k]
+		kinds[k] = kinds[other]
+		kinds[other] = keep
+	var places: Array[Vector2] = _places(area)
 	for index in range(SHEETS.size()):
-		var spec: Array = SHEETS[index]
+		var spec: Array = SHEETS[kinds[index]]
 		var sheet := Sheet.new()
 		sheet.kind = spec[0]
 		sheet.paper = spec[1]
 		sheet.grow = area.y / 1080.0
 		sheet.size = spec[1]
 		sheet.pivot_offset = sheet.size * 0.5
-		var shift := Vector2(_random.randf_range(-0.025, 0.025), _random.randf_range(-0.02, 0.02))
-		sheet.position = area * 0.5 + ((spec[2] as Vector2) + shift) * area.y - sheet.size * 0.5
-		sheet.lean = deg_to_rad(float(spec[3]) + _random.randf_range(-2.0, 2.0))
+		sheet.lean = deg_to_rad(_random.randf_range(-TILT, TILT))
+		# X 단추가 화면 밖으로 나가지 않게 안쪽으로 당긴다.
+		var button: Vector2 = (Vector2(sheet.size.x * 0.5 - 37.0, 37.0 - sheet.size.y * 0.5) * sheet.grow).rotated(sheet.lean)
+		var edge: Vector2 = Vector2.ONE * 46.0 * sheet.grow
+		var center: Vector2 = (places[index] + button).clamp(edge, area - edge) - button
+		sheet.position = center - sheet.size * 0.5
 		sheet.closed.connect(_on_closed)
 		_root.add_child(sheet)
 		sheet.stick(index * STICK_GAP)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## 붙을 자리(화면 px). 과녁을 가리는 두 장은 순서 중 아무 데나 섞인다.
+func _places(area: Vector2) -> Array[Vector2]:
+	var spots: Array[Vector2] = []
+	for k in range(SHEETS.size()):
+		var best := Vector2.ZERO
+		var room: float = -1.0
+		# 몇 번 뽑아 보고 먼저 붙은 것에서 가장 먼 자리를 쓴다(한곳에 겹쳐 쌓이지 않게).
+		for attempt in range(6):
+			var at := Vector2(_random.randf_range(-1.0, 1.0), _random.randf_range(-1.0, 1.0))
+			at = area * 0.5 + (at * COVER_RANGE * area.y if k < COVERING else at * SPREAD * area)
+			var near: float = INF
+			for other: Vector2 in spots: near = minf(near, at.distance_to(other))
+			if near > room:
+				room = near
+				best = at
+			if near > APART * area.y: break
+		spots.insert(_random.randi_range(0, spots.size()), best)
+	return spots
 
 
 func _on_closed() -> void:

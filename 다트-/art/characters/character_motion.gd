@@ -423,7 +423,7 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 		grip.card = _layer.left.weight if holding_cards else lerpf(grip.card,0.0,amount)
 		grip.card_arm = 1.0 - card.left_take
 		# 손에 보이는 다트: 겨눌 때 + 들고 다닐 때(2026-12-04 요청 ⑥ — 예전에는 겨눌 때만 손에 다트가 나타났다).
-		var shows_dart: bool = (aiming or _carrying(aiming, drink.x)) and _throw_time < 0 and mug_weight == 0.0
+		var shows_dart: bool = (aiming or _carrying(aiming, drink.x)) and _throw_time < 0 and mug_weight == 0.0 and not card.empties_hand()
 		grip.dart = _layer.right.weight if shows_dart else 0.0
 		grip.raised = clampf((_aim_time - CARRY_TIME) / (AIM_TIME - CARRY_TIME), 0.0, 1.0)
 		var haul: float = 0.0 if not shows_dart else (HAUL_CARD if grip.projectile != null and grip.projectile.holds_card() else 1.0 if grip.large else (HAUL_DRESSED if grip.projectile != null and grip.projectile.body_size() > 1.0 else 0.0))
@@ -626,7 +626,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 func _carrying(aiming: bool, drink_lift: float) -> bool:
 	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and point_progress <= 0.0 and mug_weight == 0.0 and not standing_at_attention
 	# 묶인 손에는 다트가 없다(다트를 앞으로 향하게 쥐면 내린 손목이 바깥으로 꺾인다).
-	return carrying_dart and free and _standing and not card.held("bind")
+	return carrying_dart and free and _standing and not card.held("bind") and not card.empties_hand()
 
 
 func _update_left_arm(amount: float) -> void:

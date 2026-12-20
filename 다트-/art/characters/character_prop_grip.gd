@@ -36,6 +36,9 @@ const HAUL_CARRY := Vector3(0.17, 0.02, -0.02)
 ## 겨누는 팔인가(1) 들고 다니는 팔인가(0) — 위 두 자리를 섞는다.
 var raised := 0.0
 var pitch := 0.0
+## 카드 몸짓이 다트 쥔 팔을 힘없이 늘어뜨린 정도(0~1, card_motion.gd limp). 다트가 앞을 보게 손을 돌리는 일을 그만큼 쉰다 —
+## 아래로 늘어진 아래팔은 다트 축과 나란해져서, 손을 돌릴 축이 뒤집히고 팔이 안쪽으로 비틀렸다(2026-12-20 피드백).
+var limp := 0.0
 ## 던진 뒤 손가락이 펴지는 정도(1 = 쥔 손, 0 = 편 손). CharacterMotion 이 넣는다.
 var opening := 0.0
 ## 지금 빈손 마시기 자세를 넣고 있는가(CharacterMotion).
@@ -168,7 +171,7 @@ func pose_arms(layer: SkeletonModifier3D):
 		var axis := (shaft-dir*shaft.dot(dir)).normalized()
 		var local_axis := grip.basis.z.slide(Vector3.UP).normalized()
 		var turn := Basis(axis,dir,axis.cross(dir))*Basis(local_axis,Vector3.UP,local_axis.cross(Vector3.UP)).inverse()
-		_orient(right,hand_r,turn,dart)
+		_orient(right,hand_r,turn,dart*(1.0-limp))
 	if point > 0.001:
 		_point(layer,right,smoothstep(0.0,1.0,point))
 
@@ -190,7 +193,9 @@ func place_items():
 				grip.basis = grip.basis.orthonormalized().scaled(Vector3.ONE*size)
 			else:
 				grip *= Grip.barrel(big)
-				grip.basis = Basis(Vector3.RIGHT,pitch).scaled(Vector3.ONE*size)
+				var level := Basis(Vector3.RIGHT,pitch)
+				if limp > 0.001: level = Basis(level.get_rotation_quaternion().slerp(grip.basis.get_rotation_quaternion(),limp))
+				grip.basis = level.scaled(Vector3.ONE*size)
 			projectile.global_transform = rig.global_transform*grip.translated_local(Vector3(0,0,-projectile.grip_at()))
 	# 쥔 손가락: 작은 손잡이·병목 = RightGrip(0) · 큰 물건(wide) = RightLarge(2). 다트는 예전 그대로.
 	body.set_blend_shape_value(0,maxf(mug if not wide else 0.0,maxf(dart,opening) if not big else 0.0))

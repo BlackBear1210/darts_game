@@ -15,12 +15,13 @@ const Clay = preload("res://art/characters/outfit_clay.gd")
 const RoundKit = preload("res://art/pub/round_kit.gd")
 const CardMotion = preload("res://art/characters/card_motion.gd")
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
+const SpiritBody = preload("res://art/characters/spirit_body.gd")
 const FONT: String = "res://art/fonts/Jua-Regular.ttf"
 
 ## 튀어나오고 들어가는 시간(초).
 const POP_SECONDS: float = 0.22
 ## 머리 위에 잠깐 뜨는 표시(PlayerView.play_card_gesture)가 남아 있는 시간(초).
-const SIGNS := {"hit": 0.9, "clock": 1.6, "dots": 1.5, "lost": 1.8}
+const SIGNS := {"hit": 0.9, "clock": 3.5, "dots": 1.5, "lost": 1.8}
 const INK := Color("2a1a14")
 ## 눈꺼풀 반지름(m). 눈알(0.0335)보다 조금 크고 안경알(눈에서 2cm 앞)보다 안쪽이다.
 const LID_RADIUS: float = 0.0368
@@ -36,6 +37,8 @@ var _props: Dictionary = {}
 var _signs: Node3D
 var _flash: String = ""
 var _flash_left: float = 0.0
+## 혼이 빠져나온 정도(0~1).
+var _spirit_out: float = 0.0
 static var _shared: Dictionary = {}
 
 
@@ -62,7 +65,7 @@ func _wants() -> Dictionary:
 		"weight": _card.power("heavy"), "stars": dizzy, "spiral_eyes": dizzy, "blush": _card.power("drunk"), "bubbles": _card.power("drunk"),
 		"hiccup": _card.power("hiccup"), "question": _card.power("confused"), "gust": _card.power("wind"),
 		"steam": _card.power("strong"), "wings": _card.power("fast"),
-		"scope": _card.power("scope"), "ghost": _card.power("empty"),
+		"scope": _card.power("scope"), "ghost": maxf(_card.power("empty"), _spirit_out),
 		"tape": float(bool(_card.effects.get("mute", false))), "balloon": float(voice > 1.01), "horns": float(voice < 0.99),
 		"glass": float(drinking and _card.gesture_time < 1.15),
 		"hit": float(_flash == "hit"), "clock": float(_flash == "clock"),
@@ -584,46 +587,22 @@ func _move_scope(node: Node3D, size: float, _delta: float) -> void:
 	tube.scale = Vector3(minf(size * 1.4, 1.0), minf(size * 1.4, 1.0), size)
 
 
-## 유체이탈: 몸에서 빠져나온 혼. 꼬리가 등에 이어져 있다.
+## 유체이탈: 몸에서 빠져나온 혼(spirit_body.gd). 카드가 풀리면 다시 몸속으로 들어간다.
 func _build_ghost(node: Node3D) -> void:
 	_model.add_child(node)
-	var ghost := _add(node, _mesh("ghost", func(clay: Clay) -> void:
-		var skin := Color(0.88, 0.96, 1.0, 0.72)
-		# 물방울 모양: 아래는 오므리고 위는 둥근 공.
-		var body := PackedVector2Array([Vector2(0.0, -0.17), Vector2(0.045, -0.155), Vector2(0.090, -0.115), Vector2(0.128, -0.055)])
-		for k in range(10):
-			var a: float = -0.15 + (PI / 2.0 + 0.15) * k / 9.0
-			body.append(Vector2(cos(a) * 0.160, 0.055 + sin(a) * 0.160))
-		body.append(Vector2(0.0, 0.215))
-		clay.lathe(body, Transform3D.IDENTITY, skin, Clay.GLASS, 26)
-		for side: float in [1.0, -1.0]:
-			clay.ball(Vector3(0.062 * side, 0.105, -0.142), Vector3(0.020, 0.032, 0.012), Color("24303c"), Clay.GLOW, Basis(Vector3.UP, -0.35 * side))
-			clay.ball(Vector3(0.175 * side, 0.02, -0.06), Vector3(0.060, 0.030, 0.032), skin, Clay.GLASS, Basis(Vector3.BACK, 0.5 * side))
-			clay.ball(Vector3(0.105 * side, 0.060, -0.128), Vector3(0.018, 0.010, 0.008), Color("ff9db0"), Clay.GLOW, Basis(Vector3.UP, -0.6 * side))
-		clay.ball(Vector3(0.0, 0.040, -0.158), Vector3(0.018, 0.026, 0.010), Color("24303c"), Clay.GLOW)))
-	ghost.name = "Ghost"
-	var tail: Mesh = _mesh("ghost_tail", func(clay: Clay) -> void:
-		clay.ball(Vector3.ZERO, Vector3.ONE * 0.07, Color(0.88, 0.96, 1.0, 0.6), Clay.GLASS))
-	for k in range(7):
-		_add(node, tail)
+	var spirit := SpiritBody.new()
+	spirit.name = "Spirit"
+	node.add_child(spirit)
+	spirit.copy(_rig)
 
 
-func _move_ghost(node: Node3D, size: float, _delta: float) -> void:
-	var from := Vector3(0.0, 1.22, 0.10)
-	var bob: float = sin(_time * 1.8)
-	var to := Vector3(-0.34 + sin(_time * 0.9) * 0.05, 1.92 + bob * 0.05, 0.30)
+## [2026-12-20 피드백] 하얀 물방울 대신 그 사람과 똑같은 반투명한 몸이 빠져나온다(spirit_body.gd).
+func _move_ghost(node: Node3D, _size: float, delta: float) -> void:
+	_spirit_out = move_toward(_spirit_out, 1.0 if _card.power("empty") > 0.02 else 0.0, delta / 0.9)
 	# 혼이 빠진 본인 화면은 카메라가 바로 이 자리로 빠져나온다(card_screen_effects.gd OUTBODY) → 눈앞을 막지 않게 감춘다.
 	var camera := _model.get_viewport().get_camera_3d()
-	node.visible = camera == null or camera.global_position.distance_to(_model.global_transform * to) > 1.3
-	var ghost := node.get_child(0) as Node3D
-	ghost.position = from.lerp(to, minf(size, 1.0))
-	ghost.rotation = Vector3(0.08 * bob, sin(_time * 0.7) * 0.35, 0.10 * bob)
-	ghost.scale = Vector3.ONE * size * Vector3(1.0 - 0.04 * bob, 1.0 + 0.05 * bob, 1.0 - 0.04 * bob)
-	for k in range(7):
-		var u: float = float(k + 1) / 8.0
-		var bead := node.get_child(1 + k) as Node3D
-		bead.position = from.lerp(ghost.position + Vector3(0.0, -0.06, 0.0), u) + Vector3(sin(_time * 2.6 + u * 6.0) * 0.05 * sin(u * PI), 0.0, 0.07 * sin(u * PI))
-		bead.scale = Vector3.ONE * size * (0.30 + 0.95 * u * u)
+	node.visible = camera == null or camera.global_position.distance_to(_model.global_transform * Vector3(-0.2, 1.8, 0.35)) > 1.5
+	(node.get_child(0) as Node3D).call("float_on", smoothstep(0.0, 1.0, _spirit_out), delta)
 
 
 ## 강제 음소거: 입에 X 자로 붙인 테이프.

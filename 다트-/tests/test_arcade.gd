@@ -215,8 +215,11 @@ func _run() -> void:
 	lounge.request("drink")
 	assert(lounge.effect_left(1, "bighead") > 0.0, "직접 연 캡슐 효과는 나에게")
 	assert(bool(lounge.objects[capsule].locked), "연 캡슐은 기계로 돌아간다")
-	await wait_seconds(0.1)
+	var low_eye: float = actor.eye_position().y
+	await wait_seconds(0.4)
 	assert(actor.head_scale > 1.5, "왕머리가 보인다")
+	# 눈높이는 머리가 커진 만큼 천천히 올라간다. 다 올라간 다음에 겨눠야 버튼을 벗어나지 않는다.
+	assert(actor.eye_position().y > low_eye + 0.05, "왕머리면 눈높이도 올라간다")
 
 	# 6) 농구: 버튼으로 HOOP FEVER 시작, 링을 위에서 아래로 지나면 골.
 	actor.position = Rules.HOOP_BUTTON + Vector3(0, 0, -0.85)

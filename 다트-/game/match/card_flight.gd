@@ -3,6 +3,7 @@ extends Node3D
 ## 보이기만 한다. 효과와 명중은 방장이 따로 정한다. class_name 없이 preload 로 부른다.
 ##   toss()   카드를 쓴 손에서 당한 사람 가슴까지 빙글 돌며 쫓아가 꽂힌다(움직여도 따라간다).
 ##   throw()  카드 던지기: 방장이 정한 자리까지 곧게 날아가 사람이나 벽에 꽂힌다.
+##   lift()   소매치기: 상대 주머니에서 빠져나온 카드가 포물선을 그리며 쓴 사람 손으로 들어온다(뒷면만 보인다).
 ## 꽂힌 뒤에는 다트와 같은 부품(game/dart/body_pin.gd)이 뼈를 따라 움직이고 시간이 지나면 치운다.
 
 const CardView = preload("res://game/card_round/cards/card_view.gd")
@@ -13,6 +14,9 @@ const Sfx = preload("res://art/audio/sfx.gd")
 ## 손에 든 카드(0.096 × 0.144m)의 몇 배로 보이는가: 효과 카드 · 던지는 카드.
 const TOSS_SIZE: float = 1.7
 const THROW_SIZE: float = 2.5
+const LIFT_SIZE: float = 1.4
+## 소매치기 카드가 떠오르는 높이(m).
+const LIFT_ARC: float = 0.85
 ## 몸에 박히는 깊이(m, 카드 크기 1 기준)와 꽂혀 있는 시간(초).
 const BITE: float = 0.030
 const TOSS_STUCK: float = 1.5
@@ -32,6 +36,8 @@ var _seconds: float = 0.3
 var _time: float = 0.0
 var _victim: PlayerView
 var _stuck_for: float = 0.0
+## 소매치기: 카드를 받을 사람(있으면 꽂히지 않고 이 손으로 들어간다).
+var _thief: PlayerView
 
 
 static func toss(host: Node, type: int, from: Vector3, victim: PlayerView, seconds: float) -> Node3D:
@@ -40,6 +46,12 @@ static func toss(host: Node, type: int, from: Vector3, victim: PlayerView, secon
 
 static func throw(host: Node, type: int, from: Vector3, to: Vector3, seconds: float, victim: PlayerView) -> Node3D:
 	return _launch(host, type, THROW_SIZE, from, to, seconds, victim, THROW_STUCK)
+
+
+static func lift(host: Node, victim: PlayerView, thief: PlayerView, seconds: float) -> Node3D:
+	var flight: Node3D = _launch(host, -1, LIFT_SIZE, victim.pocket_at(thief.global_position), thief.hand_at(true), seconds, null, 0.0)
+	flight._thief = thief
+	return flight
 
 
 static func _launch(host: Node, type: int, size: float, from: Vector3, to: Vector3, seconds: float, victim: PlayerView, stuck: float) -> Node3D:
@@ -69,8 +81,8 @@ func _set_up(type: int, size: float, from: Vector3, to: Vector3, seconds: float,
 	_card = CardView.new()
 	visual.add_child(_card)
 	_card.set_lit(false)
-	_card.set_type(type)
-	_card.show_face(true)
+	if type >= 0: _card.set_type(type)
+	_card.show_face(type >= 0)
 	_card.scale = Vector3.ONE * size
 	_streak = MeshInstance3D.new()
 	var cone := CylinderMesh.new()
@@ -99,7 +111,13 @@ func _process(delta: float) -> void:
 	_time += delta
 	if is_instance_valid(_victim) and _stuck_for == TOSS_STUCK:
 		_to = chest(_victim, _from)
+	if is_instance_valid(_thief):
+		_to = _thief.hand_at(true)
 	_place(minf(_time / _seconds, 1.0))
+	if _time >= _seconds and _stuck_for <= 0.0:
+		Sfx.play_at(get_parent(), "deal", _to, 0.0, 1.2)
+		queue_free()
+		return
 	if _time >= _seconds:
 		set_process(false)
 		_land()
@@ -111,6 +129,7 @@ func _place(u: float) -> void:
 	if way.length_squared() < 0.0001:
 		way = Vector3.FORWARD
 	var at: Vector3 = _from.lerp(_to, u)
+	if _thief != null: at.y += sin(u * PI) * LIFT_ARC
 	var up: Vector3 = Vector3.UP if absf(way.normalized().y) < 0.95 else Vector3.RIGHT
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
 	var half: float = CardView.SIZE.y * 0.5 * _card.scale.x

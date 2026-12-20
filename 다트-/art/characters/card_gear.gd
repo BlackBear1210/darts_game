@@ -8,11 +8,14 @@ extends "res://art/characters/card_props.gd"
 ##   sun     무효            등 뒤의 햇살 + 몸에서 나는 빛
 ##   absorb  나에게 쓰기      가슴에 찍어 넣는 카드 + 번지는 고리
 ##   shell   이속 감소        등에 진 달팽이 집 · 더듬이 · 미끈한 자국
-##   cup     수전증          부들거리는 커피잔
-##   cursor  민감도 500%     머리 둘레를 휙휙 날아다니는 화살표
+##   shakes  수전증          온몸 둘레에서 번쩍이는 지그재그
+##   cursor  민감도 500%     머리 둘레를 휙휙 날아다니는 조준점과 색색의 잔상
 ##   papers  전단지 도배      얼굴에 들러붙고 주위를 도는 전단지
 ##   count   강제 발사        머리 옆에 뜨는 3 · 2 · 1
 ##   smoke   강제 발사        터진 뒤 그을린 얼굴과 머리 위 연기
+##   loot    가로채기 · 소매치기   훔친 카드(쥔 손에 들려 있다)
+##   notes   소매치기          딴청 부리는 휘파람
+##   spring  점프            당한 사람 발밑에서 튀어나오는 용수철
 
 const BodyHit = preload("res://game/dart/body_hit.gd")
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
@@ -79,9 +82,12 @@ func _wants() -> Dictionary:
 	wants.merge({
 		"ropes": _card.power("bind"), "plate": guard if big else 0.0, "badge": 0.0 if big else guard,
 		"rod": float(gesture == "fish" or gesture == "tug"), "sun": float(gesture == "praise"),
-		"absorb": float(gesture == "absorb"), "shell": _card.power("slow"), "cup": _card.power("jitter"),
+		"absorb": float(gesture == "absorb"), "shell": _card.power("slow"), "shakes": _card.power("jitter"),
 		"cursor": _card.power("twitchy"), "papers": _card.power("swat"),
 		"count": float(_card.on_turn and _card.power("fuse") > 0.0 and DartDress.fuse >= 0.0 and DartDress.fuse <= DartDress.FUSE_SECONDS), "smoke": _card.power("soot"),
+		"loot": float((gesture == "snatch" and _card.gesture_time >= CardMotion.SNATCH_BACK - 0.10) or (gesture == "sneak" and _card.gesture_time >= CardMotion.SNEAK_CATCH)),
+		"notes": float(gesture == "sneak" and _card.gesture_time > CardMotion.SNEAK_CATCH + 0.30),
+		"spring": float(gesture == "boing" and not _card.seated and _card.gesture_time > 0.06 and _card.gesture_time < CardMotion.BOING_DOWN + 0.62),
 	})
 	return wants
 
@@ -116,8 +122,9 @@ func advance(delta: float) -> void:
 
 # ─────────────────────────── 속박: 팔과 다리를 감는 밧줄 ───────────────────────────
 
-## [거는 뼈, 높이, 반 너비, 반 두께, 가운데 z, 감은 횟수] — 쉬는 자세 좌표. 아래(발목)부터 위로 감긴다.
-const COILS: Array = [["", 0.17, 0.150, 0.125, 0.03, 2], ["", 0.50, 0.165, 0.130, 0.0, 3], ["hips", 0.86, 0.325, 0.185, -0.005, 2], ["chest", 1.13, 0.325, 0.190, -0.005, 4]]
+## [거는 뼈, 높이, 반 너비, 반 두께, 가운데 z, 감은 횟수] — 쉬는 자세 좌표. 다리부터 감긴다.
+## [2026-12-20 피드백 "팔 하나, 다리 하나만"] 네 묶음이 몸을 뚫고 지나갔다 → 두 팔을 몸통에 묶는 한 묶음과 두 다리 한 묶음.
+const COILS: Array = [["", 0.40, 0.180, 0.135, 0.0, 4], ["chest", 1.04, 0.335, 0.185, 0.0, 5]]
 const ROPE_LIGHT := Color("d9b67c")
 const ROPE_DARK := Color("9c7440")
 
@@ -169,9 +176,12 @@ func _move_ropes(node: Node3D, size: float, delta: float) -> void:
 
 # ─────────────────────────── 몸으로 받기: 온몸을 가리는 과녁판 ─────────────────────
 
-const PLATE_RED := Color("b23a2e")
+## [2026-12-20 피드백 "페페로니 피자 같다"] 빨강 · 크림 칸 → 진짜 다트판 배색(검정 · 크림 칸, 빨강 · 초록 고리, 바깥 숫자).
+const PLATE_RED := Color("c2372b")
+const PLATE_GREEN := Color("1f7a4d")
 const PLATE_CREAM := Color("f0e4c8")
-const PLATE_NAVY := Color("22303f")
+const PLATE_BLACK := Color("1c1b1d")
+const PLATE_NUMBERS: Array[int] = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5]
 
 
 ## 판은 몸이 아니라 모델에 붙인다 → 몸이 흔들려도 판은 판정 자리에 그대로 있다.
@@ -215,16 +225,35 @@ static func _make_plate(clay: Clay) -> void:
 	for k in range(56):
 		rim.append(Vector3(cos(TAU * k / 56.0), sin(TAU * k / 56.0), 0.0) * 0.982)
 	clay.tube(rim, [0.030], Color("c79a3f"), Clay.METAL, true, 10, Vector2.ONE, Vector3.BACK)
-	# 칸: 번갈아 빨강과 크림, 가운데 고리와 바깥 고리는 남색과 크림.
+	# 칸: 검정과 크림이 번갈고, 검정 칸의 고리는 빨강 · 크림 칸의 고리는 초록.
 	for k in range(20):
 		var from: float = TAU * (k - 0.5) / 20.0
 		var to: float = TAU * (k + 0.5) / 20.0
-		var even: bool = k % 2 == 0
-		_sector(clay, 0.25, 0.57, from, to, -0.014, PLATE_RED if even else PLATE_CREAM)
-		_sector(clay, 0.57, 0.67, from, to, -0.015, PLATE_CREAM if even else PLATE_NAVY)
-		_sector(clay, 0.67, 0.86, from, to, -0.014, PLATE_RED if even else PLATE_CREAM)
-		_sector(clay, 0.86, 0.96, from, to, -0.015, PLATE_CREAM if even else PLATE_NAVY)
-	clay.lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.27, 0.0), Vector2(0.27, 0.022), Vector2(0.255, 0.030), Vector2(0.0, 0.030)]), side, PLATE_NAVY, Clay.MATTE, 36)
+		var black: bool = k % 2 == 1
+		var field: Color = PLATE_BLACK if black else PLATE_CREAM
+		var ring: Color = PLATE_RED if black else PLATE_GREEN
+		_sector(clay, 0.25, 0.50, from, to, -0.014, field)
+		_sector(clay, 0.50, 0.585, from, to, -0.015, ring)
+		_sector(clay, 0.585, 0.725, from, to, -0.014, field)
+		_sector(clay, 0.725, 0.81, from, to, -0.015, ring)
+		_sector(clay, 0.81, 0.97, from, to, -0.014, PLATE_BLACK)
+		var number := TextMesh.new()
+		number.font = load(FONT)
+		number.font_size = 64
+		number.pixel_size = 1.0 / 64.0
+		number.depth = 0.02
+		number.curve_step = 6.0
+		number.text = str(PLATE_NUMBERS[k])
+		# 앞에서 볼 때 위가 20, 시계 방향으로 1 · 18 · 4 …
+		var a: float = TAU * k / 20.0
+		clay.add(number, Transform3D(Basis(Vector3.UP, PI).scaled_local(Vector3(0.125, 0.125, 0.3)), Vector3(-sin(a) * 0.892, cos(a) * 0.892, -0.018)), PLATE_CREAM, Clay.MATTE)
+	# 쇠줄: 칸과 고리 사이.
+	for radius: float in [0.25, 0.50, 0.585, 0.725, 0.81]:
+		var wire := PackedVector3Array()
+		for k in range(48):
+			wire.append(Vector3(cos(TAU * k / 48.0), sin(TAU * k / 48.0), -0.017 / maxf(radius, 0.01)) * radius)
+		clay.tube(wire, [0.0045], Color("b9bec4"), Clay.METAL, true, 6, Vector2.ONE, Vector3.BACK)
+	clay.lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.27, 0.0), Vector2(0.27, 0.022), Vector2(0.255, 0.030), Vector2(0.0, 0.030)]), side, PLATE_RED, Clay.MATTE, 36)
 	# 뒤쪽 손잡이 두 개.
 	for x: float in [-0.22, 0.22]:
 		clay.tube(PackedVector3Array([Vector3(x, 0.10, 0.035), Vector3(x, 0.09, 0.085), Vector3(x, 0.27, 0.085), Vector3(x, 0.26, 0.035)]), [0.018], Color("2e2622"), Clay.MATTE, false, 8)
@@ -499,60 +528,69 @@ func _move_shell(node: Node3D, size: float, delta: float) -> void:
 
 # ─────────────────────────── 수전증 · 민감도 500% · 전단지 ─────────────────────────
 
-## 떠 있는 표시는 이름표와 겹치지 않게 머리 옆에 둔다.
-func _build_cup(node: Node3D) -> void:
+## 수전증: 몸 둘레 여덟 자리에서 지그재그가 번갈아 번쩍인다. 몸이 떨리는 것은 card_motion.gd _jitter.
+## [2026-12-20 피드백] 커피잔 하나보다 "온몸이 떨린다"가 먼저 읽히게.
+## [보는 사람 쪽에서 본 가로, 머리 꼭대기에서 내려온 거리, 크기, 기울기]
+const SHAKES: Array = [[0.33, -0.10, 1.0, 0.35], [0.47, -0.52, 1.25, 0.10], [0.50, -0.98, 1.15, -0.15], [0.33, -1.42, 0.95, -0.35]]
+
+
+func _build_shakes(node: Node3D) -> void:
 	_sign_root().add_child(node)
-	_add(node, _mesh("coffee_cup", func(clay: Clay) -> void:
-		clay.lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.055, 0.0), Vector2(0.078, 0.035), Vector2(0.086, 0.115), Vector2(0.078, 0.115), Vector2(0.070, 0.095), Vector2(0.0, 0.095)]),
-			Transform3D.IDENTITY, Color("f2ead8"), Clay.SHINY, 24)
-		clay.lathe(PackedVector2Array([Vector2(0.0, 0.096), Vector2(0.074, 0.096), Vector2(0.073, 0.100), Vector2(0.0, 0.100)]), Transform3D.IDENTITY, Color("4a2a18"), Clay.GLOW, 24)
-		clay.lathe(PackedVector2Array([Vector2(0.0, -0.014), Vector2(0.115, -0.006), Vector2(0.120, 0.002), Vector2(0.0, 0.0)]), Transform3D.IDENTITY, Color("b23a2e"), Clay.SHINY, 24)
-		var loop := PackedVector3Array()
-		for k in range(9):
-			var a: float = -PI / 2.0 + PI * k / 8.0
-			loop.append(Vector3(0.078 + cos(a) * 0.036, 0.062 + sin(a) * 0.034, 0.0))
-		clay.tube(loop, [0.010], Color("f2ead8"), Clay.SHINY, false, 8)))
 	var mark: Mesh = _mesh("shake_mark", func(clay: Clay) -> void:
-		clay.tube(PackedVector3Array([Vector3(0.0, 0.07, 0.0), Vector3(0.026, 0.035, 0.0), Vector3(0.0, 0.0, 0.0), Vector3(0.026, -0.035, 0.0), Vector3(0.0, -0.07, 0.0)]), [0.010], Color("ffd84a"), Clay.GLOW, false, 6, Vector2.ONE, Vector3.BACK))
-	_add(node, mark)
-	_add(node, mark)
+		var path := PackedVector3Array()
+		for k in range(6):
+			path.append(Vector3(0.030 if k % 2 == 0 else -0.030, 0.115 - 0.046 * k, 0.0))
+		clay.tube(path, [0.0135], Color("ffd84a"), Clay.GLOW, false, 6, Vector2.ONE, Vector3.BACK)
+		for k in range(path.size()):
+			path[k].z = -0.014
+		clay.tube(path, [0.0225], INK, Clay.GLOW, false, 6, Vector2(1.0, 0.4), Vector3.BACK))
+	for k in range(SHAKES.size() * 2):
+		_add(node, mark)
 
 
-func _move_cup(node: Node3D, size: float, _delta: float) -> void:
-	node.position = Vector3(0.34, 0.0, 0.0)
-	node.scale = Vector3.ONE * size * 1.15
-	var cup := node.get_child(0) as Node3D
-	cup.position = Vector3(sin(_time * 61.0) * 0.010, sin(_time * 53.0) * 0.008, 0.0)
-	cup.rotation = Vector3(0.30, 0.0, sin(_time * 47.0) * 0.13)
-	for k in range(2):
-		var side: float = 1.0 if k == 0 else -1.0
-		var mark := node.get_child(1 + k) as Node3D
-		mark.position = Vector3(side * (0.165 + 0.02 * float(int(_time * 14.0) % 2)), 0.055, 0.0)
-		mark.scale = Vector3(side, 1.0, 1.0)
+func _move_shakes(node: Node3D, size: float, _delta: float) -> void:
+	var beat: int = int(_time * (5.0 if _card.calm else 11.0))
+	for k in range(SHAKES.size() * 2):
+		var spec: Array = SHAKES[k / 2]
+		var side: float = 1.0 if k % 2 == 0 else -1.0
+		var mark := node.get_child(k) as Node3D
+		# 네 자리씩 번갈아 보인다. 보일 때마다 조금 다른 자리에 선다.
+		mark.visible = (k + k / 2 + beat) % 2 == 0 and not (_card.seated and float(spec[1]) < -1.2)
+		var hop: float = fmod(float(beat * 7 + k * 3) * 0.618, 1.0)
+		mark.position = Vector3((float(spec[0]) + 0.05 * hop) * side, float(spec[1]) + 0.05 * (hop - 0.5), 0.0)
+		mark.rotation.z = (float(spec[3]) + 0.25 * (hop - 0.5)) * -side
+		mark.scale = Vector3.ONE * size * float(spec[2])
 
 
+## 잔상 색(앞에서 뒤로). 화면 잔상(game/match/card_screen_effects.gd CursorTrail)도 이 순서를 쓴다.
+const TRAIL_COLORS: Array[Color] = [Color("fff6d8"), Color("6ff2ff"), Color("5aa2ff"), Color("9a6bff"), Color("ff5fd0"), Color("ff6a4a"), Color("ffb52e"), Color("ffe95a")]
+
+
+## [2026-12-20 피드백] 마우스 화살표 → 경기 조준점과 같은 네 줄 모양. 지나간 길에 색이 바뀌는 잔상이 남는다.
 func _build_cursor(node: Node3D) -> void:
 	_sign_root().add_child(node)
-	var arrow: Mesh = _mesh("mouse_arrow", func(clay: Clay) -> void:
-		var shape := PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, -0.200), Vector2(0.046, -0.158), Vector2(0.080, -0.232), Vector2(0.112, -0.218), Vector2(0.080, -0.144), Vector2(0.142, -0.142)])
-		clay.slab("mouse_arrow", shape, 0.022, Transform3D.IDENTITY, Color("fffaf0"), Clay.GLOW)
-		clay.slab("mouse_arrow_back", Geometry2D.offset_polygon(shape, 0.014, Geometry2D.JOIN_ROUND)[0], 0.014, Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.010)), INK, Clay.GLOW))
-	for k in range(4):
-		_add(node, arrow)
+	for index in range(TRAIL_COLORS.size()):
+		_add(node, _mesh("aim_mark_%d" % index, _make_aim_mark.bind(TRAIL_COLORS[index])))
 	_letter(node, "500%", 0.13, Color("ff6a4a"))
 
 
-## 화살표가 몸짓과 같은 박자로 휙 건너뛰고, 잔상이 뒤따른다.
-func _move_cursor(node: Node3D, size: float, _delta: float) -> void:
+static func _make_aim_mark(clay: Clay, color: Color) -> void:
 	for k in range(4):
-		var beat: float = maxf(_time * 1.5 - 0.035 * k, 0.0)
+		var way := Vector3(cos(TAU * k / 4.0), sin(TAU * k / 4.0), 0.0)
+		clay.tube(PackedVector3Array([way * 0.036, way * 0.092]), [0.0125], color, Clay.GLOW, false, 8)
+		clay.tube(PackedVector3Array([way * 0.030 + Vector3(0, 0, -0.012), way * 0.098 + Vector3(0, 0, -0.012)]), [0.019], INK, Clay.GLOW, false, 8, Vector2.ONE, Vector3.BACK)
+
+
+func _move_cursor(node: Node3D, size: float, _delta: float) -> void:
+	for k in range(TRAIL_COLORS.size()):
+		var beat: float = maxf(_time * 1.5 - 0.045 * k, 0.0)
 		var index: int = int(beat)
-		var go: float = smoothstep(0.0, 0.16, fmod(beat, 1.0))
-		var arrow := node.get_child(k) as Node3D
-		arrow.position = _cursor_spot(index - 1).lerp(_cursor_spot(index), go) + Vector3(0.0, 0.0, 0.16 - 0.01 * k)
-		arrow.scale = Vector3.ONE * size * (1.0 - 0.20 * k)
-		arrow.visible = k == 0 or (go > 0.02 and go < 0.98)
-	var text := node.get_child(4) as Node3D
+		var go: float = smoothstep(0.0, 0.24, fmod(beat, 1.0))
+		var mark := node.get_child(k) as Node3D
+		mark.position = _cursor_spot(index - 1).lerp(_cursor_spot(index), go) + Vector3(0.0, 0.0, 0.16 - 0.012 * k)
+		mark.scale = Vector3.ONE * size * (1.25 - 0.07 * k)
+		mark.visible = k == 0 or (go > 0.01 and go < 0.99)
+	var text := node.get_child(TRAIL_COLORS.size()) as Node3D
 	text.position = Vector3(0.42, 0.02 + 0.02 * sin(_time * 8.0), 0.0)
 	text.scale = Vector3.ONE * 0.13 * size
 
@@ -603,6 +641,74 @@ func _move_papers(node: Node3D, size: float, _delta: float) -> void:
 		var out: float = 0.52 + 0.12 * sin(_time * 1.3 + k)
 		paper.position = Vector3(cos(a) * out, 1.18 + 0.42 * sin(a * 0.7 + k * 1.9), sin(a) * out)
 		paper.basis = Basis.from_euler(Vector3(sin(_time * 5.0 + k) * 0.6, -a - PI / 2.0, cos(_time * 4.0 + k) * 0.5)) * Basis.from_scale(Vector3.ONE * size * 1.15)
+
+
+# ─────────────────────────── 가로채기 · 소매치기 · 점프 ───────────────────────────
+
+## 훔친 카드: 오른손 뼈에 바로 건다 → 늘어난 팔이 빨리 움직여도 손에서 떨어지지 않는다.
+func _build_loot(node: Node3D) -> void:
+	_on_bone("hand.R").add_child(node)
+	var along := Vector3(0.496, 0.777, 0.0).direction_to(Vector3(0.575, 0.645, 0.0))
+	var sheet := QuadMesh.new()
+	sheet.size = Vector2(0.125, 0.185)
+	var card := _add(node, sheet, Vector3.ZERO, _card_face(-1))
+	var back := _add(node, sheet, Vector3.ZERO, _card_face(-1))
+	card.basis = Basis(Vector3.BACK, along, Vector3.BACK.cross(along))
+	back.basis = Basis(Vector3.FORWARD, along, Vector3.FORWARD.cross(along))
+	node.position = Vector3(0.496, 0.777, -0.052) + along * 0.205
+
+
+func _build_notes(node: Node3D) -> void:
+	_sign_root().add_child(node)
+	var note: Mesh = _mesh("whistle_note", func(clay: Clay) -> void:
+		for layer: Array in [[1.0, 0.0, Color("ffe08a")], [1.55, -0.016, INK]]:
+			clay.ball(Vector3(0.0, 0.0, layer[1]), Vector3(0.030, 0.022, 0.012) * (float(layer[0]) * 0.5 + 0.5), layer[2], Clay.GLOW, Basis(Vector3.BACK, 0.35))
+			clay.tube(PackedVector3Array([Vector3(0.026, 0.006, layer[1]), Vector3(0.026, 0.115, layer[1])]), [0.0055 * float(layer[0])], layer[2], Clay.GLOW, false, 6)
+			clay.tube(PackedVector3Array([Vector3(0.026, 0.115, layer[1]), Vector3(0.050, 0.092, layer[1]), Vector3(0.060, 0.062, layer[1])]), [0.0075 * float(layer[0])], layer[2], Clay.GLOW, false, 6))
+	for k in range(3):
+		_add(node, note)
+
+
+func _move_notes(node: Node3D, size: float, _delta: float) -> void:
+	for k in range(3):
+		var u: float = fposmod(_time * 0.85 + float(k) / 3.0, 1.0)
+		var note := node.get_child(k) as Node3D
+		note.position = Vector3(0.20 + 0.24 * u + 0.03 * sin(u * 9.0), -0.28 + 0.36 * u, 0.0)
+		note.rotation.z = 0.25 * sin(u * 8.0 + k)
+		note.scale = Vector3.ONE * maxf(size * sin(u * PI) * 1.1, 0.001)
+
+
+const SPRING_WIDE: float = 0.17
+
+
+## 용수철: 높이 1 로 빚어 몸이 뜬 만큼 늘인다. 바닥 접시와 발판은 따로 두어 늘어나지 않는다.
+func _build_spring(node: Node3D) -> void:
+	_model.add_child(node)
+	_add(node, _mesh("boing_coil", func(clay: Clay) -> void:
+		var path := PackedVector3Array()
+		for k in range(97):
+			var a: float = TAU * 6.0 * k / 96.0
+			path.append(Vector3(cos(a) * SPRING_WIDE, k / 96.0, sin(a) * SPRING_WIDE))
+		clay.tube(path, [0.017], Color("c9d0d6"), Clay.METAL, false, 8)))
+	var dish: Mesh = _mesh("boing_dish", func(clay: Clay) -> void:
+		clay.lathe(PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.235, 0.0), Vector2(0.245, 0.012), Vector2(0.235, 0.030), Vector2(0.0, 0.034)]), Transform3D.IDENTITY, Color("d9472f"), Clay.SHINY, 32))
+	_add(node, dish)
+	_add(node, dish)
+
+
+func _move_spring(node: Node3D, size: float, _delta: float) -> void:
+	# 모델이 _card.hop 만큼 떠 있다 → 바닥은 그만큼 아래다.
+	var floor_at: float = -_card.hop
+	var high: float = maxf(_card.hop - 0.034, 0.05)
+	var wobble: float = 1.0 + 0.10 * sin(_time * 30.0) * smoothstep(0.1, 0.5, _card.hop)
+	node.position = Vector3(0.0, floor_at, 0.0)
+	var coil := node.get_child(0) as Node3D
+	coil.position.y = 0.03
+	coil.scale = Vector3(size * wobble, high, size * wobble)
+	(node.get_child(1) as Node3D).scale = Vector3(size, 1.0, size)
+	var pad := node.get_child(2) as Node3D
+	pad.position.y = high
+	pad.scale = Vector3(size, 1.0, size) * Vector3(0.9, 1.0, 0.9)
 
 
 # ─────────────────────────── 강제 발사: 숫자와 그을음 ──────────────────────────────

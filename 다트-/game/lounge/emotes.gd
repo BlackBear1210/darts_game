@@ -34,6 +34,15 @@ const BUBBLE_SIDE: float = 0.48
 const BOT_HAPPY_POINTS: int = 40
 ## 모션 재생 중 자기 모습을 보여 주는 카메라 거리(m).
 const MOTION_CAMERA_OFFSET := Vector3(1.0, 1.45, -3.0)
+## [2026-12-20 피드백 "무효 모션이 안 보인다"] 쓴 사람 본인은 1인칭이라 자기 몸짓을 볼 수 없었다 → 큰 카드 손짓을 하는 동안만 같은 카메라로 내 모습을 보여 준다.
+## 다트를 당기거나 걷거나 쓰러지면 바로 1인칭으로 돌아온다. [카메라 자리(몸이 보는 쪽 기준, m), 보여 주는 시간(초)]
+## 상대가 있는 손짓(가로채기 · 소매치기)은 두 사람이 함께 보이게 옆뒤에서 비춘다.
+const CARD_SHOTS := {"praise": [Vector3(1.1, 1.50, -3.2), 2.45], "conjure": [Vector3(1.3, 2.45, -3.3), 3.65],
+	"snatch": [Vector3(1.9, 1.95, 1.9), 2.2], "sneak": [Vector3(1.9, 1.75, 1.9), 2.6]}
+## 카메라 자리에 곱하는 비율: 정한 자리 · 좌우를 뒤집은 자리 · 더 가까운 자리.
+const SHOT_TURNS: Array[Vector3] = [Vector3.ONE, Vector3(-1, 1, 1), Vector3(0.8, 1.0, 0.68), Vector3(-0.8, 1.0, 0.68)]
+## 이보다 빨리 걸으면 카드 카메라를 끈다(m/s).
+const CARD_SHOT_PACE: float = 0.6
 ## 싱글: 사람이 춤추면 봇 한 명이 따라 출 확률과, 따라 출 때 고르는 모션 수(MotionEmotes.CLIPS 앞쪽 = 댄스 3·환호·겁먹기·코믹).
 const BOT_DANCE_CHANCE: float = 0.6
 const BOT_DANCE_CLIPS: int = 6
@@ -47,6 +56,11 @@ var _seen_feed: Dictionary = {}
 var _bot_ready: Dictionary = {}
 var _random := RandomNumberGenerator.new()
 var _motion_camera: Camera3D
+## 이번 손짓은 그만 보여 준다(중간에 움직이거나 다트를 당겼다).
+var _shot_over: bool = false
+## 이번 손짓에서 고른 카메라 자리 비율(SHOT_TURNS 중 하나, 0 = 아직 안 고름).
+var _shot_turn := Vector3.ZERO
+var _shot_time: float = 0.0
 
 
 func setup(view: GameView) -> void:
@@ -232,7 +246,8 @@ func _sync_motion_camera() -> void:
 		return
 	var actor: PlayerView = game.actors.get(game.controller.local_peer_id)
 	var playing: bool = actor != null and not actor.emote_clip().is_empty()
-	if playing:
+	var shot: Array = [] if playing or actor == null else _card_shot(actor)
+	if playing or not shot.is_empty():
 		if _motion_camera == null:
 			_motion_camera = Camera3D.new()
 			_motion_camera.name = "MotionCamera"
@@ -240,6 +255,23 @@ func _sync_motion_camera() -> void:
 			add_child(_motion_camera)
 		var target: Vector3 = actor.global_position + Vector3.UP * 0.95
 		var destination: Vector3 = actor.global_position + actor.global_basis * MOTION_CAMERA_OFFSET
+		if not shot.is_empty():
+			var partner: PlayerView = actor.card_partner()
+			var facing: Basis = actor.global_basis
+			# 위쪽 안내 글이 머리를 덮지 않게 몸을 화면 아래쪽에 둔다.
+			target = actor.global_position + Vector3.UP * 1.42
+			if partner != null:
+				var way: Vector3 = partner.global_position - actor.global_position
+				facing = Basis(Vector3.UP, atan2(-way.x, -way.z))
+				target = actor.global_position.lerp(partner.global_position, 0.35) + Vector3.UP
+			# 다른 사람이 앞을 가리면 반대쪽 옆, 그래도 가리면 더 가까이에서 비춘다.
+			if _shot_turn == Vector3.ZERO:
+				_shot_turn = Vector3.ONE
+				for turn: Vector3 in SHOT_TURNS:
+					if not _blocked(actor, partner, target, actor.global_position + facing * ((shot[0] as Vector3) * turn)):
+						_shot_turn = turn
+						break
+			destination = actor.global_position + facing * ((shot[0] as Vector3) * _shot_turn)
 		var query := PhysicsRayQueryParameters3D.create(target, destination, 1)
 		var hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(query)
 		_motion_camera.global_position = destination if hit.is_empty() else hit.position + hit.normal * 0.15
@@ -250,6 +282,33 @@ func _sync_motion_camera() -> void:
 	elif _motion_camera != null and _motion_camera.current:
 		game.camera.visible = true
 		game.camera.make_current()
+
+
+## 지금 내 카드 손짓을 밖에서 보여 줄까(CARD_SHOTS). 아니면 빈 목록.
+func _card_shot(actor: PlayerView) -> Array:
+	var gesture: Array = actor.card_gesture()
+	var shot: Array = CARD_SHOTS.get(gesture[0], [])
+	if shot.is_empty() or float(gesture[1]) < _shot_time:
+		_shot_over = false
+		_shot_turn = Vector3.ZERO
+	_shot_time = float(gesture[1])
+	if shot.is_empty():
+		return []
+	var pace: float = Vector2(actor.velocity.x, actor.velocity.z).length()
+	if game.throw_input.charging or pace > CARD_SHOT_PACE or actor.fallen or not game.is_visible_in_tree() or bool(actor.identity.card_effects.get("outbody", false)):
+		_shot_over = true
+	return [] if _shot_over or float(gesture[1]) > float(shot[1]) else shot
+
+
+## 카메라(from)와 보는 점(to) 사이에 다른 사람이 서 있는가.
+func _blocked(actor: PlayerView, partner: PlayerView, to: Vector3, from: Vector3) -> bool:
+	for other: PlayerView in game.actors.values():
+		if other == actor or other == partner or not other.visible:
+			continue
+		var head: Vector3 = other.global_position + Vector3.UP * (1.2 if other.seated else 1.5)
+		if Geometry3D.get_closest_point_to_segment(head, to, from).distance_to(head) < 0.7:
+			return true
+	return false
 
 
 ## 킬로그 한 줄(아이콘 · 주체 자리 · 주체 · 내용 · 대상 자리 · 대상)에 봇이 반응한다.

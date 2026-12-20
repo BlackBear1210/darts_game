@@ -1,3 +1,14 @@
+# 2026-12-20 · 카드 몸짓 규칙 더하기 (dev_1)
+
+- **상대가 있는 손짓**은 `PlayerView.play_card_gesture(손짓, 표시, 카드, 상대)` 로 부른다. 몸이 상대를 보고(`CardMotion.faces_partner`) 늘어나는 팔은 `pocket_at` 자리로 간다. 상대는 손짓이 정말 시작했을 때만 바뀐다(`CardMotion.play` 가 true).
+- 늘어나는 팔(`CardMotion.stretch_arm`)은 자세 잇기(`pose_ease`) **뒤**, 소품 놓기 **앞**에서 뼈 자리를 옮긴다. 순서를 바꾸면 팔이 잘려 보인다.
+- 당한 사람이 움직이는 때는 `CardMotion.victim_wait(카드)` 하나로 맞춘다(손이 닿는 순간 · 용수철이 튀는 순간). 늦게 뜨는 표시는 `LATE_SIGN`.
+- **내 모습을 밖에서 비추는 카드**는 `emotes.gd CARD_SHOTS` 에 카메라 자리와 초를 적는다. 다트를 당기거나 걷거나 쓰러지면 바로 1인칭으로 돌아온다. 다른 사람이 앞을 가리면 `SHOT_TURNS` 차례로 자리를 바꾼다.
+- 혼(`spirit_body.gd`)은 뼈대와 옷을 한 번 복사해 매 프레임 자세만 따라간다. 새 꾸미기를 더해도 손댈 것은 없다.
+- 이속 증가 배율을 바꾸면 손님 화면의 순간이동 판정(`player.gd MOTION_SNAP_SECONDS`)도 같이 볼 것. 6배까지 확인했다.
+
+---
+
 # 2026-12-20 · 라운드 사이 테이블 집합 다시 켬 (dev_1)
 
 - **카드는 모두 자리에 앉은 다음에 나눈다.** 라운드 끝 → `TABLE`(최대 `table_seconds` 10초) → `CARDS`. 스위치는 `match_controller.gd TABLE_BETWEEN_ROUNDS` 하나다(12-17 에 껐다가 사용자 신고로 다시 켰다).

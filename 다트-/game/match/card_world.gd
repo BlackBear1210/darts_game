@@ -330,8 +330,9 @@ func show_use(data: Dictionary) -> void:
 	var target: int = int(data.get("target", 0))
 	var user := game.actors.get(caster) as PlayerView
 	var gesture: String = CardMotion.caster_gesture(id, target == caster)
+	var aimed := game.actors.get(target) as PlayerView if target != caster else null
 	if user != null:
-		user.play_card_gesture(gesture, "", type)
+		user.play_card_gesture(gesture, "", type, aimed)
 	match gesture:
 		"praise":
 			# 무효: 모두에게 같은 크기로 울린다.
@@ -340,6 +341,14 @@ func show_use(data: Dictionary) -> void:
 			if user != null: create_tween().tween_callback(_absorb_burst.bind(user)).set_delay(CardMotion.ABSORB_HIT)
 		"conjure":
 			_shuffle_hands(user)
+		"snatch":
+			_sound_at(user, "whoosh", 0.26, 1.0, 0.75)
+			_sound_at(aimed, "riffle", CardMotion.SNATCH_OUT, -2.0, 1.2)
+			_sound_at(user, "whoosh", CardMotion.SNATCH_BACK, 1.0, 1.5)
+			_sound_at(user, "deal", CardMotion.SNATCH_BACK + 0.18, 2.0, 1.0)
+		"sneak":
+			_sound_at(user, "whoosh", CardMotion.SNEAK_SWIPE - 0.03, -6.0, 1.7)
+			if user != null and aimed != null: create_tween().tween_callback(_lift_card.bind(target, caster)).set_delay(CardMotion.SNEAK_SWIPE + 0.04)
 	# 몸에 닿는 카드(속박 · 끌어당기기 · 태클 · 카드 던지기)는 자기 연출이 따로 있다(play).
 	if bool(card.get("aim", false)):
 		return
@@ -353,7 +362,39 @@ func show_use(data: Dictionary) -> void:
 	if user != null and gesture == "cast":
 		create_tween().tween_callback(_toss_cards.bind(user, victims, type)).set_delay(TOSS_AT)
 	# 노드 트윈으로 기다린다: 방을 나가며 이 노드가 없어져도 오류 없이 같이 사라진다.
-	create_tween().tween_callback(_show_victims.bind(victims, id)).set_delay(VICTIM_DELAY)
+	create_tween().tween_callback(_show_victims.bind(victims, id)).set_delay(CardMotion.victim_wait(id, VICTIM_DELAY))
+	if CardMotion.LATE_SIGN.has(id):
+		var late: Array = CardMotion.LATE_SIGN[id]
+		for peer: int in victims:
+			create_tween().tween_callback(_late_sign.bind(peer, str(late[0]))).set_delay(float(late[1]))
+	if id == "skip_turn":
+		for peer: int in victims:
+			_sound_at(game.actors.get(peer) as PlayerView, "bounce", CardMotion.victim_wait(id, VICTIM_DELAY) + CardMotion.BOING_UP, 4.0, 0.55)
+			_sound_at(game.actors.get(peer) as PlayerView, "thunk", CardMotion.victim_wait(id, VICTIM_DELAY) + CardMotion.BOING_DOWN, 0.0, 0.7)
+
+
+func _late_sign(peer: int, sign_name: String) -> void:
+	var victim := game.actors.get(peer) as PlayerView
+	if victim != null: victim.show_card_sign(sign_name)
+
+
+## 손짓의 한 순간에 맞춘 소리(그 사람 자리에서 난다).
+func _sound_at(who: PlayerView, kind: String, wait: float, volume: float, pitch: float) -> void:
+	if who == null:
+		return
+	# 기다리는 사이에 방을 나갈 수 있어 사람 대신 번호를 기억한다.
+	var peer: int = who.identity.peer_id
+	create_tween().tween_callback(func() -> void:
+		var there := game.actors.get(peer) as PlayerView
+		if there != null: Sfx.play_at(self, kind, there.global_position + Vector3.UP, volume, pitch)).set_delay(wait)
+
+
+## 소매치기: 상대 주머니에서 카드가 쏙 빠져나와 쓴 사람 손으로 날아간다.
+func _lift_card(victim_id: int, thief_id: int) -> void:
+	var victim := game.actors.get(victim_id) as PlayerView
+	var thief := game.actors.get(thief_id) as PlayerView
+	if victim != null and thief != null and victim.visible and not thief.fallen:
+		CardFlight.lift(self, victim, thief, CardMotion.SNEAK_CATCH - CardMotion.SNEAK_SWIPE - 0.04)
 
 
 func _show_victims(victims: Array, id: String) -> void:

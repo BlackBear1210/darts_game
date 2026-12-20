@@ -36,9 +36,10 @@ const SCOPE_DRIFT: float = 0.018
 ## 화면이 아니라 조준점만 흔들린다 — 화면까지 흔들면 던지는 사람이 멀미한다. "화면 흔들림 줄이기"면 같은 폭을 천천히 오간다.
 const SHAKE_RANGE: float = 0.055
 const SHAKE_CALM_RATE: float = 14.0
-## 민감도 500%: 휙 돌린 길에 남는 화살표 잔상 수명(초) · 한 개를 남기는 각도(라디안).
-const TRAIL_SECONDS: float = 0.5
-const TRAIL_STEP: float = 0.035
+## 민감도 500%: 휙 돌린 길에 남는 조준점 잔상 수명(초) · 한 개를 남기는 각도(라디안) · 한꺼번에 남는 수.
+const TRAIL_SECONDS: float = 0.6
+const TRAIL_STEP: float = 0.17
+const TRAIL_MOST: int = 16
 ## 다이너마이트가 터진 뒤 화면 가장자리에 그을음이 남는 시간(초).
 const SOOT_SECONDS: float = 2.6
 ## 원샷: 출렁이는 크기(라디안).
@@ -48,13 +49,15 @@ const SCOPE_SHADER := """
 shader_type canvas_item;
 uniform float strength = 0.0;
 uniform float aspect = 1.777;
+uniform vec2 aim = vec2(0.5);
 void fragment() {
 	vec2 d = (UV - vec2(0.5)) * vec2(aspect, 1.0);
 	float r = length(d);
 	float outside = smoothstep(0.40, 0.415, r);
 	float rim = smoothstep(0.36, 0.40, r) * (1.0 - outside);
-	float cross = (1.0 - smoothstep(0.0015, 0.003, abs(d.x))) + (1.0 - smoothstep(0.0015, 0.003, abs(d.y)));
-	COLOR = vec4(0.0, 0.0, 0.0, strength * max(max(outside, rim * 0.7), clamp(cross, 0.0, 1.0) * 0.35 * (1.0 - outside)));
+	vec2 c = (UV - aim) * vec2(aspect, 1.0);
+	float cross = (1.0 - smoothstep(0.0015, 0.003, abs(c.x))) + (1.0 - smoothstep(0.0015, 0.003, abs(c.y)));
+	COLOR = vec4(0.0, 0.0, 0.0, strength * max(max(outside, rim * 0.7), clamp(cross, 0.0, 1.0) * 0.55 * (1.0 - outside)));
 }
 """
 
@@ -81,6 +84,7 @@ void fragment() {
 }
 """
 
+const CardGear = preload("res://art/characters/card_gear.gd")
 const LightRig = preload("res://game/table/pub_light_rig.gd")
 const BlackoutOutline = preload("res://game/match/blackout_outline.gd")
 
@@ -192,6 +196,10 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		var scope := _scope.material as ShaderMaterial
 		scope.set_shader_parameter("strength", _zoom)
 		scope.set_shader_parameter("aspect", aspect)
+		# 십자선은 조준점을 따라간다(2026-12-20 피드백 "망원경과 조준점이 따로 논다"). 조준점 자리 = DartThrowController.aim_screen.
+		var game := get_parent() as GameView
+		var sway: Vector2 = game.throw_input.sway_offset() if game != null and game.throw_input != null else Vector2.ZERO
+		scope.set_shader_parameter("aim", Vector2(0.5, 0.5) + (sway + aim_shake * size.y) / size)
 		camera.rotation.x += sin(time * 0.7) * SCOPE_DRIFT * _zoom
 		camera.rotation.y += sin(time * 0.53 + 2.0) * SCOPE_DRIFT * _zoom
 	# 유체이탈: 내 몸 뒤·위에서 본다(내 몸도 보이게). 벽에 막히면 그 앞까지만.
@@ -298,10 +306,10 @@ func hiccup_gap() -> float:
 	return HICCUP_BEAT * factor
 
 
-## 민감도 500%: 시점이 휙 지나간 길에 마우스 화살표 잔상을 남긴다. 조준점은 늘 화면 가운데라, 얼마나 크게 돌았는지가 이걸로 보인다.
+## 민감도 500%: 시점이 휙 지나간 길에 조준점 잔상을 남긴다. 조준점은 늘 화면 가운데라, 얼마나 크게 돌았는지가 이걸로 보인다.
+## [2026-12-20 피드백] 마우스 화살표 → 조준점(ui/aim_reticle.gd)과 같은 모양. 오래된 잔상일수록 색이 바뀌며 옅어진다.
 class CursorTrail extends Control:
-	const SHAPE: PackedVector2Array = [Vector2(0.0, 0.0), Vector2(0.0, 34.0), Vector2(7.8, 26.9), Vector2(13.6, 39.4), Vector2(19.0, 37.1), Vector2(13.6, 24.5), Vector2(24.1, 24.1)]
-	const INK := Color("2e1b10")
+	const Reticle = preload("res://ui/aim_reticle.gd")
 	var _marks: Array[Vector3] = []
 	var _look := Vector2.ZERO
 	var _scale: float = 1.0
@@ -322,6 +330,7 @@ class CursorTrail extends Control:
 			for k in range(steps):
 				var at: Vector2 = _look + turn * float(k) / steps
 				_marks.append(Vector3(at.x, at.y, 0.0))
+			while _marks.size() > TRAIL_MOST: _marks.pop_front()
 			_look = look
 		elif not on:
 			_look = look
@@ -329,11 +338,21 @@ class CursorTrail extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		for mark: Vector3 in _marks:
+		for index in range(_marks.size()):
+			var mark: Vector3 = _marks[index]
 			var away := Vector2(angle_difference(_look.x, mark.x), mark.y - _look.y)
 			if absf(away.x) > 1.2 or absf(away.y) > 1.0:
 				continue
 			var left: float = 1.0 - mark.z / TRAIL_SECONDS
-			draw_set_transform(size * 0.5 - Vector2(tan(away.x), tan(away.y)) * _scale, 0.0, Vector2.ONE * (0.55 + 0.45 * left) * size.y / 900.0)
-			draw_colored_polygon(SHAPE, Color(1.0, 0.98, 0.93, 0.75 * left))
-			draw_polyline(SHAPE + PackedVector2Array([SHAPE[0]]), Color(INK, 0.85 * left), 2.4, true)
+			# 새 잔상부터 차례로 색이 바뀐다 → 길을 따라 색띠가 이어진다.
+			var tint: Color = CardGear.TRAIL_COLORS[1 + (_marks.size() - 1 - index) % (CardGear.TRAIL_COLORS.size() - 1)]
+			# 휙 지나가도 조준점 모양으로 읽히게 네 줄을 길고 굵게 그린다.
+			draw_set_transform(size * 0.5 - Vector2(tan(away.x), tan(away.y)) * _scale, 0.0, Vector2.ONE * size.y / 900.0)
+			for width: float in [9.0, 5.0]:
+				var color: Color = Color(Reticle.INK, 0.75 * left) if width > 6.0 else Color(tint, minf(1.4 * left, 1.0))
+				var edge: float = 2.0 if width > 6.0 else 0.0
+				if Preferences.reticle_shape == 1:
+					draw_arc(Vector2.ZERO, Reticle.OPEN_RADIUS * 1.5, 0.0, TAU, 28, color, width, true)
+					continue
+				for way: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+					draw_line(way * (Reticle.OPEN_RADIUS * 0.7 - edge), way * (Reticle.OPEN_RADIUS * 0.7 + Reticle.ARM * 3.0 + edge), color, width, true)

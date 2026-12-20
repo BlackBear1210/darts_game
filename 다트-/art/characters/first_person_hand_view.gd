@@ -114,7 +114,8 @@ var _joint_model: Vector3
 var last_wrist: Vector2 = Vector2.ZERO
 var _large: bool = false
 var _last_key: Array = []
-## 불꽃 · 회오리 · 드릴처럼 가만히 있어도 움직이는 다트를 들었는가(그동안은 쉬지 않고 그린다).
+## 불꽃 · 회오리 · 드릴 · 다이너마이트처럼 가만히 있어도 움직이는 다트를 들었는가(그동안은 쉬지 않고 그린다).
+## [2026-12-20 피드백] 다이너마이트가 빠져 있어, 한 번 터진 뒤 다시 붙은 다이너마이트가 내 손에 그려지지 않았다(숫자만 셌다).
 var _moving_dart: bool = false
 ## 뼈를 바꾼 프레임에는 스킨이 다음 프레임에야 따라온다 → 바뀐 뒤 몇 프레임 더 그린다.
 var _settle: int = 0
@@ -182,7 +183,7 @@ func wear_dart(looks: Dictionary) -> void:
 	held.wear(looks)
 	_cover_outline()
 	_last_key = []
-	_moving_dart = looks.has("power") or looks.has("wind") or looks.has("pierce") or looks.has("heavy")
+	_moving_dart = looks.has("power") or looks.has("wind") or looks.has("pierce") or looks.has("heavy") or looks.has("dynamite")
 
 
 ## 팔(승인 모델 오른팔 + 캐릭터 메시)을 새로 만들어 팔 세계에 놓는다. 예전 팔은 지운다.

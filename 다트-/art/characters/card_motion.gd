@@ -31,23 +31,31 @@ const ELBOW_DOWN := Vector3(0.35, -1.0, 0.25)
 
 ## 카드를 쓴 사람의 손짓(카드 id → 손짓). 없으면 대상이 나면 "absorb", 남이면 "cast". 빈 글자 = 다른 몸짓이 이미 있다.
 const CASTER := {
-	"times_0": "praise", "steal": "grab", "half": "grab", "pickpocket": "grab", "swap_turn": "twirl", "skip_turn": "twirl",
+	"times_0": "praise", "steal": "snatch", "half": "grab", "pickpocket": "sneak", "swap_turn": "twirl", "skip_turn": "skip",
 	"random_card": "twirl", "number_shuffle": "twirl", "board_spin": "twirl", "score_random": "twirl", "mine": "plant",
 	"hand_shuffle": "conjure", "oneshot": "toast", "bind": "", "pull": "fish", "tackle": "", "card_throw": "",
 }
 ## 당한 사람의 손짓. 없으면 "flinch"(움찔).
 const VICTIM := {
-	"timer_cut": "watch", "pickpocket": "pat", "skip_turn": "slump", "hand_shuffle": "robbed", "oneshot": "gulp",
+	"timer_cut": "watch", "pickpocket": "pat", "skip_turn": "boing", "hand_shuffle": "robbed", "oneshot": "gulp", "steal": "frisked",
 }
+## 당한 사람이 움직이기 시작하는 때(카드를 쓴 뒤 초). 없으면 카드가 날아가 꽂히는 때(card_world.gd VICTIM_DELAY).
+## 가로채기 = 늘어난 팔이 닿는 때 · 소매치기 = 카드가 빠져나간 뒤 · 점프 = 발밑에서 용수철이 튀어나오는 때.
+const VICTIM_WAIT := {"steal": 0.56, "pickpocket": 1.40, "skip_turn": 0.30}
 ## 당한 사람 머리 위에 잠깐 뜨는 표시(card_props.gd SIGNS). 없으면 "hit"(느낌표).
-const VICTIM_SIGN := {"timer_cut": "clock", "skip_turn": "dots", "pickpocket": "lost", "steal": "lost", "hand_shuffle": ""}
+const VICTIM_SIGN := {"timer_cut": "clock", "skip_turn": "", "pickpocket": "lost", "steal": "", "hand_shuffle": ""}
+## 나중에 뜨는 표시 [이름, 카드를 쓴 뒤 초]: 털린 것을 알아챈 뒤 · 용수철에서 떨어져 시무룩해진 뒤.
+const LATE_SIGN := {"steal": ["lost", 1.45], "skip_turn": ["dots", 1.85]}
 ## 대상이 "모두"인 카드 — 쓴 사람 말고 모두가 움찔한다.
 const HITS_EVERYONE: Array[String] = ["all_dizzy", "hand_shuffle"]
 ## 손짓 길이(초).
 const GESTURES := {
-	"cast": 0.85, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.6, "toast": 1.0,
-	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 1.6, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
+	"cast": 0.85, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.8, "toast": 1.0,
+	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 2.3, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
+	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5,
 }
+## 오른손을 비우고 하는 손짓(쥐고 있던 다트는 그동안 감춘다). 상대 쪽으로 몸도 돌린다(PlayerView._follow_partner).
+const HAND_FREE: Array[String] = ["snatch", "sneak"]
 
 
 ## 이번 프레임 자세. 여러 몸짓이 여기에 더해진다.
@@ -115,6 +123,9 @@ var spin: float = 0.0
 ## 지금 하는 손짓 이름과 지난 시간. 소품이 같이 읽는다.
 var gesture: String = ""
 var gesture_time: float = 0.0
+## 가로채기: 오른팔이 늘어난 정도(0~1)와 손이 갈 자리(월드, 상대의 주머니). 자리는 PlayerView 가 매 프레임 넣는다.
+var stretch: float = 0.0
+var goal := Vector3.INF
 
 var _rig: Skeleton3D
 var _bones: Dictionary = {}
@@ -128,6 +139,7 @@ var _pose := Pose.new()
 var _mirror: bool = false
 var _body_scale: float = 1.0
 var _pop: float = 10.0
+var _sway_time: float = 0.0
 
 
 func _init(rig: Skeleton3D) -> void:
@@ -148,6 +160,11 @@ static func victim_gesture(id: String) -> String:
 	return VICTIM.get(id, "flinch")
 
 
+## 당한 사람이 움직이기 시작하는 때(카드를 쓴 뒤 초). 표에 없으면 usual.
+static func victim_wait(id: String, usual: float) -> float:
+	return float(VICTIM_WAIT.get(id, usual))
+
+
 static func victim_sign(id: String) -> String:
 	return VICTIM_SIGN.get(id, "hit")
 
@@ -157,22 +174,33 @@ func plate_up() -> bool:
 	return bool(effects.get("body_reward", false)) and not seated and not on_turn
 
 
-## 두 팔을 크게 벌이는 손짓을 하는 중인가(무효 · 손패 랜덤 섞기). 그 사이에는 움찔하지 않고 오른팔도 쓴다.
+## 오른팔까지 쓰는 큰 손짓을 하는 중인가(무효 · 손패 랜덤 섞기 · 가로채기 · 소매치기). 그 사이에는 움찔하지 않는다.
 func grand() -> bool:
-	return gesture == "praise" or gesture == "conjure"
+	return gesture == "praise" or gesture == "conjure" or HAND_FREE.has(gesture)
 
 
-## 손짓을 한 번 한다(새 손짓이 앞의 것을 끊는다).
-func play(name: String) -> void:
+## 오른손을 비웠는가(쥐고 있던 다트를 감춘다).
+func empties_hand() -> bool:
+	return HAND_FREE.has(gesture)
+
+
+## 상대 쪽으로 몸을 돌리고 있는가. 끝나기 조금 전에 제자리로 돌아간다.
+func faces_partner() -> bool:
+	return HAND_FREE.has(gesture) and gesture_time < float(GESTURES[gesture]) - 0.45
+
+
+## 손짓을 한 번 한다(새 손짓이 앞의 것을 끊는다). 시작했으면 true.
+func play(name: String) -> bool:
 	if not GESTURES.has(name):
-		return
-	# 태양 숭배와 손패 섞기는 크게 벌이는 연출이라 그 사이에 움찔하지 않는다.
+		return false
+	# 태양 숭배 · 손패 섞기 · 훔치기는 크게 벌이는 연출이라 그 사이에 움찔하지 않는다.
 	if name == "flinch" and grand():
-		return
+		return false
 	gesture = name
 	gesture_time = 0.0
 	# 오른손이 겨누거나 다트를 쥐고 있으면 왼손(카드 쥔 손)으로 한다.
-	_mirror = right_busy or carrying
+	_mirror = (right_busy or carrying) and not HAND_FREE.has(name)
+	return true
 
 
 ## 잠깐 걸리는 상태: "bind"(밧줄에 묶여 꼼짝 못 함) · "pulled"(낚싯줄에 끌려감) · "soot"(터진 뒤 그을림).
@@ -196,6 +224,7 @@ func stop() -> void:
 	left_take = 0.0
 	sleep = 0.0
 	hiccup = 0.0
+	stretch = 0.0
 
 
 ## 상태의 지금 세기(0~1). 소품이 켜고 끄는 데도 쓴다.
@@ -268,6 +297,7 @@ func advance(delta: float) -> void:
 		_body_scale = size
 		_pop = 0.0
 	_pop += delta
+	_sway_time += delta
 	if gesture != "":
 		gesture_time += delta
 		if gesture_time >= float(GESTURES[gesture]):
@@ -277,6 +307,7 @@ func advance(delta: float) -> void:
 	sleep = 0.0
 	hiccup = 0.0
 	left_take = 0.0
+	stretch = 0.0
 	var goals: Dictionary = _goals()
 	for name: String in goals:
 		var now: float = move_toward(_power.get(name, 0.0), goals[name], delta / ENTER_SECONDS)
@@ -546,20 +577,23 @@ func _pulled(p: Pose, w: float, t: float) -> void:
 	left_take = maxf(left_take, w)
 
 
-## 수전증: 온몸이 잘게 떨린다. 두 손은 더 크게 떨리고 가끔 움찔한다.
+## 수전증: 머리부터 무릎까지 온몸이 덜덜 떨린다(둘레의 지그재그 = card_gear.gd shakes). 두 손은 더 크게 떨리고 가끔 움찔한다.
+## [2026-12-20 피드백] 커피잔 대신 몸 전체가 떨리는 모습으로 → 폭을 두 배로 키우고 무릎을 맞부딪는다.
 func _jitter(p: Pose, w: float, t: float) -> void:
 	var size: float = 0.25 if calm else 1.0
 	var a: float = sin(t * 47.0) * size
 	var b: float = sin(t * 39.0 + 1.3) * size
 	var jerk: float = pow(maxf(0.0, sin(t * 2.6)), 12.0) * size
-	p.shift += Vector3(a * 0.008, -0.02, b * 0.006) * w
-	p.spine += Vector3(0.08, b * 0.03, a * 0.03) * w
-	p.chest += Vector3(0.06, a * 0.04, b * 0.03) * w
-	p.head += Vector3(0.04 + b * 0.05, a * 0.09, b * 0.06) * w
-	p.shrug += (0.20 + 0.14 * jerk) * w
-	p.lift += Vector2(maxf(0.0, a), maxf(0.0, -a)) * 0.018 * w
-	p.move_hand(1, Vector3(0.22 + b * 0.022, 1.16 + a * 0.026, -0.36), 0.9 * w)
-	p.move_hand(0, Vector3(0.24 + a * 0.022, 1.14 + b * 0.026, -0.36), 0.9 * w * (0.0 if carrying else 1.0))
+	p.shift += Vector3(a * 0.020, -0.035 + absf(b) * 0.008, b * 0.010) * w
+	p.hips += Vector3(0.0, b * 0.05, -a * 0.05) * w
+	p.spine += Vector3(0.10, b * 0.07, a * 0.06) * w
+	p.chest += Vector3(0.08, a * 0.08, b * 0.06) * w
+	p.head += Vector3(0.04 + b * 0.09, a * 0.15, b * 0.11) * w
+	p.shrug += (0.22 + 0.16 * jerk + 0.04 * a) * w
+	p.narrow += 0.35 * w
+	p.lift += Vector2(maxf(0.0, a), maxf(0.0, -a)) * 0.030 * w
+	p.move_hand(1, Vector3(0.22 + b * 0.034, 1.16 + a * 0.040, -0.36), 0.9 * w)
+	p.move_hand(0, Vector3(0.24 + a * 0.034, 1.14 + b * 0.040, -0.36), 0.9 * w * (0.0 if carrying else 1.0))
 
 
 ## 민감도 500%: 몸이 휙 돌아가 지나치고, 놀라서 다시 반대로 휙 돌아간다.
@@ -676,7 +710,149 @@ func _act_praise(p: Pose, w: float, t: float) -> void:
 	_both(p, Vector3(0.18, 1.02, -0.36).lerp(open, rise), Vector3(0.18, 1.02, -0.34).lerp(open, rise), w, Vector3(1.0, -0.5, 0.2))
 
 
-## 가로채기 · 반띵 · 소매치기: 몸을 낮춰 손을 뻗었다가 가슴으로 낚아챈다.
+## 가로채기: 오른팔이 고무처럼 쭉 늘어나 상대 주머니를 뒤지다가, 카드를 쥔 채 탁 튕겨 돌아온다(2026-12-20 피드백).
+## 늘어나는 것은 자세를 다 정한 뒤 stretch_arm 이 한다. 여기서는 몸과, 늘어나지 않았을 때의 손 자리만 정한다.
+const SNATCH_OUT: float = 0.54
+const SNATCH_BACK: float = 1.28
+func _act_snatch(p: Pose, w: float, t: float) -> void:
+	var wind: float = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.24, 0.36, t))
+	var far: float = smoothstep(0.24, SNATCH_OUT, t) * (1.0 - smoothstep(SNATCH_BACK, SNATCH_BACK + 0.20, t))
+	var snap: float = smoothstep(SNATCH_BACK + 0.10, SNATCH_BACK + 0.20, t) * exp(-maxf(t - SNATCH_BACK - 0.20, 0.0) * 7.0)
+	var glad: float = smoothstep(SNATCH_BACK + 0.24, SNATCH_BACK + 0.50, t)
+	var rub: float = sin(t * 21.0) * far * smoothstep(SNATCH_OUT, SNATCH_OUT + 0.1, t)
+	stretch = far * w
+	p.shift += Vector3(0.012 * rub, -0.06 * wind - 0.07 * far - 0.03 * snap, 0.06 * wind - 0.09 * far + 0.09 * snap) * w
+	p.hips += Vector3(0.0, -0.16 * wind + 0.14 * far, 0.0) * w
+	p.spine += Vector3(0.05 * wind + 0.10 * far - 0.16 * snap, -0.20 * wind + 0.16 * far, 0.03 * rub) * w
+	p.chest += Vector3(0.04 * wind + 0.10 * far - 0.14 * snap - 0.06 * glad, -0.24 * wind + 0.24 * far, 0.04 * rub) * w
+	p.head += Vector3(-0.06 * far + 0.18 * glad, 0.10 * wind - 0.14 * far, 0.10 * glad * sin(t * 6.0)) * w
+	p.shrug += (0.08 * far + 0.20 * glad * absf(sin(t * 10.0))) * w
+	p.lift += Vector2(0.0, 0.06 * snap) * w
+	var near: Vector3 = Vector3(0.28, 1.06, -0.28).lerp(Vector3(0.40, 1.02, 0.10), wind).lerp(Vector3(0.22, 1.26, -0.46), smoothstep(0.24, 0.40, t))
+	p.move_hand(0, near.lerp(Vector3(0.13, 1.33 + 0.02 * sin(t * 12.0), -0.34), smoothstep(SNATCH_BACK + 0.16, SNATCH_BACK + 0.36, t)), w * 2.0)
+	p.move_hand(1, Vector3(0.46, 1.02, 0.06).lerp(Vector3(0.24, 0.98, -0.16), glad), w)
+
+
+## 늘어난 팔: 어깨와 손 사이를 팔꿈치 하나로 이어 활처럼 처지게 뻗는다. 뼈 길이만 늘려 팔 굵기와 손 크기는 그대로다.
+## CharacterPoseLayer 가 팔 자세를 다 정한 뒤(자세 잇기 뒤)에 부른다.
+func stretch_arm(layer: SkeletonModifier3D) -> void:
+	var reach: float = stretch * _free.x
+	if reach < 0.001 or layer.prop_grip == null:
+		return
+	var upper: int = _bones["upper_arm.R"]
+	var fore: int = _bones["forearm.R"]
+	var hand: int = _bones["hand.R"]
+	var t: float = gesture_time
+	var root: Vector3 = _rig.get_bone_global_pose(upper).origin
+	var deep: float = smoothstep(SNATCH_OUT, SNATCH_OUT + 0.08, t)
+	# 주머니 속을 이리저리 뒤적인다. 손목은 주머니보다 손바닥 하나만큼 앞에 멈춘다(손가락이 주머니에 들어간다).
+	var pocket: Vector3 = _rig.global_transform.affine_inverse() * goal if goal.is_finite() else root + Vector3(0.0, -0.4, -1.4)
+	pocket += -root.direction_to(pocket) * 0.12 + Vector3(sin(t * 17.0) * 0.045, sin(t * 25.0) * 0.050, 0.0) * deep * (0.4 if calm else 1.0)
+	var wrist: Vector3 = _rig.get_bone_global_pose(hand).origin.lerp(pocket, reach)
+	var span: Vector3 = wrist - root
+	var side: Vector3 = span.cross(Vector3.UP).normalized()
+	var length: float = span.length()
+	var wave: Vector3 = Vector3.DOWN * minf(length * 0.11, 0.30) + side * sin(t * 15.0) * length * (0.012 if calm else 0.035)
+	var elbow: Vector3 = _rig.get_bone_global_pose(fore).origin.lerp(root + span * 0.5 + wave, reach)
+	_pull_bone(layer, upper, fore, elbow)
+	_pull_bone(layer, fore, hand, wrist)
+	layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM, Vector3.UP.rotated(span.normalized(), 0.5 * sin(t * 19.0) * deep), reach)
+
+
+## bone 이 at 쪽을 보게 돌리고, 다음 마디(next)를 그 자리까지 밀어 놓는다.
+func _pull_bone(layer: SkeletonModifier3D, bone: int, next: int, at: Vector3) -> void:
+	var way: Vector3 = at - _rig.get_bone_global_pose(bone).origin
+	layer._aim(_rig, bone, next, way, 1.0)
+	_rig.set_bone_pose_position(next, _rig.get_bone_pose_position(next).normalized() * way.length())
+
+
+## 주머니를 털리는 사람: 간지러워 몸을 배배 꼬다가, 손이 빠져나가면 화들짝 놀라 주머니를 더듬는다.
+const FRISK_END: float = SNATCH_BACK - 0.56
+func _act_frisked(p: Pose, w: float, t: float) -> void:
+	var tickle: float = 1.0 - smoothstep(FRISK_END, FRISK_END + 0.12, t)
+	var gone: float = smoothstep(FRISK_END + 0.02, FRISK_END + 0.16, t)
+	var jump: float = gone * exp(-maxf(t - FRISK_END - 0.16, 0.0) * 5.0)
+	var a: float = sin(t * 23.0)
+	var b: float = sin(t * 17.0 + 0.8)
+	p.shift += Vector3(a * 0.045, -0.06 - 0.02 * absf(b), 0.0) * tickle * w
+	p.hips += Vector3(0.0, b * 0.16, -a * 0.12) * tickle * w
+	p.spine += Vector3(0.10 * b - 0.10 * jump + 0.12 * gone, -b * 0.16, a * 0.18) * Vector3(1.0, tickle, tickle) * w
+	p.chest += Vector3(-0.08 * tickle - 0.10 * jump + 0.12 * gone, -b * 0.12 * tickle, a * 0.16 * tickle) * w
+	p.head += Vector3(-0.22 * tickle + 0.34 * gone, 0.16 * b * tickle + 0.20 * sin(t * 13.0) * gone, -a * 0.16 * tickle) * w
+	p.shrug += (0.26 * tickle + 0.24 * jump) * w
+	p.lift += Vector2(maxf(0.0, a), maxf(0.0, -a)) * 0.05 * tickle * w
+	p.hop += (0.0 if calm else 0.05) * jump * w
+	var pat: float = sin(t * 15.0)
+	_both(p, Vector3(0.36, 1.36 + 0.08 * a, -0.22).lerp(Vector3(0.25 - 0.03 * maxf(pat, 0.0), 0.82, -0.17), gone),
+		Vector3(0.36, 1.36 - 0.08 * a, -0.22).lerp(Vector3(0.25 - 0.03 * maxf(-pat, 0.0), 0.82, -0.17), gone), w)
+
+
+## 소매치기: 몸을 낮추고 발끝으로 살금살금 → 손을 휙 → 날아온 카드(card_world.gd)를 받아 등 뒤에 감추고 딴청을 피운다.
+## SNEAK_SWIPE = 손을 휘두르는 때 · SNEAK_CATCH = 카드가 손에 들어오는 때.
+const SNEAK_SWIPE: float = 1.12
+const SNEAK_CATCH: float = 1.62
+func _act_sneak(p: Pose, w: float, t: float) -> void:
+	var low: float = smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(SNEAK_CATCH, SNEAK_CATCH + 0.28, t))
+	var creep: float = smoothstep(0.10, 0.28, t) * (1.0 - smoothstep(SNEAK_SWIPE - 0.16, SNEAK_SWIPE - 0.06, t))
+	var swipe: float = smoothstep(SNEAK_SWIPE - 0.05, SNEAK_SWIPE + 0.09, t) * (1.0 - smoothstep(SNEAK_CATCH, SNEAK_CATCH + 0.14, t))
+	var hide: float = smoothstep(SNEAK_CATCH + 0.06, SNEAK_CATCH + 0.34, t)
+	var step: float = sin(t * 8.4)
+	var look: float = sin(t * 5.2)
+	p.shift += Vector3(step * 0.030 * creep, -0.15 * low + 0.03 * absf(step) * creep, -0.05 * low - 0.06 * swipe) * w
+	p.hips += Vector3(0.10 * low, 0.10 * step * creep, 0.0) * w
+	p.spine += Vector3(0.26 * low - 0.05 * hide, 0.06 * step * creep + 0.14 * swipe, 0.0) * w
+	p.chest += Vector3(0.22 * low - 0.06 * hide, 0.08 * step * creep + 0.20 * swipe, 0.03 * sin(t * 4.0) * hide) * w
+	p.neck += Vector3(-0.12 * low, 0.0, 0.0) * w
+	p.head += Vector3(-0.22 * low - 0.16 * hide, 0.40 * look * creep + 0.34 * sin(t * 2.6) * hide, 0.16 * sin(t * 5.0) * hide) * w
+	p.shrug += (0.22 * low + 0.05 * hide) * w
+	p.lift += Vector2(maxf(0.0, step), maxf(0.0, -step)) * 0.13 * creep * w
+	p.lift += Vector2(0.0, maxf(0.0, sin(t * 11.0)) * 0.035 * hide) * w
+	# 두 손을 가슴 앞에 고양이처럼 모았다가, 오른손만 휙 뻗어 받아서 등 뒤로 감춘다.
+	var paw := Vector3(0.17, 1.22 + 0.03 * step * creep, -0.36)
+	p.move_hand(0, paw.lerp(Vector3(0.20, 1.12, -0.54), swipe).lerp(Vector3(0.17, 0.93, 0.21), hide), w * 2.0, ELBOW_OUT.lerp(Vector3(1.0, 0.1, 0.6), hide))
+	p.move_hand(1, Vector3(0.17, 1.22 - 0.03 * step * creep, -0.36).lerp(Vector3(0.30, 0.92, 0.02), hide), w)
+
+
+## 점프를 쓴 사람: 두 발로 폴짝 뛰며 손가락을 위로 튕긴다.
+func _act_skip(p: Pose, w: float, t: float) -> void:
+	var crouch: float = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.18, 0.28, t)) + 0.7 * smoothstep(0.58, 0.64, t) * (1.0 - smoothstep(0.66, 0.84, t))
+	var up: float = sin(clampf((t - 0.22) / 0.38, 0.0, 1.0) * PI)
+	p.shift += Vector3(0.0, -0.13 * crouch, 0.03 * crouch) * w
+	p.spine += Vector3(0.16 * crouch - 0.06 * up, 0.0, 0.0) * w
+	p.chest += Vector3(0.12 * crouch - 0.10 * up, 0.0, 0.0) * w
+	p.head += Vector3(-0.14 * up, 0.0, 0.0) * w
+	p.hop += (0.04 if calm or seated else 0.20) * up * w
+	p.lift += Vector2.ONE * 0.07 * up * w
+	_lead(p, Vector3(0.28, 1.02, -0.24).lerp(Vector3(0.30, 1.80, -0.12), smoothstep(0.16, 0.34, t)), w, Vector3(1.0, -0.4, 0.2))
+
+
+## 점프에 당한 사람: 발밑에서 용수철(card_gear.gd spring)이 튀어나와 높이 튕겼다가, 쿵 떨어지고 시무룩해진다.
+const BOING_UP: float = 0.24
+const BOING_DOWN: float = 1.02
+func _act_boing(p: Pose, w: float, t: float) -> void:
+	var air: float = clampf((t - BOING_UP) / (BOING_DOWN - BOING_UP), 0.0, 1.0)
+	var again: float = clampf((t - BOING_DOWN - 0.10) / 0.32, 0.0, 1.0)
+	var high: float = 4.0 * air * (1.0 - air)
+	var flying: float = smoothstep(0.0, 0.12, air) * (1.0 - smoothstep(0.86, 1.0, air))
+	var squat: float = smoothstep(0.06, 0.20, t) * (1.0 - smoothstep(BOING_UP, BOING_UP + 0.10, t)) \
+		+ smoothstep(BOING_DOWN - 0.03, BOING_DOWN + 0.05, t) * (1.0 - smoothstep(BOING_DOWN + 0.08, BOING_DOWN + 0.20, t)) \
+		+ 0.6 * smoothstep(BOING_DOWN + 0.40, BOING_DOWN + 0.46, t) * (1.0 - smoothstep(BOING_DOWN + 0.48, BOING_DOWN + 0.62, t))
+	var sad: float = smoothstep(BOING_DOWN + 0.46, BOING_DOWN + 0.78, t)
+	var flap: float = sin(t * 24.0)
+	p.hop += ((0.16 if calm or seated else 0.66) * high + (0.03 if calm or seated else 0.12) * 4.0 * again * (1.0 - again)) * w
+	p.shift += Vector3(0.0, -0.17 * squat - 0.05 * sad, 0.03 * squat + 0.02 * sad) * w
+	p.spine += Vector3(0.18 * squat - 0.12 * flying + 0.20 * sad, 0.0, 0.05 * flap * flying) * w
+	p.chest += Vector3(0.14 * squat - 0.14 * flying + 0.22 * sad, 0.0, 0.0) * w
+	p.head += Vector3(0.30 * smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.16, 0.26, t)) - 0.10 * flying + 0.34 * sad, 0.12 * flap * flying, 0.0) * w
+	p.shrug += (0.26 * flying - 0.22 * sad) * w
+	p.lift += (Vector2.ONE * 0.16 + Vector2(flap, -flap) * 0.06) * flying * w
+	p.hang += Vector2.ONE * sad * w
+	var arms: float = (1.0 - sad) * w
+	var up := Vector3(0.50, 1.60 + 0.10 * flap, -0.10)
+	_both(p, Vector3(0.42, 1.06, -0.18).lerp(up, flying), Vector3(0.42, 1.06, -0.18).lerp(Vector3(up.x, 1.60 - 0.10 * flap, up.z), flying), arms)
+
+
+## 반띵: 몸을 낮춰 손을 뻗었다가 가슴으로 낚아챈다.
 func _act_grab(p: Pose, w: float, t: float) -> void:
 	var side: float = -1.0 if _mirror else 1.0
 	var out: float = smoothstep(0.10, 0.34, t)
@@ -712,25 +888,33 @@ func _act_plant(p: Pose, w: float, t: float) -> void:
 
 
 ## 손패 랜덤 섞기(쓴 사람): 카드를 끌어모아 → 머리 위에서 휘젓고 → 두 손 사이에서 섞은 뒤 → 다시 흩뿌린다.
-## 시각은 game/match/shuffle_show.gd 의 GATHER · SWIRL · RIFFLE · DEAL 과 같다.
+## 시각은 game/match/shuffle_show.gd 의 ORBIT · RISE · DEAL 과 같다.
+## [2026-12-20 피드백] 손 사이에서 섞는 대신, 한 손을 높이 들어 몸 둘레를 도는 카드 고리를 지휘하고 → 두 팔을 걷어 올려 모은 뒤 → 확 펼쳐 뿌린다.
 func _act_conjure(p: Pose, w: float, t: float) -> void:
-	var swirl: float = smoothstep(0.55, 0.85, t) * (1.0 - smoothstep(1.75, 2.0, t))
-	var mix: float = smoothstep(1.80, 2.05, t) * (1.0 - smoothstep(2.65, 2.80, t))
-	var deal: float = smoothstep(2.70, 2.95, t)
-	var gather: float = 1.0 - smoothstep(0.50, 0.75, t)
-	var a: float = t * 6.5
-	p.spine += Vector3(-0.08 * swirl + 0.06 * mix - 0.06 * deal, 0.0, sin(a) * 0.05 * swirl) * w
-	p.chest += Vector3(-0.12 * swirl + 0.06 * mix - 0.08 * deal, 0.0, sin(a) * 0.06 * swirl) * w
-	p.head += Vector3(-0.30 * swirl + 0.24 * mix - 0.10 * deal, 0.0, 0.0) * w
-	p.shift += Vector3(sin(a) * 0.015 * swirl, -0.03 * mix, 0.0) * w
+	var gather: float = 1.0 - smoothstep(0.45, 0.72, t)
+	var orbit: float = smoothstep(0.45, 0.72, t) * (1.0 - smoothstep(2.05, 2.30, t))
+	var lift: float = smoothstep(2.05, 2.30, t) * (1.0 - smoothstep(2.74, 2.86, t))
+	var deal: float = smoothstep(2.74, 2.88, t)
+	var a: float = t * 4.4
+	var sway: float = sin(a) * orbit
+	p.spine += Vector3(-0.06 * orbit + 0.12 * lift - 0.10 * deal, 0.16 * sway, 0.05 * sway) * w
+	p.chest += Vector3(-0.10 * orbit + 0.06 * lift - 0.14 * deal, 0.18 * sway, 0.05 * sway) * w
+	p.hips += Vector3(0.0, 0.08 * sway, 0.0) * w
+	p.head += Vector3(-0.12 * orbit - 0.22 * lift - 0.06 * deal, 0.20 * sway, -0.06 * sway) * w
+	p.shift += Vector3(0.02 * sway, -0.03 * orbit - 0.08 * lift + 0.01 * deal, -0.03 * deal) * w
+	p.shrug += 0.10 * lift * w
+	# 지휘하는 손은 머리 높이에서 크게 원을 그리고, 다른 손은 허리 높이에서 반대로 돈다.
+	var pull: float = smoothstep(0.08, 0.40, t)
 	for side in range(2):
-		var turn: float = a + PI * side
-		var pull: float = smoothstep(0.10, 0.45, t)
-		var at: Vector3 = Vector3(0.44, 1.30, -0.46).lerp(Vector3(0.30, 1.46, -0.28), pull) * gather
-		at += Vector3(0.34 + cos(turn) * 0.07, 1.72 + sin(turn) * 0.07, -0.14) * swirl
-		at += Vector3(0.14 + 0.05 * absf(sin(t * 11.0)), 1.16 + 0.05 * sin(t * 22.0 + PI * side), -0.38) * mix
-		at += Vector3(0.52, 1.26 + 0.05 * sin(t * 9.0), -0.40) * deal
-		p.move_hand(side, at / maxf(gather + swirl + mix + deal, 0.001), w * 2.0)
+		var high: bool = side == (1 if _mirror else 0)
+		var at: Vector3 = Vector3(0.46, 1.24, -0.46).lerp(Vector3(0.26, 1.42, -0.26), pull) * gather
+		if high:
+			at += Vector3(0.36 + cos(a) * 0.16, 1.66 + sin(a * 2.0) * 0.04, -0.30 + sin(a) * 0.14) * orbit
+		else:
+			at += Vector3(0.48 + cos(a + PI) * 0.08, 1.14 + sin(a * 2.0) * 0.04, -0.28 + sin(a + PI) * 0.12) * orbit
+		at += Vector3(0.24, 1.02, -0.36).lerp(Vector3(0.22, 1.84, -0.16), smoothstep(2.24, 2.62, t)) * lift
+		at += Vector3(0.54, 1.40 + 0.03 * sin(t * 9.0), -0.34) * deal
+		p.move_hand(side, at / maxf(gather + orbit + lift + deal, 0.001), w * 2.0)
 	left_take = maxf(left_take, w)
 
 
@@ -839,8 +1023,8 @@ func _act_flinch(p: Pose, w: float, t: float) -> void:
 
 ## 타이머 감소: 손목시계를 들여다보고 화들짝 놀라 제자리에서 발을 구른다.
 func _act_watch(p: Pose, w: float, t: float) -> void:
-	var see: float = 1.0 - smoothstep(0.72, 0.86, t)
-	var panic: float = smoothstep(0.72, 0.86, t)
+	var see: float = 1.0 - smoothstep(0.95, 1.09, t)
+	var panic: float = smoothstep(0.95, 1.09, t)
 	var jog: float = sin(t * 26.0) * panic
 	p.spine += Vector3(0.08 * see - 0.08 * panic, 0.0, 0.0) * w
 	p.head += Vector3(0.30 * see - 0.12 * panic, 0.22 * see, 0.0) * w
@@ -920,6 +1104,47 @@ func settle_tied(layer: SkeletonModifier3D, tube: bool) -> void:
 		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, turn * Vector3.FORWARD, amount)
 
 
+## 힘없이 늘어진 손목 자리(어깨에서 잰 거리, 오른손 · 중력 쪽이라 몸이 숙어도 바로 아래) · 팔꿈치가 굽는 쪽 · 엄지가 향하는 쪽.
+const HANG_WRIST := Vector3(0.115, -0.500, -0.035)
+const HANG_WRIST_TUBE := Vector3(0.275, -0.440, 0.0)
+const HANG_ELBOW := Vector3(0.45, 0.0, 1.0)
+const HANG_THUMB := Vector3(-0.35, 0.0, -1.0)
+
+
+## 이 팔이 힘없이 늘어진 정도(0~1). 손을 쓰는 다른 몸짓이 있으면 그만큼 줄어든다.
+func _slack(index: int) -> float:
+	var free: float = _free[index] if index == 0 else maxf(_free.y, left_take)
+	return 0.0 if seated else clampf(_pose.hang[index], 0.0, 1.0) * (1.0 - clampf(_pose.reach[index], 0.0, 1.0)) * free
+
+
+## 다트를 쥔 오른팔이 늘어진 정도(character_prop_grip.gd limp).
+func limp() -> float:
+	return _slack(0) if weight > 0.001 else 0.0
+
+
+## [2026-12-20 피드백 "오른팔이 안쪽으로 돌아가 있음, 물리적으로 불가능"] 늘어진 팔을 어깨 밑으로 곧게 내리고 엄지가 앞을 보게 손을 바로 돌린다.
+## 예전에는 팔 방향만 아래로 돌리고 비틀림은 그 전 동작(팔짱 · 다트 쥐기) 것이 남았다. settle_tied 처럼 자세 안전장치 뒤에 부른다.
+func settle_hang(layer: SkeletonModifier3D, tube: bool) -> void:
+	if layer.prop_grip == null:
+		return
+	for index in range(2):
+		var amount: float = _slack(index)
+		if amount < 0.001:
+			continue
+		var side: String = "R" if index == 0 else "L"
+		var upper: int = _bones["upper_arm." + side]
+		var fore: int = _bones["forearm." + side]
+		var hand: int = _bones["hand." + side]
+		var mirror := Vector3(1.0 if index == 0 else -1.0, 1.0, 1.0)
+		for bone: int in [upper, fore, hand]:
+			_rig.set_bone_pose_rotation(bone, _rig.get_bone_pose_rotation(bone).slerp(_rig.get_bone_rest(bone).basis.get_rotation_quaternion(), amount))
+		# 숨을 쉬듯 조금씩 흔들린다. 두 팔이 같이 움직이지 않게 어긋나게 둔다.
+		var sway := Vector3(0.0, 0.0, 0.022 * sin(_sway_time * 1.7 + index * 1.9)) * (0.3 if calm else 1.0)
+		var wrist: Vector3 = _rig.get_bone_global_pose(upper).origin + ((HANG_WRIST_TUBE if tube else HANG_WRIST) + sway) * mirror
+		TackleMotion.bend(layer, _rig, upper, fore, hand, wrist, HANG_ELBOW * mirror, amount)
+		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, HANG_THUMB * mirror, amount)
+
+
 func _twist(layer: SkeletonModifier3D, bone: int, angles: Vector3) -> void:
 	layer._turn(_rig, bone, Vector3.UP, angles.y)
 	layer._turn(_rig, bone, Vector3.BACK, -angles.z)
@@ -966,8 +1191,8 @@ func _place_arm(layer: SkeletonModifier3D, p: Pose, index: int, side: String) ->
 	var hand: int = _bones["hand." + side]
 	var out: float = 1.0 if index == 0 else -1.0
 	var reach: float = clampf(p.reach[index], 0.0, 1.0) * free
-	# 다트를 쥐고 다니는 팔은 조금만 늘어뜨린다(다트가 바닥을 보지 않게).
-	var hang: float = clampf(p.hang[index], 0.0, 1.0) * free * (0.35 if index == 0 and carrying else 1.0) * (0.0 if seated else 1.0)
+	# 늘어진 팔은 여기서 방향만 잡고, 손과 팔꿈치는 자세 안전장치 뒤의 settle_hang 이 맞춘다.
+	var hang: float = clampf(p.hang[index], 0.0, 1.0) * free * (0.0 if seated else 1.0)
 	if hang > 0.001:
 		layer._aim(_rig, upper, fore, Vector3(0.20 * out, -1.0, 0.0), hang)
 		layer._aim(_rig, fore, hand, Vector3(0.06 * out, -1.0, -0.16), hang)

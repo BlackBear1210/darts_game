@@ -1,10 +1,10 @@
 extends Node3D
 ## [손패 랜덤 섞기 연출 — 2026-12-19 사용자 "상대 카드를 다 가져와 머리 위에서 섞고, 마지막에 손에서 섞은 뒤 다시 배분. 마법사처럼"]
+## [2026-12-20 피드백 "카드 여러 장이 몸을 둘러싸고 원형으로 돌며 차르륵 섞이게"] 손 사이에서 섞던 것을 몸 둘레의 큰 고리로 바꿨다.
 ## 보이기만 한다. 손패는 방장이 카드를 쓴 순간 이미 섞었다. 모든 화면이 각자 그린다. class_name 없이 preload 로 부른다.
-##   GATHER  모두의 왼손에서 카드가 빠져나와 쓴 사람 머리 위로 모인다
-##   SWIRL   머리 위에서 회오리친다
-##   RIFFLE  두 손 사이를 아치로 오가며 섞인다
-##   DEAL    주인들 손으로 다시 날아간다
+##   ORBIT  모두의 왼손에서 빠져나온 카드가 쓴 사람 둘레에 큰 고리를 이루어 돈다. 뒤집히는 물결이 차르륵 지나간다
+##   RISE   고리가 좁아지며 머리 위로 빠르게 감겨 올라간다
+##   DEAL   한 장씩 주인들 손으로 날아간다(장식 카드는 흩어지며 사라진다)
 ## 쓴 사람의 몸짓(art/characters/card_motion.gd _act_conjure)이 같은 시각에 맞춰 움직인다.
 ## 카드는 뒷면뿐이라 누구 손에 무엇이 갔는지는 드러나지 않는다. 한 덩어리(MultiMesh)로 그려 가볍다.
 
@@ -13,22 +13,29 @@ const CardView = preload("res://game/card_round/cards/card_view.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 
-const SWIRL: float = 0.70
-const RIFFLE: float = 1.90
-const DEAL: float = 2.75
-const END: float = 3.45
+const ORBIT: float = 0.75
+const RISE: float = 2.05
+const DEAL: float = 2.78
+const END: float = 3.60
 ## 한 단계에서 다음 단계로 옮겨 가는 시간(초)과 카드마다 늦게 떠나는 폭(초).
-const BLEND: float = 0.34
-const STAGGER: float = 0.28
-const CARD_SIZE: float = 1.35
+const BLEND: float = 0.45
+const STAGGER: float = 0.32
+const CARD_SIZE: float = 1.75
+## 고리를 이루는 카드 수(손패가 모자라면 장식 카드로 채운다) · 반지름 · 높이(m, 서 있을 때와 앉아 있을 때).
+const RING_CARDS: int = 30
+const RING_STAND := Vector2(1.02, 1.22)
+const RING_SEAT := Vector2(0.72, 1.52)
+## 도는 빠르기(라디안/초) · 뒤집히는 물결이 한 바퀴 도는 시간(초).
+const SPIN: float = 2.5
+const RIPPLE: float = 0.80
 
 var _caster: PlayerView
-## 카드마다 주인(왼손을 따라간다).
+## 카드마다 주인(왼손을 따라간다). null = 장식 카드.
 var _owners: Array[PlayerView] = []
 var _fans: Array[Node3D] = []
 var _cards: MultiMesh
 var _time: float = 0.0
-var _sounds: Array = [[0.0, "whoosh", 0.7], [SWIRL, "riffle", 0.8], [1.25, "riffle", 0.95], [RIFFLE, "riffle", 1.15], [2.3, "riffle", 1.3], [DEAL, "whoosh", 1.2], [END - 0.1, "deal", 1.0]]
+var _sounds: Array = [[0.0, "whoosh", 0.7], [ORBIT - 0.1, "riffle", 0.8], [ORBIT + 0.45, "riffle", 0.95], [ORBIT + 0.95, "riffle", 1.15], [RISE, "riffle", 1.4], [DEAL, "whoosh", 1.2], [DEAL + 0.2, "deal", 0.9], [DEAL + 0.36, "deal", 1.0], [END - 0.1, "deal", 1.1]]
 
 
 ## people = 손패를 섞은 사람들(PlayerView → 카드 장수). fans = 그들의 왼손 부채(날아다니는 동안 감춘다).
@@ -38,9 +45,8 @@ func start(caster: PlayerView, people: Dictionary, fans: Array[Node3D]) -> void:
 	for person: PlayerView in people:
 		for k in range(mini(int(people[person]), 7)):
 			_owners.append(person)
-	if _owners.is_empty():
-		queue_free()
-		return
+	while _owners.size() < RING_CARDS:
+		_owners.append(null)
 	# 주인이 다른 카드가 서로 섞여 돌게 순서를 흩는다(모든 화면이 같은 순서).
 	var order := RandomNumberGenerator.new()
 	order.seed = 7
@@ -88,27 +94,37 @@ func _process(delta: float) -> void:
 	while not _sounds.is_empty() and _time >= float(_sounds[0][0]):
 		var sound: Array = _sounds.pop_front()
 		Sfx.play_at(self, sound[1], _caster.global_position + Vector3.UP * 1.6, -3.0, sound[2])
-		if sound[0] == RIFFLE:
-			BurstFx.spawn(self, "sparks", _caster.global_position + Vector3.UP * 2.2, Vector3.UP, Color("c9a6ff"))
+		if sound[0] == DEAL:
+			BurstFx.spawn(self, "sparks", _top(), Vector3.UP, Color("c9a6ff"))
 	for index in range(_owners.size()):
 		_cards.set_instance_transform(index, _spot(index))
 
 
+## 카드가 감겨 올라가 모이는 곳(머리 위).
+func _top() -> Vector3:
+	return _caster.global_position + Vector3.UP * (1.98 if _caster.seated else 2.22) * _caster.body_scale
+
+
 func _spot(index: int) -> Transform3D:
 	var late: float = STAGGER * fmod(index * 0.618, 1.0)
-	var owner_hand: Transform3D = _in_hand(_owners[index])
-	var to_swirl: float = smoothstep(late, SWIRL + late * 0.4, _time)
-	var to_riffle: float = smoothstep(RIFFLE - BLEND, RIFFLE, _time)
-	var to_owner: float = smoothstep(DEAL + late, DEAL + late + 0.42, _time)
-	if to_owner >= 1.0:
-		return Transform3D(Basis.from_scale(Vector3.ONE * 0.001), owner_hand.origin)
-	var place: Transform3D = _in_swirl(index)
-	if to_swirl < 1.0:
-		place = _between(owner_hand, place, to_swirl, 0.7)
-	if to_riffle > 0.0:
-		place = _between(place, _in_riffle(index), to_riffle, 0.1)
-	if to_owner > 0.0:
-		place = _between(place, owner_hand, to_owner, 0.6)
+	var owner: PlayerView = _owners[index]
+	var join: float = smoothstep(late, ORBIT + late * 0.5, _time)
+	var gather: float = smoothstep(RISE, RISE + BLEND, _time)
+	var leave: float = smoothstep(DEAL + late, DEAL + late + 0.46, _time)
+	var home: Transform3D = _in_hand(owner)
+	if leave >= 1.0:
+		return Transform3D(Basis.from_scale(Vector3.ONE * 0.001), home.origin)
+	var place: Transform3D = _in_ring(index, gather)
+	if join < 1.0:
+		place = _between(home, place, join, 0.55)
+	if leave > 0.0:
+		if owner == null:
+			# 장식 카드: 위로 흩어지며 작아진다.
+			var out: Vector3 = (place.origin - _top()) * 2.2 + Vector3.UP * 0.35
+			return Transform3D(place.basis.orthonormalized().scaled(Vector3.ONE * maxf(1.0 - leave, 0.001)), place.origin + out * leave)
+		place = _between(place, home, leave, 0.55)
+	elif owner == null and join < 1.0:
+		place.basis = place.basis.scaled(Vector3.ONE * maxf(join, 0.001))
 	return place
 
 
@@ -117,31 +133,27 @@ static func _between(a: Transform3D, b: Transform3D, u: float, arc: float) -> Tr
 	return Transform3D(Basis(a.basis.get_rotation_quaternion().slerp(b.basis.get_rotation_quaternion(), u)), at)
 
 
+## 주인의 왼손. 장식 카드는 쓴 사람의 두 손에서 나온다.
 func _in_hand(person: PlayerView) -> Transform3D:
 	if not is_instance_valid(person):
-		return Transform3D(Basis.IDENTITY, _caster.global_position + Vector3.UP)
+		return Transform3D(Basis(Vector3.UP, _caster.rotation.y), _caster.hand_at(true))
 	return Transform3D(Basis(Vector3.UP, person.rotation.y), person.hand_at(false))
 
 
-## 머리 위 회오리: 세 겹 고리가 위로 갈수록 넓어지고 서로 반대로 돈다.
-func _in_swirl(index: int) -> Transform3D:
-	var layer: int = index % 3
-	var count: float = ceilf(_owners.size() / 3.0)
-	var way: float = 1.0 if layer != 1 else -1.0
-	var angle: float = TAU * float(index / 3) / count + way * _time * (5.2 + layer * 0.6)
+## 몸 둘레의 고리. gather = 0 큰 고리 → 1 머리 위에 감긴 기둥.
+func _in_ring(index: int, gather: float) -> Transform3D:
+	var count: int = _owners.size()
 	var size: float = _caster.body_scale
-	var out: float = (0.30 + 0.13 * layer) * size * (1.0 + 0.10 * sin(_time * 4.0 + index))
-	var at: Vector3 = _caster.global_position + Vector3(cos(angle) * out, (2.12 + 0.20 * layer) * size + 0.05 * sin(_time * 6.0 + index * 1.7), sin(angle) * out)
-	return Transform3D(Basis(Vector3.UP, -angle + PI / 2.0) * Basis(Vector3.RIGHT, 0.35) * Basis(Vector3.BACK, sin(_time * 5.0 + index) * 0.4), at)
-
-
-## 두 손 사이: 왼손에서 오른손으로 아치를 그리며 한 장씩 쏟아진다.
-func _in_riffle(index: int) -> Transform3D:
-	var left: Vector3 = _caster.hand_at(false)
-	var right: Vector3 = _caster.hand_at(true)
-	var u: float = fmod(_time * 1.9 + float(index) / _owners.size(), 1.0)
-	var across: Vector3 = right - left
-	var at: Vector3 = left + across * u + Vector3.UP * (0.10 + sin(u * PI) * 0.16)
-	var front: Vector3 = Basis(Vector3.UP, _caster.rotation.y) * Vector3.FORWARD
-	var lean := Basis(front, lerpf(0.9, -0.9, u))
-	return Transform3D(lean * Basis(Vector3.UP, _caster.rotation.y) * Basis(Vector3.UP, PI / 2.0) * Basis(Vector3.RIGHT, 0.2), at)
+	var ring: Vector2 = RING_SEAT if _caster.seated else RING_STAND
+	# 감겨 올라가며 점점 빨리 돈다.
+	var fast: float = maxf(_time - RISE, 0.0)
+	var angle: float = TAU * index / count + _time * SPIN + fast * fast * 7.0
+	var tall: float = float(index % 5) / 4.0 - 0.5
+	var out: float = lerpf(ring.x * (1.0 + 0.04 * sin(_time * 3.0 + index)), 0.24 + 0.05 * tall, gather) * size
+	# 고리가 살짝 기울어 앞뒤가 함께 보인다.
+	var lift: float = lerpf(ring.y * size + 0.20 * size * sin(angle * 1.0 + _time * 1.1) + 0.03 * sin(index * 2.4 + _time * 5.0), _top().y - _caster.global_position.y + 0.42 * tall * size, gather)
+	var at: Vector3 = _caster.global_position + Vector3(cos(angle) * out, lift, sin(angle) * out)
+	# 차르륵: 뒤집히는 물결이 고리를 따라 돈다.
+	var wave: float = fposmod(float(index) / count - _time / RIPPLE, 1.0)
+	var flip: float = PI * smoothstep(0.0, 0.34, wave) if wave < 0.34 else 0.0
+	return Transform3D(Basis(Vector3.UP, PI / 2.0 - angle) * Basis(Vector3.BACK, 0.16 + 0.10 * sin(_time * 5.0 + index)) * Basis(Vector3.UP, flip), at)

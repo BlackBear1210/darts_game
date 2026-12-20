@@ -178,14 +178,19 @@ func _process_modification() -> void:
 	if pose_safety != null and pose_safety.seen():
 		pose_safety.apply()
 		if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001):
+			card.settle_hang(self, pose_safety.guarded())
 			card.settle_tied(self, pose_safety.guarded())
 	if seat_pose != null and seat_hands > 0.001:
 		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
 		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
 	if prop_grip != null:
+		prop_grip.limp = card.limp() if card != null and not (rise != null and rise.weight > 0.001) and not (tackle != null and tackle.weight > 0.001) else 0.0
 		prop_grip.pose_arms(self)
 	if joiner != null:
 		joiner.apply(get_process_delta_time())
+	# 가로채기의 늘어나는 팔은 맨 끝에 얹는다(뼈 길이가 바뀌어, 앞에 두면 두 마디 셈과 자세 잇기가 어긋난다).
+	if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001) and not (rise != null and rise.weight > 0.001):
+		card.stretch_arm(self)
 	if prop_grip != null:
 		prop_grip.place_items()
 
