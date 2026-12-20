@@ -9,7 +9,7 @@ enum Target { SELF, OPPONENT, ALL, CASTER, PICK }
 ## [2026-12-19 카드 새 조작] F5 펍 경기에서 카드가 날아갈 수 있는 곳(reach). 위 Target 은 F6 시연과 "좋은 카드 · 나쁜 카드" 구분에만 남는다.
 ## BOARD = 과녁(어디를 겨눠도 지금 던지는 사람의 판에 바로) · NONE = 대상 없음 · OTHERS = 나에게는 못 쓰는 카드 · ANYONE = 누구에게나.
 enum Reach { BOARD, NONE, OTHERS, ANYONE }
-const NO_TARGET_EFFECTS: Array[String] = ["nullify", "hand_shuffle", "all_dizzy", "random_card"]
+const NO_TARGET_EFFECTS: Array[String] = ["nullify", "hand_shuffle", "all_dizzy", "random_card", "mine"]
 const NOT_ON_SELF_EFFECTS: Array[String] = ["bind", "tackle", "pull", "pickpocket", "steal", "half", "card_throw"]
 ## 언제까지 걸리는가: 다음 다트 한 발 / 대상의 차례 하나 동안 / 이번 라운드 / 쓰는 순간 한 번(INSTANT, 2026-11-21).
 enum Timing { NEXT_DART, TURN, ROUND, INSTANT }
@@ -115,7 +115,7 @@ const CARDS: Array[Dictionary] = [
 	# 과녁
 	{"id": "board_zoom", "name": "과녁 크기 변화", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "board_zoom", "mod": "board_scale", "values": [0.5, 1.5], "value_names": ["과녁 작게", "과녁 크게"], "live": true, "weight": 1.0, "art": "res://art/cards/card_board_zoom.webp", "big": "줌", "text": "차례 동안 과녁이 무작위로 작아지거나(×0.5) 커져요(×1.5). 숫자·링도 같이 커져요."},
 	{"id": "ring_wide", "name": "링 확장", "category": CardHandRules.Category.BOARD, "target": Target.SELF, "timing": Timing.TURN, "effect": "ring_wide", "mod": "ring_scale", "value": 2.5, "live": true, "weight": 1.0, "art": "res://art/cards/card_ring_wide.webp", "big": "링", "text": "차례 동안 트리플·더블 링이 2.5배 두꺼워져요."},
-	{"id": "mine", "name": "지뢰 심기", "category": CardHandRules.Category.BOARD, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "mine", "live": true, "weight": 0.8, "art": "res://art/cards/card_mine.webp", "big": "지뢰", "text": "보이지 않는 지뢰를 고른 구역에 심어요. 경기 끝까지 그 구역을 맞히면 누구든 −15점이에요. 같은 칸에 겹쳐 심을 수 있어요.", "choice": "sector"},
+	{"id": "mine", "name": "지뢰 심기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "mine", "live": true, "weight": 0.8, "art": "res://art/cards/card_mine.webp", "big": "지뢰", "text": "바라보는 바닥에 지뢰를 심어요. 나를 포함해 누구든 밟으면 천장까지 날아가요. 점프하면 넘을 수 있어요. 바닥에 5개까지 깔려요."},
 	# 물리
 	{"id": "speed_up", "name": "이속 증가", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.ROUND, "effect": "speed_up", "mod": "move_scale", "value": 6.0, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_up.webp", "big": "빠름", "text": "이번 라운드 동안 이동 속도가 6배가 돼요. 얼음판처럼 미끄러져서 멈추기 어려워요."},
 	{"id": "speed_down", "name": "이속 감소", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "speed_down", "mod": "move_scale", "value": 0.2, "live": true, "weight": 1.0, "art": "res://art/cards/card_speed_down.webp", "big": "느림", "text": "이번 라운드 동안 이동 속도가 달팽이처럼 느려져요(평소의 5분의 1)."},
@@ -165,7 +165,7 @@ const SHORT_TEXTS: Dictionary = {
 	"steal": "다음 점수를 가져와요", "half": "다음 점수의 절반을 가져와요", "parity": "홀짝을 맞히면 점수가 ×2 돼요",
 	"repeat_spot": "지난 자리로 똑같이 날아가요", "pierce": "막는 사람을 뚫고 지나가요", "rubber": "과녁에서 튕겨 나가요",
 	"card_throw": "카드를 던져 밀어내요", "board_zoom": "과녁이 작아지거나 커져요", "ring_wide": "배수 링이 넓어져요",
-	"mine": "숨은 지뢰를 밟으면 −15점이에요", "speed_up": "엄청 빨라지고 미끄러져요", "speed_down": "달팽이처럼 느려져요", "bind": "밧줄로 팔다리를 묶어요",
+	"mine": "밟으면 천장까지 날아가요", "speed_up": "엄청 빨라지고 미끄러져요", "speed_down": "달팽이처럼 느려져요", "bind": "밧줄로 팔다리를 묶어요",
 	"pull": "낚싯대로 끌어당겨요", "body_size": "키가 커지거나 작아져요", "blackout": "불이 꺼져요", "hiccup": "조준이 위로 튀어요",
 	"outbody": "3인칭으로 보여요", "telescope": "망원경으로만 보여요", "oneshot": "화면이 출렁여요", "swap_turn": "차례를 바꿔요",
 	"skip_turn": "다음 차례를 건너뛰어요", "timer_cut": "남은 시간이 절반이 돼요", "voice_warp": "목소리가 바뀌어요", "voice_mute": "마이크가 꺼져요",
@@ -263,10 +263,10 @@ static func timing_text(type: int) -> String:
 	return "다음 다트 한 발" if int(CARDS[type].timing) == Timing.NEXT_DART else "대상의 차례 동안"
 
 
-## 쓰는 사람이 직접 겨누거나(속박·끌어당기기) 값을 골라야(정밀 조정·홀짝·구역 카드) 하는 카드인가.
+## 쓰는 사람이 직접 겨누거나(속박·끌어당기기) 값을 골라야(정밀 조정·홀짝·구역 카드) 하는 카드인가. 지뢰는 바라보는 바닥에 심으므로 여기 든다.
 ## 개발자 모드는 이런 카드를 바로 쓰지 않고 손에 들려 준다 — 창을 닫고 직접 조준·선택한 뒤 클릭으로 쓴다(2026-11-29).
 static func player_picks(type: int) -> bool:
-	return bool(CARDS[type].get("aim", false)) or CARDS[type].has("choice")
+	return bool(CARDS[type].get("aim", false)) or CARDS[type].has("choice") or str(CARDS[type].effect) == "mine"
 
 
 ## 펍 경기(F5) 전용 카드인가 — 사람 몸·목소리·차례 순서가 있어야 하는 카드(2026-11-21 새 카드).

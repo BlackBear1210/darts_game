@@ -1297,9 +1297,12 @@ func _process(delta: float) -> void:
 	camera.cull_mask = 0xfffff if local.fallen else 0xfffff & ~(1 << (local.identity.seat + 1))
 	if local.fallen:
 		var center: Vector3 = local.fallen_center()
-		var want: Vector3 = center + Basis(Vector3.UP, _yaw) * Vector3.BACK * FALL_CAMERA_BACK + Vector3.UP * FALL_CAMERA_UP
+		# 지뢰에 날아가 높이 떠 있으면 조금 더 물러나 사람 눈높이에서 올려다본다(카메라가 천장 속으로 따라 올라가지 않게).
+		var high: float = smoothstep(1.2, 3.0, center.y)
+		var want: Vector3 = center + Basis(Vector3.UP, _yaw) * Vector3.BACK * lerpf(FALL_CAMERA_BACK, FALL_CAMERA_FAR, high)
+		want.y = lerpf(center.y + FALL_CAMERA_UP, FALL_CAMERA_EYE, high)
 		# 벽·바 카운터에 막히면 그 앞까지만 물러난다(카메라가 벽 속에 들어가 화면이 한 색으로 덮이지 않게).
-		var from: Vector3 = center + Vector3.UP * 0.4
+		var from := Vector3(center.x, minf(center.y + 0.4, TableView.CEILING_HEIGHT - 0.3), center.z)
 		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, want, 1))
 		if not wall.is_empty():
 			want = wall.position + (from - (wall.position as Vector3)).normalized() * 0.25
@@ -1697,24 +1700,12 @@ func _show_score_popup(hit: Dictionary) -> void:
 			"HEADSHOT!" if head else "HIT!", TableView.CEILING_HEIGHT, Color("ff4d6d") if head else Color("ff9a3d"), head)
 		return
 	var bust: bool = str(hit.get("reason", "")).begins_with("버스트")
-	# 지뢰를 밟았거나(지뢰 심기) 점수를 뺏겼으면(가로채기·반띵) 한마디를 바꿔 "MISS"로 보이지 않게 한다(2026-11-21).
+	# 점수를 뺏겼으면(가로채기·반띵) 한마디를 바꿔 "MISS"로 보이지 않게 한다(2026-11-21).
 	var note: String = ""
-	if int(hit.get("mine_hits", 0)) > 0:
-		note = "MINE!"
-		_explode_mine(hit.target)
-	elif float(hit.get("taken", 0.0)) > 0.0: note = "%s TAKEN" % ScorePopup.number_text(-float(hit.taken))
+	if float(hit.get("taken", 0.0)) > 0.0: note = "%s TAKEN" % ScorePopup.number_text(-float(hit.taken))
 	# 갈라진 과녁의 틈(보조판)에 꽂혔다 → "MISS" 대신 "GAP!"(2026-11-28 사용자 요청 "피자 분리 판정을 확실하게").
 	elif (hit.get("flights", [hit]) as Array).all(func(flight: Dictionary) -> bool: return bool(flight.get("infill_hit", false))): note = "GAP!"
 	ScorePopup.spawn(self, hit.target, float(hit.get("points", 0)), table.board.global_basis.z, bust, note, TableView.CEILING_HEIGHT)
-
-
-## 지뢰가 터졌다(모든 화면): 큰 불꽃 + 쾅 소리 + 과녁이 크게 흔들린다. 지뢰 위치는 터질 때 처음 드러난다.
-func _explode_mine(at: Vector3) -> void:
-	BurstFx.spawn(self, "explosion", at, table.board.global_basis.z * 1.5)
-	BurstFx.spawn(self, "sparks", at, table.board.global_basis.z)
-	Sfx.play_at(self, "crack", at, 4.0, 0.5)
-	Sfx.play_at(self, "pop", at, 0.0, 0.6)
-	_board_shake = 2.5
 
 
 ## [개발자 모드] 나를 투척선 뒤로 옮긴다. 방장이 자리를 소유하므로 방장 화면에서만 뜻이 있다.
@@ -1869,6 +1860,9 @@ func stun_player(peer_id: int, seconds: float) -> void:
 ## 쓰러진 동안 3인칭 카메라: 쓰러진 몸에서 뒤로 · 위로 떨어진 거리(m).
 const FALL_CAMERA_BACK: float = 1.9
 const FALL_CAMERA_UP: float = 1.5
+## 천장까지 날아갔을 때: 뒤로 물러나는 거리와 카메라 높이(m).
+const FALL_CAMERA_FAR: float = 3.0
+const FALL_CAMERA_EYE: float = 1.6
 ## 따로 세기를 안 받으면(다트 두 번) 쓰러지는 세기: 뒤로 FALL_PUSH m/s + 위로 조금.
 const FALL_PUSH: float = 2.6
 ## 그냥 던진 다트: 힘(0~1)에 따른 빠르기(m/s)와 떨어지는 정도. 과녁 투척(DartConfig)보다 단순한 직선 + 가벼운 중력.
@@ -2048,7 +2042,8 @@ func _catch_floating_dart(dart: Node3D, at: Vector3) -> void:
 ## [방장] 쓰러뜨린다(다트 두 번 · NPC 반격 · 싸대기). 그동안 조작을 막고, 모든 화면에 "player_fall" 을 보낸다.
 ## push = 날아가는 방향과 세기. 0 이면 바라보는 반대쪽(뒤)으로 넘어진다.
 ## hit_height = 맞은 높이(발밑에서 m) — 그 근처 몸 조각이 더 세게 밀린다(태클: 허리 · 정강이). 0 이면 예전처럼 가슴(1.1m).
-func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO, hit_height: float = 0.0) -> void:
+## launch = 지뢰를 밟아 천장까지 솟구친다(온몸이 같은 빠르기로 재주넘기 · 더 오래 누워 있는다 — PlayerView.LAUNCH_SECONDS).
+func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO, hit_height: float = 0.0, launch: bool = false) -> void:
 	if not multiplayer.is_server():
 		return
 	var actor := actors.get(peer_id) as PlayerView
@@ -2056,13 +2051,15 @@ func knock_down(peer_id: int, push: Vector3 = Vector3.ZERO, hit_height: float = 
 		return
 	if push == Vector3.ZERO:
 		push = Basis(Vector3.UP, actor.rotation.y) * Vector3.BACK * FALL_PUSH + Vector3.UP * 0.8
-	_stun_until[peer_id] = maxf(float(_stun_until.get(peer_id, 0.0)), controller._now() + PlayerView.FALL_SECONDS)
+	_stun_until[peer_id] = maxf(float(_stun_until.get(peer_id, 0.0)), controller._now() + (PlayerView.LAUNCH_SECONDS if launch else PlayerView.FALL_SECONDS))
 	# 들고 있던 소품은 손에서 떨어진다.
 	if lounge != null:
 		lounge._drop_held(peer_id)
 	var data := {"match_id": controller.state.match_id, "peer_id": peer_id, "push": push}
 	if hit_height > 0.0:
 		data["height"] = hit_height
+	if launch:
+		data["launch"] = true
 	_play_fall(data)
 	if session != null:
 		session.receive_game_event.rpc("player_fall", data)
@@ -2072,8 +2069,9 @@ func _play_fall(data: Dictionary) -> void:
 	var actor := actors.get(int(data.get("peer_id", 0))) as PlayerView
 	if actor == null:
 		return
-	actor.fall(data.get("push", Vector3.ZERO), float(data.get("height", 0.0)))
-	if DisplayServer.get_name() != "headless":
+	var launch: bool = bool(data.get("launch", false))
+	actor.fall(data.get("push", Vector3.ZERO), float(data.get("height", 0.0)), launch)
+	if DisplayServer.get_name() != "headless" and not launch:
 		Sfx.play_at(self, "thunk", actor.global_position + Vector3.UP * 0.8, 0.0, 0.7)
 
 

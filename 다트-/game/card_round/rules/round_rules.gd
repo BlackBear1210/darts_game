@@ -485,14 +485,12 @@ func dart_modifiers(seat: int) -> Dictionary:
 
 
 ## 다트 한 발의 점수. 기본 점수에 "다음 다트" 연산을 카드 사용 순서대로 건다. 빗나가면(0점) 연산은 써 버린다.
-## mine_hits = 지뢰 구역을 맞힌 수(F5 MatchCards 가 센다, 한 개마다 −15).
 ## 결과: {points, formula, transfers} — transfers = [{seat, points}] 가로채기·반띵으로 다른 사람에게 가는 점수.
-const MINE_PENALTY: int = 15
-func resolve_dart(seat: int, base: float, hit_sectors: Array[int] = [], layout: BoardLayout = null, mine_hits: int = 0) -> Dictionary:
+func resolve_dart(seat: int, base: float, hit_sectors: Array[int] = [], layout: BoardLayout = null) -> Dictionary:
 	# 0.1점 정수 단위로 매 연산을 반올림하여 순서와 소수 한 자리를 보존한다.
 	var ticks: int = roundi(base * 10.0)
 	var parts := PackedStringArray(["%.1f" % base])
-	var bid_applied: bool = mine_hits > 0
+	var bid_applied: bool = false
 	var takers: Array[Effect] = []
 	for effect in effects:
 		if effect.target != seat or effect.state != EffectState.QUEUED or effect.timing != CardCatalog.Timing.NEXT_DART:
@@ -518,9 +516,6 @@ func resolve_dart(seat: int, base: float, hit_sectors: Array[int] = [], layout: 
 		if effect.kind in ["steal", "half"]:
 			takers.append(effect)
 		effect.state = EffectState.DONE
-	if mine_hits > 0:
-		ticks -= MINE_PENALTY * 10 * mine_hits
-		parts.append("지뢰 −%d" % (MINE_PENALTY * mine_hits))
 	# 가로채기·반띵: 계산이 다 끝난 점수에서 카드 쓴 사람 몫을 뗀다. 가로채기는 0점 이하면 뗄 것이 없다.
 	# 반띵은 음수도 반으로 나눈다(2026-11-28 사용자 요청: −9점이면 던진 사람 −4.5, 카드 쓴 사람 −4.5).
 	var transfers: Array[Dictionary] = []

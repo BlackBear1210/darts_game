@@ -10,7 +10,7 @@ extends RefCounted
 ## 점수만 바꾸는 카드는 여기가 아니라 RoundRules.resolve_dart, 몸·화면 효과는 카드 목록의 "mod" 이름으로 충분하다.
 
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
-## 지뢰는 경기 전체에 이만큼까지(과녁 20칸 중 — 너무 많으면 어디를 맞혀도 감점이라 재미가 없다). 시연값.
+## 바닥에 한꺼번에 깔려 있을 수 있는 지뢰 수. 밟아서 터지면 다시 심을 수 있다. 시연값.
 const MINE_LIMIT: int = 5
 ## 타이머 감소: 남은 시간에 곱하는 비율과 그래도 남겨 두는 최소 시간(초). 시연값.
 const TIMER_RATIO: float = 0.5
@@ -24,12 +24,10 @@ const SELF_BLOCKED: String = "자신에게 사용할 수 없는 카드입니다"
 var timer_cuts: Array[int] = []
 ## 다음 차례를 건너뛸 사람(peer ID). 점프 카드가 넣고 MatchController._begin_turn 이 take_skip 으로 꺼낸다.
 var skips: Array[int] = []
-var _random := RandomNumberGenerator.new()
 
 
 func _init(owner) -> void:
 	_owner = weakref(owner)
-	_random.randomize()
 
 
 ## 이 카드를 target 에게 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). caster = 쓰는 사람, target = 카드가 날아갈 사람(0 = 대상 없음).
@@ -59,7 +57,7 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 			if on_thrower and not aiming: return "조준 중일 때만 쓸 수 있어요"
 			if not bool(active.card_effects.get("repeat_ready", false)): return "이번 라운드에 꽂힌 다트가 없어요"
 		"mine":
-			if int(me.card_effects.get("mine_count", 0)) >= MINE_LIMIT: return "지뢰는 경기당 %d개까지 심을 수 있어요" % MINE_LIMIT
+			if state.mines.size() >= MINE_LIMIT: return "바닥에 지뢰가 %d개 다 깔렸어요" % MINE_LIMIT
 		"nullify":
 			# 2026-11-30 판 초기화: 지울 카드 효과가 없으면 막는다(경기에 한 장뿐이라 헛되이 쓰지 않게). 방장이 _sync 로 알린다.
 			if not bool(me.card_effects.get("nullify_ready", false)): return "지울 카드 효과가 없어요"
@@ -72,8 +70,7 @@ static func context_problem(type: int, caster: int, state: MatchState, target: i
 			if victim != null and not victim.hand.any(func(card: int) -> bool: return me.hand.count(card) < CardHandRules.SAME_CARD_LIMIT):
 				return "훔칠 수 있는 카드가 없어요(같은 카드는 2장까지)"
 	# 값을 고르는 카드는 던지는 사람의 판 · 이번 발을 바꾸므로 조준 중에만 쓴다(기다리는 사람에게는 언제나).
-	# 지뢰 심기는 예외다 — 경기 끝까지 남는 카드라 아무 때나 심고, 칸만 고르면 된다.
-	if Catalog.card(type).has("choice") and str(Catalog.card(type).effect) != "mine" and on_thrower and not aiming:
+	if Catalog.card(type).has("choice") and on_thrower and not aiming:
 		return "조준 중일 때만 쓸 수 있어요"
 	return ""
 
@@ -107,15 +104,11 @@ func apply(effect, caster: int, target: int) -> String:
 	var state: MatchState = controller.state
 	match str(effect.kind):
 		"mine":
-			# 2026-11-24: 무작위 칸이 아니라 쓴 사람이 고른 칸에 심는다. 같은 칸에 겹쳐 심을 수 있다
-			# (겹친 만큼 벌점이 곱해진다 — MatchCards.landing_points 가 같은 칸의 개수를 센다).
-			var spot: int = int(effect.choice)
-			if spot < 0 or spot > 19:
-				spot = _random.randi_range(0, 19)
-			cards.mines.append(spot)
-			var stacked: int = cards.mines.count(spot)
-			effect.result = "지뢰 %d개째" % cards.mines.size()
-			return "보이지 않는 지뢰를 심음" if stacked == 1 else "같은 칸에 지뢰 %d겹" % stacked
+			# [2026-12-20 팀 피드백 "다트판에 심어도 체감이 안 된다 → 바닥에 심고 밟으면 천장으로"] 쓴 사람이 바라보는 바닥에 심는다.
+			if controller.card_world.is_valid():
+				controller.card_world.call("mine", {"peer_id": caster})
+			effect.result = "바닥에 %d개" % state.mines.size()
+			return "바닥에 지뢰를 심음"
 		"swap_turn":
 			return _swap_turn(caster, target, cards)
 		"skip_turn":

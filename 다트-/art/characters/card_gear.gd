@@ -35,10 +35,12 @@ void fragment() {
 """
 
 ## 그을음: 목 위로만 검게 덮는다(눈은 그대로 두어 하얗게 뜬 눈이 보인다). 얼룩덜룩하게 걷힌다.
+## 지뢰를 밟으면 온몸을 덮는다(whole = 1, CardMotion.charred).
 const SOOT_SHADER := """
 shader_type spatial;
 render_mode cull_back, depth_draw_never, shadows_disabled;
 uniform float power = 0.0;
+uniform float whole = 0.0;
 varying vec3 spot;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(41.3, 289.1, 97.7))) * 43758.5); }
 float noise(vec3 p) {
@@ -52,10 +54,11 @@ void vertex() {
 	spot = VERTEX;
 }
 void fragment() {
-	ALBEDO = vec3(0.035, 0.030, 0.028);
+	ALBEDO = vec3(0.035, 0.030, 0.028) * mix(1.0, 0.42, whole);
+	SPECULAR = mix(0.5, 0.1, whole);
 	ROUGHNESS = 1.0;
 	float patch_at = noise(spot * 17.0);
-	ALPHA = smoothstep(patch_at - 0.25, patch_at + 0.15, power * 1.25) * 0.90 * smoothstep(1.28, 1.40, spot.y) * step(0.01, power);
+	ALPHA = smoothstep(patch_at - 0.25, patch_at + 0.15, power * 1.25) * mix(0.90, 0.96, whole) * max(whole, smoothstep(1.28, 1.40, spot.y)) * step(0.01, power);
 }
 """
 
@@ -758,10 +761,16 @@ func _move_smoke(node: Node3D, size: float, _delta: float) -> void:
 		puff.scale = Vector3.ONE * size * smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.6, 1.0, u)) * (0.6 + 0.7 * u)
 
 
+## 쓰러져 날아가는 동안은 advance 가 돌지 않는다 → 지뢰가 터지는 순간 한 번 바로 칠한다(PlayerView.char_body).
+func blacken_now() -> void:
+	_blacken()
+
+
 ## 터진 뒤 얼굴과 머리카락이 검게 그을린다.
 func _blacken() -> void:
 	var power: float = _card.power("soot")
 	if power <= 0.01:
+		_card.charred = false
 		for part in _soot_parts:
 			if is_instance_valid(part) and part.material_overlay == _soot: part.material_overlay = null
 		_soot_parts.clear()
@@ -780,3 +789,4 @@ func _blacken() -> void:
 			_soot_parts.append(mesh)
 	_cover(_soot_parts, _soot)
 	_soot.set_shader_parameter("power", power)
+	_soot.set_shader_parameter("whole", 1.0 if _card.charred else 0.0)

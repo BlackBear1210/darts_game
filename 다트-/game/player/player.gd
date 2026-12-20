@@ -156,6 +156,8 @@ const FALL_SECONDS: float = 3.2
 ## [2026-12-20] 그 가운데 마지막 RISE_SECONDS 는 쓰러진 자리에서 일어나는 몸짓(art/characters/rise_motion.gd)이다.
 ## 앞 RISE_BLEND 초 동안 누운 자세가 쪼그린 자세로 섞이고, 나머지 동안 다리로 밀고 일어선다.
 const RISE_SECONDS: float = 1.15
+## [2026-12-20] 지뢰를 밟아 천장까지 날아갔을 때 쓰러져 있는 시간(초): 솟구쳐 천장에 붙었다 떨어지는 데 2초쯤 더 걸린다.
+const LAUNCH_SECONDS: float = 4.4
 const RISE_BLEND: float = 0.56
 var fallen: bool = false
 ## 쓰러진 끝에 일어나는 중인가(fallen 도 아직 true — 조작 · 카메라 · 카드 겨누기는 다 일어선 뒤에 돌아온다).
@@ -389,7 +391,8 @@ func _process_fallen(delta: float) -> void:
 
 ## 쓰러진다. push = 날아가는 방향과 세기(m/s). 이미 쓰러져 있으면 무시한다(겹쳐 맞아도 한 번만).
 ## hit_height = 맞은 높이(발밑에서 m, 0 = 가슴 1.1m) — 래그돌이 그 근처 조각을 더 세게 민다.
-func fall(push: Vector3, hit_height: float = 0.0) -> void:
+## launch = 지뢰: 온몸이 같은 빠르기로 천장까지 솟구친다(Ragdoll.launch).
+func fall(push: Vector3, hit_height: float = 0.0, launch: bool = false) -> void:
 	if fallen or _model == null:
 		return
 	if _ragdoll == null or not is_instance_valid(_ragdoll):
@@ -398,7 +401,7 @@ func fall(push: Vector3, hit_height: float = 0.0) -> void:
 		return
 	fallen = true
 	rising = false
-	_fall_left = FALL_SECONDS
+	_fall_left = LAUNCH_SECONDS if launch else FALL_SECONDS
 	# 태클하다 맞아 쓰러지면 눕혀 둔 모델을 먼저 바로 세운다(래그돌은 모델 자세에서 시작한다).
 	_rig.tackle.stop()
 	_rig.card.stop()
@@ -412,7 +415,23 @@ func fall(push: Vector3, hit_height: float = 0.0) -> void:
 	# 1) 애니메이터 끄기 → 2) 래그돌 켜기(순서가 반대면 첫 프레임에 애니메이션이 물리 자세를 덮는다).
 	_rig.set_animator_enabled(false)
 	if _rig._layer.prop_grip != null: _rig._layer.prop_grip.projectile.hide()
-	_ragdoll.start(push, global_position + Vector3.UP * (hit_height if hit_height > 0.0 else 1.1))
+	if launch:
+		_ragdoll.launch(push, TableView.CEILING_HEIGHT)
+	else:
+		_ragdoll.start(push, global_position + Vector3.UP * (hit_height if hit_height > 0.0 else 1.1))
+
+
+## 지뢰에 날아가는 중 어디까지 갔나(Ragdoll.Flight). 날아가는 중이 아니면 0.
+func flight_stage() -> int:
+	return int(_ragdoll.flight) if fallen and _ragdoll != null and is_instance_valid(_ragdoll) else 0
+
+
+## 지뢰가 터져 온몸이 새까맣게 탔다. 날아가는 동안에도 보이고, 일어난 뒤 seconds 초 동안 걷힌다.
+func char_body(seconds: float) -> void:
+	if _rig == null or _props == null:
+		return
+	_rig.card.char_now(seconds)
+	_props.blacken_now()
 
 
 ## 쓰러진 자리에서 일어나기 시작한다. 몸(뿌리)을 쓰러진 골반 밑으로 옮기고, 래그돌이 기억한 월드 자리에서 섞여 일어난다.

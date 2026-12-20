@@ -416,16 +416,12 @@ func _update_picker(me: MatchPlayer) -> void:
 		return
 	_picker_card = wants
 	var card: Dictionary = Catalog.card(wants)
-	var is_bomb: bool = str(card.effect) == "mine"
 	var active: MatchPlayer = game.controller.state.active_player()
 	var board: Array[int] = active.layout.numbers if active != null else BoardLayout.DEFAULT_NUMBERS
 	var hint: String = "왼쪽 버튼으로 칸 선택 · 오른쪽 버튼으로 닫기 · Z · X 로도 고를 수 있어요"
-	if is_bomb:
-		hint = "지뢰 %d개째 · 같은 칸에 겹쳐 심으면 벌점도 겹칩니다 · %s" % [
-			int(me.card_effects.get("mine_count", 0)) + 1, hint]
 	# 팝업은 아직 직접 고르지 않았을 때만 뜬다 → 규칙이 넣어 둔 무작위 기본 칸은 표시하지 않는다.
 	_picker.chosen = -1
-	_picker.show_board(board, is_bomb, "%s · 구역을 고르세요" % str(card.name), hint)
+	_picker.show_board(board, "%s · 구역을 고르세요" % str(card.name), hint)
 	_picker.visible = true
 	# 팝업을 누르려면 마우스가 풀려 있어야 한다. 닫을 때 다시 잡는다.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -450,7 +446,7 @@ func close_sector_picker() -> bool:
 	return _close_picker()
 
 
-## 다트판 팝업으로 칸을 고르는 카드인가(봉쇄 구역·더블 오어 낫싱·지뢰 심기).
+## 다트판 팝업으로 칸을 고르는 카드인가(봉쇄 구역·더블 오어 낫싱).
 func _picks_sector(card_type: int) -> bool:
 	return str(Catalog.card(card_type).get("choice", "")) == "sector"
 
@@ -797,7 +793,7 @@ func _update_aim_label(state: MatchState, me: MatchPlayer, width: float, height:
 
 func _aim_text(state: MatchState, me: MatchPlayer, target: int) -> String:
 	match Catalog.reach(me.pending_card):
-		Catalog.Reach.NONE: return "클릭 → 쓰기"
+		Catalog.Reach.NONE: return "클릭 → 심기" if _plants_mine(me) else "클릭 → 쓰기"
 		Catalog.Reach.BOARD:
 			if not _picks_sector(me.pending_card): return "클릭 → 과녁"
 			return "클릭 → %d번 칸" % _board_numbers()[aim_sector] if aim_sector >= 0 else "클릭 → 구역 고르기"
@@ -834,6 +830,11 @@ func _click_target(me: MatchPlayer, on_self: bool) -> int:
 	return me.peer_id if on_self else _aim.target
 
 
+## 지뢰 심기를 들고 있는가(바라보는 바닥에 심는다 — 심을 자리 표시는 game/match/floor_mines.gd).
+func _plants_mine(me: MatchPlayer) -> bool:
+	return me.pending_card >= 0 and str(Catalog.card(me.pending_card).effect) == "mine"
+
+
 ## 카드를 쓸 수 있는 때 = 다트 턴(조준·비행). 2026-10-31부터 따로 카드 턴은 없다.
 static func _card_phase(state: MatchState) -> bool:
 	return state.phase in [MatchState.Phase.AIMING, MatchState.Phase.FLIGHT]
@@ -843,7 +844,9 @@ static func _card_phase(state: MatchState) -> bool:
 func _target_label(state: MatchState, me: MatchPlayer) -> String:
 	match Catalog.reach(me.pending_card):
 		Catalog.Reach.BOARD: return "과녁"
-		Catalog.Reach.NONE: return "무작위" if str(Catalog.card(me.pending_card).effect) == "random_card" else "모두"
+		Catalog.Reach.NONE:
+			if _plants_mine(me): return "바닥"
+			return "무작위" if str(Catalog.card(me.pending_card).effect) == "random_card" else "모두"
 	var who: MatchPlayer = state.find_player(_aim.target)
 	return _shown_name(who) if who != null else "겨눈 사람"
 
@@ -897,6 +900,7 @@ func _blocked_card_reason(me: MatchPlayer, target: int) -> String:
 	if Catalog.card(me.pending_card).has("choice") and int(me.card_effects.get("choice", -1)) < 0: return "Z 또는 X 로 값을 먼저 고르세요"
 	var context: String = CardActions.context_problem(me.pending_card, me.peer_id, state, target)
 	if not context.is_empty(): return context
+	if _plants_mine(me) and game.card_world != null and not game.card_world.mines.has_spot(): return "여기엔 심을 바닥이 없어요"
 	var aimed: MatchPlayer = state.find_player(target)
 	return MatchCards.duplicate_reason(me.pending_card, aimed.card_effects if aimed != null else {}, me.peer_id)
 

@@ -43,9 +43,6 @@ enum UsedCard { LIVE, SPENT, NULLIFIED }
 ## 쓰는 순간 끝나는 카드·사용 조건(2026-11-21).
 const Actions = preload("res://game/match/match_card_actions.gd")
 var actions: RefCounted
-## 지뢰 심기 카드가 심은 숫자 구역(0~19, 경기 끝까지 남는다 — 라운드가 바뀌어도 지우지 않는다). 아무에게도 공개하지 않는다.
-## 같은 칸이 여러 번 들어갈 수 있다(겹쳐 심기) — 그 칸을 맞히면 겹친 수만큼 벌점이 곱해진다.
-var mines: Array[int] = []
 ## 이번 라운드에 마지막으로 과녁에 꽂힌 자리(과녁 정규화 좌표, 좌표 고정 카드). 없으면 INF.
 var last_landing := Vector2.INF
 
@@ -182,8 +179,8 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary) -> void:
 	# 그냥 카드를 쓴 줄("played")은 화면이 카드 알림·효과 아이콘으로 보여 주므로 킬로그에 띄우지 않는다(ui/kill_feed.gd).
 	# 쓰는 순간 결과가 나오는 카드·무작위 값·판 초기화는 다른 곳에 안 보이므로 "card" 로 남긴다(2026-12-03 HUD 시안).
 	var plain: bool = card_text == str(data.big)
-	# 대상 없는 카드와 지뢰(누구든 밟는다)는 이름을 적지 않는다.
-	var aimed: int = 0 if Catalog.reach(int(result.card.type)) == Catalog.Reach.NONE or str(data.effect) == "mine" else peers[effect.target]
+	# 대상 없는 카드(지뢰 포함 — 누구든 밟는다)는 이름을 적지 않는다.
+	var aimed: int = 0 if Catalog.reach(int(result.card.type)) == Catalog.Reach.NONE else peers[effect.target]
 	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, controller.state.find_player(aimed)))
 	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 카드가 날아가 꽂히는 연출 · 알림(ui/turn_hud.gd).
 	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text})
@@ -259,6 +256,9 @@ func _use(seat: int, type: int, value: int) -> Dictionary:
 	if bool(Catalog.card(type).get("aim", false)) and controller.card_world.is_valid() \
 			and not bool(controller.card_world.call("can_hit", {"peer_id": peers[seat], "target": peers[target], "kind": str(Catalog.card(type).effect)})):
 		return {}
+	# 지뢰는 앞에 심을 빈 바닥이 없으면 손에 남는다.
+	if str(Catalog.card(type).effect) == "mine" and controller.card_world.is_valid() and not bool(controller.card_world.call("can_plant", {"peer_id": peers[seat]})):
+		return {}
 	return rules.use(seat, target, controller._now())
 
 
@@ -289,10 +289,10 @@ func _apply_now(effect) -> void:
 	if effect.kind in FLIGHT_KINDS and controller.state.phase == MatchState.Phase.FLIGHT: controller.redirect_flight()
 
 ## 무효(×0) = 판 초기화(2026-11-30). 규칙 쪽 효과는 RoundRules.use 가 NULLIFIED 로 바꿨고, 여기서는 경기 쪽 흔적을 지운다:
-## 모든 사람의 과녁(숫자 섞기·점수 랜덤·고정·봉쇄·먹물) · 머신 효과 · 경기 끝까지 남는 지뢰 · 점프 예약 · 지금 걸린 속박/끌려감.
+## 모든 사람의 과녁(숫자 섞기·점수 랜덤·고정·봉쇄·먹물) · 머신 효과 · 바닥에 깔린 지뢰 · 점프 예약 · 지금 걸린 속박/끌려감.
 ## 이미 끝난 결과(점수·손패·차례 순서·줄어든 시간)는 되돌리지 않는다. 날아가는 다트는 꽂히는 자리를 다시 계산한다.
 func _wipe_board() -> void:
-	mines.clear()
+	controller.state.mines.clear()
 	actions.skips.clear()
 	actions.timer_cuts.clear()
 	_round_overrides.clear()
@@ -307,7 +307,7 @@ func _wipe_board() -> void:
 
 ## 규칙 쪽 효과 말고 경기 쪽에 남은 카드 흔적이 있는가(무효를 쓸 수 있는지, MatchRules.has_wipeable).
 func _has_board_traces() -> bool:
-	if not mines.is_empty() or not actions.skips.is_empty() or not actions.timer_cuts.is_empty():
+	if not controller.state.mines.is_empty() or not actions.skips.is_empty() or not actions.timer_cuts.is_empty():
 		return true
 	return controller.card_world.is_valid() and bool(controller.card_world.call("holding", {}))
 
@@ -560,7 +560,6 @@ func landing_points(hit: Dictionary) -> int:
 	shape.cover = bool(mods.get("cover", false)) and not bool(mods.get("pierce", false))
 	var total: int = 0
 	var sectors: Array[int] = []
-	var mine_hits: int = 0
 	for flight: Dictionary in hit.get("flights", [hit]):
 		var aim := Vector2(float(flight.x), float(flight.y))
 		# 방장이 날개에 실제로 부딪힌 발은 착탄면 전체가 셔터다. 큰 다트의 면적 표본도 그 뒤로 새지 않는다.
@@ -579,12 +578,9 @@ func landing_points(hit: Dictionary) -> int:
 		total += points
 		if region >= 0 and region < 80:
 			sectors.append(region / 4)
-			# 같은 칸에 겹쳐 심은 지뢰는 겹친 수만큼 터진다(2026-11-24).
-			mine_hits += mines.count(region / 4)
 		# 좌표 고정 카드가 다시 노릴 자리 = 마지막으로 과녁(판 위)에 꽂힌 곳.
 		if region >= 0: last_landing = aim
 	hit["hit_sectors"] = sectors
-	hit["mine_hits"] = mine_hits
 	return total
 
 func score(base: float, hit: Dictionary = {}) -> Dictionary:
@@ -592,12 +588,10 @@ func score(base: float, hit: Dictionary = {}) -> Dictionary:
 	var seat: int = peers.find(player.peer_id)
 	var hit_sectors: Array[int] = []
 	hit_sectors.assign(hit.get("hit_sectors", []))
-	var result: Dictionary = rules.resolve_dart(seat, base, hit_sectors, player.layout, int(hit.get("mine_hits", 0)))
+	var result: Dictionary = rules.resolve_dart(seat, base, hit_sectors, player.layout)
 	var outcome: Dictionary = rules.apply_points(seat, float(result.points))
 	player.score = rules.seats[seat].score
 	result.merge(outcome)
-	if int(hit.get("mine_hits", 0)) > 0:
-		controller.add_feed(controller.feed_entry("broken", player, "지뢰 쾅! −%d" % (Rules.MINE_PENALTY * int(hit.mine_hits))))
 	# 가로채기·반띵: 카드 쓴 사람에게 점수를 넘긴다. 그쪽이 목표 점수에 닿으면 그 사람이 이긴다.
 	# taken = 이 발에서 뺏긴 점수 합(점수 팝업 "-20 TAKEN" — GameView._show_score_popup).
 	result["taken"] = 0.0
@@ -633,10 +627,9 @@ func _sync() -> void:
 		player.card_effects["choice"] = pending.choice if pending != null else -1
 		player.card_effects["retry_used"] = rules.seats[seat].retry_used
 		player.card_effects["extra_turn"] = rules.seats[seat].extra_turn
-		# 무효(×0)로 지울 카드 효과가 판에 있는가(모두 같은 값, 2026-11-30) · 좌표 고정 가능 · 지뢰 수(위치는 비밀).
+		# 무효(×0)로 지울 카드 효과가 판에 있는가(모두 같은 값, 2026-11-30) · 좌표 고정 가능.
 		player.card_effects["nullify_ready"] = rules.has_wipeable()
 		player.card_effects["repeat_ready"] = last_landing.is_finite()
-		player.card_effects["mine_count"] = mines.size()
 
 
 ## 이번 라운드에 seat 가 쓴 카드, 쓴 순서대로 Vector2i(카드 번호, UsedCard 상태). HUD 카드 알림(ui/card_alert.gd)이 늘어난 장수로 새 카드를 안다.

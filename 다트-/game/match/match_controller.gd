@@ -792,6 +792,7 @@ func _begin_punish() -> void:
 		_set_phase(MatchState.Phase.FINISHED, 0)
 		return
 	state.punish_target = loser.peer_id
+	state.mines.clear()
 	state.punish_angle = 0.0
 	state.punish_spin = 0.0
 	state.punish_dir = 1
@@ -1142,6 +1143,7 @@ func restart() -> void:
 
 func _set_phase(phase: MatchState.Phase, duration: float) -> void:
 	state.phase = phase
+	if phase == MatchState.Phase.FINISHED: state.mines.clear()
 	_phase_end = _now() + duration
 	_publish()
 

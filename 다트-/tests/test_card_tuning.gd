@@ -1,7 +1,7 @@
 extends SceneTree
 ## 2026-11-28 카드 정리 피드백으로 바뀐 규칙·연출을 확인한다(창 없이, 경기 장면 없이).
 ##   반띵: 음수 점수도 반으로 나눈다 · 가로채기는 음수면 안 가져간다
-##   대상(2026-12-19): 과녁 14장 = 과녁 · 대상 없음 4장 · 나에게 못 쓰는 7장 · 나머지 = 누구에게나
+##   대상(2026-12-20): 과녁 13장 = 과녁 · 대상 없음 5장(지뢰 포함) · 나에게 못 쓰는 7장 · 나머지 = 누구에게나
 ##   졸림: 한 번은 완전히 감고(1), 한 번은 틈을 남긴다(0.82) — 번갈아
 ##   딸꾹질: 정박 2~3번 뒤 엇박 한 번, 엇박은 빠른 박·느린 박이 번갈아
 ##   정전: 과녁만 밝히는 구멍 없이 어둡고, 깜빡일 때만 잠깐 밝다 · 밝은 순간에는 검은 윤곽 대신 원래 모습(2026-12-20)
@@ -37,28 +37,37 @@ func _run() -> void:
 	await _nullify_in_match()
 	await _shuffle_hop()
 	await _developer_hold_pull()
+	await _floor_mine()
 	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, blackout without a lit board, flashes show real materials (hand too), nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
 	quit(1 if _failed else 0)
 
 
-## 자리 0 이 던지고 자리 1 이 카드를 쓴다. 지뢰 하나(−15)로 5점 다트를 −10점으로 만든 뒤 나눈다.
+## 자리 0 이 던지고 자리 1 이 카드를 쓴다. −20 을 걸어 5점 다트를 −15점으로 만든 뒤 나눈다.
 func _half_and_steal() -> void:
 	for id: String in ["half", "steal"]:
 		var rules := Rules.new(["던지는 사람", "카드 쓴 사람"], [false, false])
 		rules.order = [0, 1]
 		rules.begin_turn(0)
+		var minus := Rules.Effect.new()
+		minus.kind = "math"
+		minus.target = 0
+		minus.source = 0
+		minus.add = -20.0
+		minus.timing = Catalog.Timing.NEXT_DART
+		minus.state = Rules.EffectState.QUEUED
+		rules.effects.append(minus)
 		rules.seats[1].slots[0] = rules.new_card(Catalog.type_of(id))
 		rules.lift(1, 0, 0.0)
 		_check(not rules.use(1, 0, 0.0).is_empty(), "%s 를 쓸 수 있어야 한다" % id)
-		var result: Dictionary = rules.resolve_dart(0, 5.0, [], null, 1)
+		var result: Dictionary = rules.resolve_dart(0, 5.0)
 		var transfers: Array = result.transfers
 		if id == "half":
-			_check(is_equal_approx(float(result.points), -5.0), "반띵: −10점이면 던진 사람 −5 (지금 %s)" % result.points)
-			_check(transfers.size() == 1 and is_equal_approx(float(transfers[0].points), -5.0), "반띵: 카드 쓴 사람도 −5 (지금 %s)" % [transfers])
+			_check(is_equal_approx(float(result.points), -7.5), "반띵: −15점이면 던진 사람 −7.5 (지금 %s)" % result.points)
+			_check(transfers.size() == 1 and is_equal_approx(float(transfers[0].points), -7.5), "반띵: 카드 쓴 사람도 −7.5 (지금 %s)" % [transfers])
 			rules.give_points(1, float(transfers[0].points))
-			_check(is_equal_approx(rules.seats[1].score, -5.0), "반띵 음수는 카드 쓴 사람 점수에서 깎인다")
+			_check(is_equal_approx(rules.seats[1].score, -7.5), "반띵 음수는 카드 쓴 사람 점수에서 깎인다")
 		else:
-			_check(is_equal_approx(float(result.points), -10.0) and transfers.is_empty(), "가로채기: 음수는 가져가지 않는다")
+			_check(is_equal_approx(float(result.points), -15.0) and transfers.is_empty(), "가로채기: 음수는 가져가지 않는다")
 
 
 func _reach_rules() -> void:
@@ -69,10 +78,10 @@ func _reach_rules() -> void:
 		counts[reach] = int(counts.get(reach, 0)) + 1
 		for old: String in ["Tab", "던지는 사람도 쓸 수"]:
 			_check(not old in str(Catalog.card(type).text), "%s 설명에 예전 규칙이 남았다" % Catalog.card(type).name)
-	_check(counts[Catalog.Reach.BOARD] == 14 and counts[Catalog.Reach.NONE] == 4 and counts[Catalog.Reach.OTHERS] == 7, "대상 종류별 장수: %s" % [counts])
+	_check(counts[Catalog.Reach.BOARD] == 13 and counts[Catalog.Reach.NONE] == 5 and counts[Catalog.Reach.OTHERS] == 7, "대상 종류별 장수: %s" % [counts])
 	for id: String in ["wind", "power_up", "big_head", "retry", "timer_cut", "body_reward", "double_or_nothing"]:
 		_check(Catalog.reach(Catalog.type_of(id)) == Catalog.Reach.ANYONE, "%s 는 나에게도 남에게도" % id)
-	_check(Catalog.reach(Catalog.type_of("mine")) == Catalog.Reach.BOARD, "지뢰는 과녁에 심는다")
+	_check(Catalog.reach(Catalog.type_of("mine")) == Catalog.Reach.NONE, "지뢰는 바라보는 바닥에 심는다(대상 없음)")
 
 
 func _hiccup_rhythm() -> void:
@@ -394,14 +403,14 @@ func _nullify_in_match() -> void:
 	var left_cut: float = controller.time_left()
 	_check(left_cut < left_before - 1.0, "타이머가 줄었다")
 	_check(me.layout.numbers != BoardLayout.DEFAULT_NUMBERS and not me.layout.blocked_sectors.is_empty() and not me.layout.overrides.is_empty(), "과녁 카드가 걸렸다")
-	_check(not cards.mines.is_empty() and not cards.actions.skips.is_empty(), "지뢰·점프 예약이 있다")
+	_check(controller.state.mines.size() == 1 and not cards.actions.skips.is_empty(), "지뢰·점프 예약이 있다")
 	_check(bool(me.card_effects.get("nullify_ready", false)), "지울 효과가 있으면 무효를 쓸 수 있다고 알린다")
 	_check(cards.developer_play(1, nullify, 0).is_empty(), "무효로 판을 초기화한다")
 	_check(me.layout.numbers == BoardLayout.DEFAULT_NUMBERS and me.layout.blocked_sectors.is_empty(), "숫자 섞기·봉쇄가 사라진다: %s / %s" % [me.layout.numbers, me.layout.blocked_sectors])
 	for player in controller.state.players:
 		_check(player.layout.overrides.is_empty(), "%s 과녁의 점수 고정도 사라진다" % player.display_name)
 		_check(not bool(player.card_effects.get("nullify_ready", true)), "판 초기화 뒤에는 지울 효과가 없다고 알린다")
-	_check(cards.mines.is_empty() and cards.actions.skips.is_empty(), "지뢰·점프 예약이 사라진다")
+	_check(controller.state.mines.is_empty() and cards.actions.skips.is_empty(), "지뢰·점프 예약이 사라진다")
 	_check(is_equal_approx(float(cards.modifiers(bot_a).move_scale), 1.0), "다른 사람에게 건 이속 감소도 사라진다")
 	_check(controller.time_left() < left_before - 1.0, "이미 줄어든 시간은 되돌리지 않는다(%.1f → %.1f)" % [left_before, controller.time_left()])
 	_check(cards.developer_play(bot_b, Catalog.type_of("sector_block"), 1).is_empty() and not me.layout.blocked_sectors.is_empty(), "무효 뒤에 쓴 봉쇄는 다시 걸린다")
@@ -495,5 +504,96 @@ func _developer_hold_pull() -> void:
 	_check(me.hand.size() == hand_before - 1, "좌클릭하면 끌어당기기를 쓴다")
 	_check(pulled, "조준한 봇에게 걸려 끌어당겼다는 기록이 있어야 한다: %s" % [controller.state.feed.slice(-3)])
 	_check(after < before - 1.0, "봇이 내 쪽으로 끌려왔다(%.1fm → %.1fm)" % [before, after])
+	main.queue_free()
+	await process_frame
+
+## 바닥 지뢰(2026-12-20): 바라보는 바닥에 심는다 · 켜지기 전과 점프로 넘을 때는 안 터진다 · 밟으면 지뢰가 없어지고 쓰러진다 ·
+## 심을 때 그 위에 있던 사람은 벗어난 뒤부터 밟는다 · 의자 바로 옆에는 못 심는다 · 손님에게 보내는 상태에 실린다.
+func _floor_mine() -> void:
+	var main: Node = load("res://app/main.tscn").instantiate()
+	root.add_child(main)
+	var options := RoomSettings.new()
+	options.apply_preset(1)
+	options.social_lobby = true
+	options.solo = true
+	options.bot_count = 1
+	options.rounds = 9
+	main.session.host_room("테스터", 17954, options)
+	var until: float = Time.get_ticks_msec() / 1000.0 + 15.0
+	while Time.get_ticks_msec() / 1000.0 < until and main._game == null:
+		await process_frame
+	var game: GameView = main._game
+	game.developer_enabled = true
+	game.force_seat(1)
+	await create_timer(0.3).timeout
+	main.session.set_ready(true)
+	until = Time.get_ticks_msec() / 1000.0 + 15.0
+	while Time.get_ticks_msec() / 1000.0 < until and game.controller.state.phase != MatchState.Phase.AIMING:
+		await process_frame
+	var controller: MatchController = game.controller
+	controller.set_process(false)
+	controller.state.turn_index = controller.state.players.find(controller.state.find_player(1))
+	controller.cards.begin_dart_turn()
+	game.set_physics_process(false)
+	game.set_process(false)
+	var floor_mines: Node3D = game.card_world.mines
+	floor_mines.set_physics_process(false)
+	var mines: Array[Dictionary] = controller.state.mines
+	var me := game.actors[1] as PlayerView
+	var type: int = Catalog.type_of("mine")
+	# 앉은 채로 테이블을 봐도 옆 빈 바닥에 심긴다. 일어서자마자 밟는 자리는 아니다.
+	_check(controller.cards.developer_play(1, type, 0).is_empty() and mines.size() == 1, "앉아서도 지뢰를 심는다")
+	for player in controller.state.players:
+		var chair: Vector3 = TableView.seat_spot(player.seat)
+		_check(Vector2(mines[0].at.x - chair.x, mines[0].at.z - chair.z).length() >= floor_mines.SEAT_GAP, "의자 바로 옆에는 안 심는다: %s" % mines[0].at)
+	mines.clear()
+	# 서서 앞바닥을 내려다보면 그 자리에 심긴다.
+	me.seated = false
+	me.update_posture()
+	me.position = Vector3(2.5, 0, -1.0)
+	me.rotation.y = 0.0
+	me.pitch = -atan2(me.eye_position().y, 2.0)
+	await physics_frame
+	_check(controller.cards.developer_play(1, type, 0).is_empty() and mines.size() == 1, "바라보는 바닥에 지뢰를 심는다")
+	var at: Vector3 = mines[0].at
+	_check(at.distance_to(Vector3(2.5, 0, -3.0)) < 0.05, "바라보는 자리에 심긴다: %s" % at)
+	_check(MatchState.from_snapshot(controller.state.to_snapshot()).mines.size() == 1, "지뢰 자리가 손님에게 가는 상태에 실린다")
+	var walk := func(from: Vector3, to: Vector3) -> void:
+		for step in range(11):
+			me.position = from.lerp(to, step / 10.0)
+			floor_mines._physics_process(1.0 / 60.0)
+	var before := Vector3(at.x, 0, at.z + 0.9)
+	var after := Vector3(at.x, 0, at.z - 0.9)
+	walk.call(before, after)
+	_check(mines.size() == 1, "켜지기 전(1초)에는 밟아도 안 터진다")
+	await create_timer(1.6).timeout
+	walk.call(before + Vector3.UP * 0.6, after + Vector3.UP * 0.6)
+	_check(mines.size() == 1, "점프로 넘으면 안 터진다")
+	walk.call(before + Vector3.RIGHT * 0.7, after + Vector3.RIGHT * 0.7)
+	_check(mines.size() == 1, "옆으로 비켜 가면 안 터진다")
+	me.position = at + Vector3.BACK * 0.6
+	floor_mines._physics_process(1.0 / 60.0)
+	me.position = at + Vector3.FORWARD * 0.6
+	floor_mines._physics_process(1.0 / 60.0)
+	_check(mines.is_empty(), "한 프레임에 훌쩍 지나가도 밟은 것이다")
+	_check(game._frozen(1), "밟은 사람은 날아가 있는 동안 조작이 막힌다")
+	_check(controller.state.feed.any(func(line) -> bool: return "자기 지뢰를 밟음" in str(line)), "킬로그에 남는다: %s" % [controller.state.feed.slice(-2)])
+	# 심을 때 이미 위에 서 있던 사람.
+	game.begin_match(main.session.room)
+	mines = controller.state.mines
+	me.seated = false
+	game._stun_until.clear()
+	floor_mines._blown.clear()
+	me.position = at
+	floor_mines._physics_process(1.0 / 60.0)
+	mines.append({"id": 900, "at": at, "by": 1})
+	floor_mines._physics_process(1.0 / 60.0)
+	await create_timer(1.6).timeout
+	floor_mines._physics_process(1.0 / 60.0)
+	_check(mines.size() == 1, "심을 때 위에 있던 사람은 바로 안 터진다")
+	walk.call(at, before)
+	_check(mines.size() == 1, "벗어나는 동안에도 안 터진다")
+	walk.call(before, at)
+	_check(mines.is_empty(), "벗어났다 다시 밟으면 터진다")
 	main.queue_free()
 	await process_frame

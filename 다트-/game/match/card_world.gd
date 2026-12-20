@@ -16,6 +16,7 @@ const CardGear = preload("res://art/characters/card_gear.gd")
 const CardFlight = preload("res://game/match/card_flight.gd")
 const ShuffleShow = preload("res://game/match/shuffle_show.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
+const FloorMines = preload("res://game/match/floor_mines.gd")
 ## 몸에 닿아야 하는 카드(속박·끌어당기기·카드 던지기)가 닿는 거리(m).
 const AIM_RANGE: float = 15.0
 ## 겨누는 높이 = 가슴(발밑에서 m, 키 배율에 곱한다).
@@ -58,6 +59,8 @@ const TACKLE_COLOR := Color("ff7a4d")
 const PULL_COLOR := Color("ffb347")
 
 var game: GameView
+## 바닥 지뢰(심을 자리 · 밟기 · 그림).
+var mines: Node3D
 ## [방장] 날아가는 중인 속박·끌어당기기 구슬(맞을 사람 peer ID → 종류). 닿으면 지운다.
 var _flying: Dictionary = {}
 ## [방장] 무효로 지운 구슬(맞을 사람 peer ID → 종류). 닿아도 효과를 걸지 않는다.
@@ -70,12 +73,17 @@ var _count_shown: int = 0
 
 func setup(owner: GameView) -> void:
 	game = owner
+	mines = FloorMines.new()
+	mines.name = "FloorMines"
+	mines.setup(owner, _send)
+	add_child(mines)
 
 
 # ─────────────────────────────── 방장 판정 ───────────────────────────────
 
 ## [방장] MatchController.card_world 가 부른다. "bind"/"pull" → 맞은 사람 peer ID(0 = 빗나감), "card_throw" → 던졌으면 true,
 ## "can_hit" → 이 카드가 그 사람에게 닿는가(닿지 않으면 MatchCards 가 카드를 쓰지 않는다), "blast" → 강제 발사 다이너마이트가 손에서 터짐,
+## "can_plant" · "mine" → 지뢰를 심을 자리가 있나 · 심기(floor_mines.gd),
 ## "holding" → 지금 날아가거나 걸려 있는 속박·끌어당기기가 있나, "release_all" → 무효로 모두 풀기(release_all).
 func host_action(action: String, data: Dictionary) -> Variant:
 	if action == "holding":
@@ -86,6 +94,10 @@ func host_action(action: String, data: Dictionary) -> Variant:
 	var caster := game.actors.get(int(data.get("peer_id", 0))) as PlayerView
 	if action == "blast":
 		return _blast(caster)
+	if action == "can_plant":
+		return caster != null and not caster.fallen and mines.spot_of(caster).is_finite()
+	if action == "mine":
+		return caster != null and mines.plant(caster)
 	var victim := game.actors.get(int(data.get("target", 0))) as PlayerView
 	if action == "can_hit":
 		return can_hit(caster, victim, str(data.get("kind", "")))
@@ -458,6 +470,12 @@ func play(data: Dictionary) -> void:
 		return
 	if kind == "tackle":
 		_play_tackle(data)
+		return
+	if kind == "mine_set":
+		mines.toss(data)
+		return
+	if kind == "mine_boom":
+		mines.boom(data)
 		return
 	if kind == "blast":
 		_play_blast(game.actors.get(int(data.get("peer_id", 0))) as PlayerView)

@@ -1,3 +1,14 @@
+# 2026-12-20 · 바닥 지뢰 (dev_1)
+
+- **지뢰는 다트판이 아니라 바닥에 있다.** 깔린 것은 `MatchState.mines`(`{"id", "at", "by"}`) 하나가 기준이고 스냅샷에 실린다. 그림은 `game/match/floor_mines.gd _reconcile` 이 그 목록에 맞춰 만들고 지운다 → 지우려면 목록에서만 빼면 된다(무효 · 경기 끝이 그렇게 한다).
+- `"mine_set"` · `"mine_boom"` 이벤트는 연출만 맡는다. 이벤트를 놓쳐도 지뢰는 맞게 보인다.
+- **순서**: `GameView.knock_down(…, launch = true)` 를 먼저 부르고 `"mine_boom"` 을 보낸다. 쓰러짐이 카드 몸짓을 지우므로 반대로 하면 그을음이 바로 사라진다.
+- 화면의 자리 고리와 방장이 심는 자리는 같은 함수(`spot_of`)를 쓴다. 심을 수 있는 조건을 바꾸려면 `_free` 한 곳만 고친다.
+- `_walks` 에서 빠지는 사람(앉음 · 쓰러짐 · 방금 날아감 · 묶임)은 지뢰를 밟지 않는다. 사람을 옮기는 새 기능이 한 프레임에 1.5m(`STRIDE`)보다 멀리 옮기면 중간의 지뢰는 안 터진다(순간이동으로 본다).
+- 벌점용 `MINE_PENALTY` · `mine_hits` · `card_effects["mine_count"]` · 구역 팝업의 폭탄 포인터는 없앴다.
+
+---
+
 # 2026-12-20 · 카드 몸짓 규칙 더하기 (dev_1)
 
 - **상대가 있는 손짓**은 `PlayerView.play_card_gesture(손짓, 표시, 카드, 상대)` 로 부른다. 몸이 상대를 보고(`CardMotion.faces_partner`) 늘어나는 팔은 `pocket_at` 자리로 간다. 상대는 손짓이 정말 시작했을 때만 바뀐다(`CardMotion.play` 가 true).
@@ -329,7 +340,7 @@
 # 2026-11-30 · 무효(×0) = 판 초기화
 
 - 무효는 대상이 없다(카드 목록 `Target.ALL` · `Timing.INSTANT`). 규칙 쪽은 `RoundRules.wipeable(effect)` 한 곳이 "지울 효과"를 정한다 — 카드가 아닌 벌칙은 `NOT_CARD_KINDS` 에 넣는다.
-- **새 카드가 효과 목록(`rules.effects`) 밖에 상태를 남기면**(지뢰처럼 경기 쪽 배열·속박처럼 CardWorld) `MatchCards._wipe_board` 에서 지우고 `_has_board_traces` 에도 넣을 것. 안 넣으면 무효로 안 지워지고, 그것만 남았을 때 무효를 못 쓴다.
+- **새 카드가 효과 목록(`rules.effects`) 밖에 상태를 남기면**(지뢰처럼 `MatchState.mines`·속박처럼 CardWorld) `MatchCards._wipe_board` 에서 지우고 `_has_board_traces` 에도 넣을 것. 안 넣으면 무효로 안 지워지고, 그것만 남았을 때 무효를 못 쓴다.
 - 이미 끝난 결과(점수·손패·차례·시간)는 되돌리지 않는 것이 사용자 결정이다 — 되돌리기 장치(`Effect.undo`)를 다시 만들지 말 것.
 - 화면 쪽 "쓸 수 있나"는 `card_effects["nullify_ready"]`(방장 `_sync`) → `MatchCardActions.context_problem`. 방장은 `RoundRules.use_problem` 에서 `has_wipeable()`(F5 는 `MatchRules` 가 경기 쪽 흔적까지 본다)로 다시 확인한다.
 
@@ -520,8 +531,7 @@
 - **구역 카드는 `ui/sector_picker.gd` 팝업을 쓴다.** 새 구역 카드를 만들면 `"choice": "sector"` 를 주면 자동으로 뜬다.
   팝업이 떠 있는 동안 마우스가 풀리고(`MOUSE_MODE_VISIBLE`) 닫으면 다시 잡는다.
   **그림은 팝업의 `_draw` 한 곳에서 그린다** — 자식 Control 의 draw 신호나 자식 ColorRect 막을 쓰면 어긋난다(겪어 봤다).
-- **지뢰는 겹쳐 심을 수 있다.** `MatchCards.mines` 에 같은 칸이 여러 번 들어가고 `landing_points` 가 `count()` 로 센다.
-  `in` 으로 되돌리면 겹치기가 조용히 사라진다.
+- (2026-12-20 부터 지뢰는 다트판이 아니라 바닥에 심는다 — 맨 위 "바닥 지뢰" 항목.)
 - **`DartMachine.BOARD_Y` 를 바꾸면 `layout_signature` 가 바뀐다.** 반드시
   `pub_builder.gd -- --game-room-only` 로 `pub_game.tscn` 을 다시 만들 것.
 - **투척 중력은 `game/dart/dart_config.gd` 한 곳**이다(판정·그림·F6 시연이 같이 쓴다). 올리면 포물선이 커지는 대신

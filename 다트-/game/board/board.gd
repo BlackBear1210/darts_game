@@ -570,7 +570,7 @@ func _add_ring_print(badge: RaisedText, title: String, text: String, radius_rati
 	_ring_prints.append(RingPrint.new(badge, tag, radius_ratio))
 
 
-## 지목·선택한 구역을 덮는 색(구역 지목·더블 오어 낫싱·봉쇄 구역·지뢰 심기 고르는 중).
+## 지목·선택한 구역을 덮는 색(구역 지목·더블 오어 낫싱·봉쇄 구역 고르는 중).
 const CHOICE_COLOR := Color(0.1, 0.5, 1.0, 0.62)
 
 

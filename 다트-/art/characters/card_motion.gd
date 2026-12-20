@@ -54,6 +54,8 @@ const GESTURES := {
 	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 2.3, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
 	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5,
 }
+## 지뢰가 손을 떠나는 때(카드를 쓴 뒤 초).
+const PLANT_LET_GO: float = 0.36
 ## 오른손을 비우고 하는 손짓(쥐고 있던 다트는 그동안 감춘다). 상대 쪽으로 몸도 돌린다(PlayerView._follow_partner).
 const HAND_FREE: Array[String] = ["snatch", "sneak"]
 
@@ -134,6 +136,8 @@ var _power: Dictionary = {}
 var _clock: Dictionary = {}
 ## 잠깐 거는 상태 → 남은 시간.
 var _held: Dictionary = {}
+## 온몸이 탔는가(지뢰). 아니면 얼굴만 그을린다(강제 발사). 소품(card_gear.gd SOOT_SHADER)이 읽는다.
+var charred: bool = false
 var _free := Vector2.ONE
 var _pose := Pose.new()
 var _mirror: bool = false
@@ -212,9 +216,17 @@ func release(name: String) -> void:
 	_held.erase(name)
 
 
+## 지뢰: 바로 온몸이 새까매진다. 쓰러져 있는 동안은 시간이 가지 않고, 일어난 뒤 seconds 초 동안 걷힌다.
+func char_now(seconds: float) -> void:
+	charred = true
+	_held["soot"] = seconds
+	_power["soot"] = 1.0
+
+
 ## 쓰러짐 등으로 바로 끝낸다.
 func stop() -> void:
 	gesture = ""
+	charred = false
 	_held.clear()
 	_power.clear()
 	_clock.clear()
@@ -875,16 +887,18 @@ func _act_twirl(p: Pose, w: float, t: float) -> void:
 	_lead(p, Vector3(0.34 + cos(a) * 0.085, 1.62 + sin(a) * 0.03, -0.24 + sin(a) * 0.085), w, Vector3(1.0, -0.5, 0.1))
 
 
-## 지뢰 심기: 쪼그려 앉아 바닥에 꾹 눌러 심는다.
+## 지뢰 심기: 몸을 낮춰 팔을 뒤로 뺐다가, 앞 바닥으로 낮게 휙 굴려 놓는다(PLANT_LET_GO 에 손을 떠난다 — game/match/floor_mines.gd).
 func _act_plant(p: Pose, w: float, t: float) -> void:
-	var down: float = smoothstep(0.05, 0.36, t) * (1.0 - smoothstep(0.80, 1.10, t))
-	var press: float = 0.05 * absf(sin(clampf((t - 0.40) * 8.0, 0.0, PI * 2.0)))
-	p.shift += Vector3(0.0, -0.24 * down, 0.06 * down) * w
-	p.hips += Vector3(0.24 * down, 0.0, 0.0) * w
-	p.spine += Vector3(0.26 * down, 0.0, 0.0) * w
-	p.chest += Vector3(0.26 * down, 0.0, 0.0) * w
-	p.head += Vector3(0.12 * down, 0.0, 0.0) * w
-	_lead(p, Vector3(0.20, 0.86, -0.36).lerp(Vector3(0.12, 0.66 - press, -0.46), down), w)
+	var back: float = smoothstep(0.02, 0.24, t) * (1.0 - smoothstep(0.26, PLANT_LET_GO, t))
+	var swing: float = smoothstep(0.26, PLANT_LET_GO + 0.04, t) * (1.0 - smoothstep(0.66, 1.0, t))
+	var low: float = maxf(back, swing)
+	var side: float = -1.0 if _mirror else 1.0
+	p.shift += Vector3(0.0, -0.20 * low, 0.05 * back - 0.05 * swing) * w
+	p.hips += Vector3(0.18 * low, -0.10 * side * back, 0.0) * w
+	p.spine += Vector3(0.20 * low, (-0.16 * back + 0.14 * swing) * side, 0.0) * w
+	p.chest += Vector3(0.18 * low, (-0.18 * back + 0.16 * swing) * side, 0.0) * w
+	p.head += Vector3(-0.10 * low, (0.20 * back - 0.12 * swing) * side, 0.0) * w
+	_lead(p, Vector3(0.26, 0.84, -0.16) + Vector3(0.10, -0.06, 0.34) * back + Vector3(-0.06, 0.10, -0.36) * swing, w, ELBOW_DOWN)
 
 
 ## 손패 랜덤 섞기(쓴 사람): 카드를 끌어모아 → 머리 위에서 휘젓고 → 두 손 사이에서 섞은 뒤 → 다시 흩뿌린다.

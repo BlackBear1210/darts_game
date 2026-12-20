@@ -67,7 +67,6 @@ const EFFECT_DEFAULTS := {
 	"caffeine": false, "mouse_scale": 1.0, "hot_potato": false, "flyers": false,
 	"active_kinds": [], "active_mods": [], "details": [], "used_cards": [], "effect_icons": [],
 	"choice": -1, "retry_used": false, "extra_turn": false, "nullify_ready": false, "repeat_ready": false,
-	"mine_count": 0,
 }
 
 

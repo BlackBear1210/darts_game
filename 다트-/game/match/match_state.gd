@@ -29,6 +29,9 @@ var punish_dir: int = 1
 ## [2026-12-15 사용자 "210 → 0 에서 5점 남은 내가 51점 남은 상대보다 졌다"] 예전 ranking 은 늘 점수 높은 순이라
 ## 카운트다운에서 0 에 가까운 사람이 꼴찌가 되고, 0 을 딱 맞혀 이긴 사람이 벌칙판에 묶였다.
 var lower_wins: bool = false
+## [2026-12-20] 바닥에 깔린 지뢰: {"id": 번호, "at": 바닥 자리(월드), "by": 심은 사람 peer ID}. 밟을 때까지 라운드가 바뀌어도 남는다.
+## 심기 · 밟기 · 그림은 game/match/floor_mines.gd, 지우는 때는 무효(MatchCards._wipe_board)와 경기 끝(MatchController).
+var mines: Array[Dictionary] = []
 
 
 func active_player() -> MatchPlayer:
@@ -64,11 +67,14 @@ func find_player(peer_id: int) -> MatchPlayer:
 func to_snapshot() -> Dictionary:
 	var roster: Array[Dictionary] = []
 	for player in players: roster.append(player.to_snapshot())
-	return {"match_id": match_id, "revision": revision, "phase": phase,
+	var data := {"match_id": match_id, "revision": revision, "phase": phase,
 		"round": round_number, "turn_index": turn_index, "turn_id": turn_id,
 		"feed": feed, "darts_left": darts_left, "players": roster, "last_hit": last_hit,
 		"punish_target": punish_target, "punish_angle": punish_angle,
 		"punish_spin": punish_spin, "punish_dir": punish_dir, "lower_wins": lower_wins}
+	# 깔린 지뢰가 있을 때만 싣는다(docs/개발_주의사항_렉과_핑.md — 기본값은 빼고 보낸다).
+	if not mines.is_empty(): data["mines"] = mines
+	return data
 
 
 static func from_snapshot(data: Dictionary) -> MatchState:
@@ -87,5 +93,6 @@ static func from_snapshot(data: Dictionary) -> MatchState:
 	state.punish_dir = int(data.get("punish_dir", 1))
 	state.lower_wins = bool(data.get("lower_wins", false))
 	state.feed.assign(data.get("feed", []))
+	state.mines.assign(data.get("mines", []))
 	for player: Dictionary in data.players: state.players.append(MatchPlayer.from_snapshot(player))
 	return state

@@ -61,6 +61,20 @@ const PIECES: Array = [
 	["shin.R", "foot.R", 0.06, 3.0, "hinge", 3.0, 130.0, Vector3(0, 0, 1)],
 ]
 
+## [2026-12-20 지뢰] 천장까지 솟구치는 단계: 안 날아감 · 올라가는 중 · 천장에 쿵 붙음 · 떨어지는 중 · 바닥.
+enum Flight { NONE, UP, CEILING, FALLING, LANDED }
+## 솟구치며 도는 빠르기(rad/s — 천장에 닿을 때 배를 아래로 하고 납작 눕는다)와 천장에 붙어 있는 시간(초), 천장에 닿았다고 보는 골반 높이(천장에서 m).
+const LAUNCH_SPIN: float = 4.6
+const CEILING_HOLD: float = 0.42
+const CEILING_NEAR: float = 0.40
+## 공중에서 팔다리를 버둥거리는 빠르기(rad/s)와 세기(rad/s). 왼팔·오른다리가 같이, 오른팔·왼다리가 같이 움직인다.
+const FLAIL_RATE: float = 17.0
+const FLAIL_ARM: float = 13.0
+const FLAIL_LEG: float = 8.0
+var flight: Flight = Flight.NONE
+var _ceiling: float = 0.0
+var _hold_left: float = 0.0
+
 ## 지금 물리로 쓰러지는 중인가(재운 뒤에도 일어나기 전까지 true).
 var simulating: bool = false
 ## 다 쓰러져서 재웠는가.
@@ -220,6 +234,7 @@ func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	_fix_hips = Vector3.ZERO
 	_age = 0.0
 	_still = 0.0
+	flight = Flight.NONE
 	asleep = false
 	simulating = true
 	active = true
@@ -236,12 +251,73 @@ func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	set_physics_process(true)
 
 
+## 지뢰를 밟았다: 온몸이 같은 빠르기로 솟구치며 앞으로 재주를 넘는다. ceiling = 천장 높이(월드 y). 천장에 잠깐 붙었다 떨어진다.
+func launch(push: Vector3, ceiling: float) -> void:
+	start(push)
+	flight = Flight.UP
+	_ceiling = ceiling
+	var spin: Vector3 = Vector3.UP.cross(Vector3(push.x, 0.0, push.z).normalized()) * LAUNCH_SPIN
+	for body in _bodies:
+		body.linear_velocity = push + spin.cross(body.global_position - _hips.global_position)
+		body.angular_velocity = spin
+
+
+## 공중에서 버둥버둥: 팔은 크게 휘젓고 다리는 헤엄치듯 찬다. 몸통의 회전은 건드리지 않는다.
+func _flail() -> void:
+	var left: PhysicalBone3D
+	var right: PhysicalBone3D
+	for body in _bodies:
+		if body.bone_name == "thigh.L": left = body
+		elif body.bone_name == "thigh.R": right = body
+	if left == null or right == null: return
+	var side: Vector3 = (right.global_position - left.global_position).normalized()
+	for body in _bodies:
+		var bone: String = body.bone_name
+		var strong: float = FLAIL_ARM if bone.begins_with("upper_arm") else FLAIL_LEG if bone.begins_with("thigh") else 0.0
+		if strong == 0.0: continue
+		var turn: float = 0.0 if bone in ["upper_arm.L", "thigh.R"] else PI
+		var want: Vector3 = _hips.angular_velocity + side * strong * sin(_age * FLAIL_RATE + turn)
+		body.angular_velocity = body.angular_velocity.lerp(want, 0.4)
+
+
+func _fly(delta: float) -> void:
+	var height: float = _hips.global_position.y
+	if flight == Flight.UP or flight == Flight.FALLING: _flail()
+	match flight:
+		Flight.UP:
+			if height > _ceiling - CEILING_NEAR:
+				flight = Flight.CEILING
+				_hold_left = CEILING_HOLD
+				_float(0.0, Vector3.UP * 0.6)
+			elif _age > 0.25 and _hips.linear_velocity.y < 0.4:
+				flight = Flight.FALLING
+		Flight.CEILING:
+			_still = 0.0
+			_hold_left -= delta
+			if _hold_left <= 0.0:
+				flight = Flight.FALLING
+				_float(1.0, Vector3.DOWN * 0.3)
+		Flight.FALLING:
+			if height < 0.45 or (_age > 1.2 and absf(_hips.linear_velocity.y) < 0.3):
+				flight = Flight.LANDED
+
+
+## 온몸을 같은 빠르기로 맞추고 무게를 켜거나(1) 끈다(0).
+func _float(weight: float, velocity: Vector3) -> void:
+	for body in _bodies:
+		body.gravity_scale = weight
+		body.linear_velocity = velocity
+		body.angular_velocity = Vector3.ZERO
+
+
 ## 일어난다: 물리를 끄고, 쓰러진 자세에서 애니메이션 자세로 seconds 초 동안 섞는다. hop = 그 사이 골반이 떠오르는 높이(m).
 func stop(seconds: float = GET_UP_BLEND, hop: float = 0.0) -> void:
 	if not simulating:
 		return
 	simulating = false
 	asleep = false
+	if flight == Flight.CEILING: _float(1.0, Vector3.ZERO)
+	flight = Flight.NONE
 	_simulator.physical_bones_stop_simulation()
 	_blend = 1.0
 	_blend_seconds = maxf(seconds, 0.05)
@@ -268,6 +344,7 @@ func _physics_process(delta: float) -> void:
 	if not simulating or asleep:
 		return
 	_age += delta
+	if flight != Flight.NONE: _fly(delta)
 	var moving: bool = false
 	for body in _bodies:
 		if body.linear_velocity.length() > SETTLE_LINEAR or body.angular_velocity.length() > SETTLE_ANGULAR:

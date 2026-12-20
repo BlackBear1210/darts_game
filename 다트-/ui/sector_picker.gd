@@ -1,12 +1,10 @@
 extends Control
-## 구역을 고르는 카드(봉쇄 구역·더블 오어 낫싱·지뢰 심기)를 쓸 때 뜨는 다트판 팝업
+## 구역을 고르는 카드(봉쇄 구역·더블 오어 낫싱)를 쓸 때 뜨는 다트판 팝업
 ## (2026-11-24 사용자 요청 "다트판 팝업시켜서 클릭으로 지정하게 하기").
 ##
 ## 예전에는 Z·X 로 20칸을 하나씩 넘겨야 했다. 이제 판을 그려 놓고 누르면 그 칸이다.
 ## 칸 번호(0~19)는 판 위의 **자리**다 — 적힌 숫자는 카드로 섞일 수 있으므로 지금 판의 숫자를 받아서 그린다.
 ## 각도 규칙은 BoardLayout.sector_at 과 같다: 0번이 12시, 시계 방향.
-##
-## 지뢰 심기는 마우스 포인터가 폭탄으로 바뀌고, 같은 칸에 겹쳐 심을 수 있다(판정은 MatchCards.landing_points).
 
 signal picked(sector: int)
 signal closed
@@ -16,17 +14,12 @@ const Style = preload("res://ui/lounge_style.gd")
 const RADIUS: float = 190.0
 ## 숫자를 적는 반지름(바깥 테두리 바로 안쪽).
 const NUMBER_RADIUS: float = RADIUS * 0.84
-## 폭탄 포인터 크기(반지름).
-const BOMB_RADIUS: float = 13.0
 
 var numbers: Array[int] = BoardLayout.DEFAULT_NUMBERS.duplicate()
-## 지뢰 심기면 포인터가 폭탄이 되고 안내 글이 바뀐다.
-var bomb: bool = false
 ## 이미 고른 칸(-1 = 아직). 다시 열었을 때 어디를 골랐는지 보여 준다.
 var chosen: int = -1
 var _hover: int = -1
 var _face: Control
-var _mouse := Vector2.INF
 var _title: Label
 var _note: Label
 
@@ -65,10 +58,9 @@ static func should_open(wants: int, opened: int, done: int) -> bool:
 	return wants >= 0 and wants != opened and wants != done
 
 
-## 지금 판의 숫자와 카드 종류를 받아 다시 그린다. 팝업을 띄울 때마다 부른다.
-func show_board(board_numbers: Array[int], is_bomb: bool, headline: String, hint: String) -> void:
+## 지금 판의 숫자를 받아 다시 그린다. 팝업을 띄울 때마다 부른다.
+func show_board(board_numbers: Array[int], headline: String, hint: String) -> void:
 	numbers = board_numbers.duplicate()
-	bomb = is_bomb
 	_title.text = headline
 	_note.text = hint
 	queue_redraw()
@@ -76,10 +68,9 @@ func show_board(board_numbers: Array[int], is_bomb: bool, headline: String, hint
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		_mouse = (event as InputEventMouseMotion).position
 		var was: int = _hover
-		_hover = _sector_at(_mouse)
-		if was != _hover or bomb: queue_redraw()
+		_hover = _sector_at((event as InputEventMouseMotion).position)
+		if was != _hover: queue_redraw()
 	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
 		var button: int = (event as InputEventMouseButton).button_index
 		if button == MOUSE_BUTTON_LEFT:
@@ -109,7 +100,7 @@ func _sector_at(point: Vector2) -> int:
 	return BoardLayout.sector_at(Vector2(offset.x, -offset.y))
 
 
-## 판·숫자·폭탄 포인터를 한 번에 그린다.
+## 판·숫자를 한 번에 그린다.
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(Style.INK, 0.62))
 	var center: Vector2 = _board_center()
@@ -124,7 +115,7 @@ func _draw() -> void:
 		if sector == chosen:
 			tint = Style.MINT
 		if sector == _hover:
-			tint = Style.PINK if bomb else Style.GOLD
+			tint = Style.GOLD
 		draw_colored_polygon(points, tint)
 		draw_polyline(points, Color(Style.INK, 0.6), 1.5, true)
 	# 숫자: 칸 가운데 방향으로 밀어 적는다.
@@ -137,17 +128,3 @@ func _draw() -> void:
 		var ink: Color = Style.INK if sector == _hover or sector == chosen else Style.CREAM
 		draw_string(font, at - Vector2(extent.x / 2.0, -8.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ink)
 	draw_arc(center, RADIUS, 0, TAU, 64, Style.GOLD, 2.0, true)
-	_draw_bomb()
-
-
-## 지뢰 심기일 때만: 마우스 자리에 폭탄을 그린다(포인터 대신).
-func _draw_bomb() -> void:
-	if not bomb or not _mouse.is_finite():
-		return
-	draw_circle(_mouse, BOMB_RADIUS, Color("22191f"))
-	draw_circle(_mouse - Vector2(BOMB_RADIUS * 0.3, BOMB_RADIUS * 0.3), BOMB_RADIUS * 0.3, Color(1, 1, 1, 0.5))
-	# 심지와 불꽃.
-	var fuse: Vector2 = _mouse + Vector2(BOMB_RADIUS * 0.55, -BOMB_RADIUS * 0.8)
-	draw_line(_mouse + Vector2(BOMB_RADIUS * 0.2, -BOMB_RADIUS * 0.85), fuse, Color("8a7a5c"), 3.0, true)
-	draw_circle(fuse, 4.5, Style.GOLD)
-	draw_circle(fuse, 2.2, Color("fff1c4"))
