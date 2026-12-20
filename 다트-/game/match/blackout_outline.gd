@@ -11,7 +11,9 @@ extends RefCounted
 ## [누구인지 모르게] 사람은 모두 같은 흰 선이다. 머리 모양 · 모자 · 안경 · 시가 · 시계는 숨기고(HIDDEN) 머리에는 모두 같은 둥근 덮개를 씌운다.
 ##   이름표는 ui/name_plates.gd 가 정전 동안 감춘다(GameView.lights_out).
 ## [과녁] 머신과 다른 번호라 머신 윤곽 안에 **둥근 틀 하나**가 더 그려진다(2026-12-19 밤 사용자 "다트판의 원형 틀만 보이게").
-##   숫자 · 고리 · 칸 · 점수 화면은 정전 내내 보이지 않는다 — 불이 지지직 켜지는 순간에도.
+##   숫자 · 점수 화면은 정전 내내 보이지 않는다 — 불이 지지직 켜지는 순간에도.
+## [깜빡임] 불이 지지직 켜진 순간에는 덮개를 벗겨 원래 모습으로 보인다(flash). 예전에는 덮개를 그대로 두어
+##   방만 환해지고 머신 · 손 · 사람은 까만 구멍으로 남았다(2026-12-20 사용자 "밝아질 때 머신이랑 손만 꺼매진다").
 ## 쓰는 곳: game/match/card_screen_effects.gd(방) · art/characters/first_person_hand_view.gd(1인칭 손 — 같은 재질 · 같은 판).
 
 ## 표시 값: 빨강 = MARK + 번호(밝기가 이만큼 나오는 물건은 없다).
@@ -96,10 +98,15 @@ static var _nothing: ShaderMaterial
 static var _marks: Dictionary = {}
 
 var active: bool = false
+## 지금 불이 잠깐 켜진 순간인가(flash). 이때는 덮개를 벗겨 두고, 새로 찾은 물건도 적어만 둔다.
+var lit: bool = false
 var _sheet: MeshInstance3D
-## 얹은 메시 → 원래 material_override.
+## 얹은 메시 → 원래 material_override · 얹은 재질.
 var _covered: Dictionary = {}
+var _looks: Dictionary = {}
+## 숨긴 것: 사람의 머리 모양 · 차림(밝은 순간에는 다시 보인다) · 과녁의 3D 글자(정전 내내 숨긴다).
 var _hidden: Array[Node3D] = []
+var _hidden_text: Array[Node3D] = []
 ## 정전 동안만 붙여 둔 것(머리 덮개 · 과녁 뒤 둥근 판).
 var _heads: Array[Node3D] = []
 ## 마지막으로 덮었을 때의 과녁 배치. 정전 중에 숫자가 바뀌면(새 글자가 생기면) 바로 다시 덮는다.
@@ -154,10 +161,39 @@ func begin(camera: Camera3D) -> void:
 	if active:
 		return
 	active = true
+	lit = false
 	_rescan = 0.0
 	_scans = 0
 	_sheet = line_sheet()
 	camera.add_child(_sheet)
+
+
+## 불이 지지직 켜졌다(on) · 다시 꺼졌다. 켜진 동안에는 원래 재질 · 차림으로 보이고 흰 선을 긋지 않는다.
+## 과녁 숫자는 켜진 순간에도 안 보인다(NOTHING_SHADER 는 벗기지 않는다).
+func flash(on: bool) -> void:
+	if not active or lit == on:
+		return
+	lit = on
+	for mesh: Variant in _covered:
+		if not is_instance_valid(mesh) or _looks[mesh] == _nothing:
+			continue
+		if on:
+			(mesh as MeshInstance3D).material_override = _covered[mesh]
+		else:
+			# 밝은 동안 다른 코드가 바꾼 재질(막힌 칸 색 등)도 잃지 않게 지금 것을 다시 적어 둔다.
+			_covered[mesh] = (mesh as MeshInstance3D).material_override
+			(mesh as MeshInstance3D).material_override = _looks[mesh]
+	for index in range(_hidden.size() - 1, -1, -1):
+		# 밝은 동안 게임이 스스로 감춘 것(끈 시가 등)은 정전이 끝나도 다시 켜지 않는다.
+		if not is_instance_valid(_hidden[index]) or (not on and not _hidden[index].visible):
+			_hidden.remove_at(index)
+		else:
+			_hidden[index].visible = on
+	for extra: Variant in _heads:
+		if is_instance_valid(extra):
+			(extra as Node3D).visible = not on
+	if is_instance_valid(_sheet):
+		_sheet.visible = not on
 
 
 ## 새로 생긴 물건까지 다시 찾을 때가 됐는가(매 프레임 부른다).
@@ -224,7 +260,7 @@ func _cover_board(board: BoardView, node: Node) -> void:
 			for layer: Node in child.get_children():
 				_cover_mesh(layer as MeshInstance3D, nothing())
 		elif child is Label3D:
-			_hide(child as Node3D)
+			_hide(child as Node3D, _hidden_text)
 		elif child is MeshInstance3D:
 			_cover_mesh(child as MeshInstance3D, mark(BOARD))
 			_cover_board(board, child)
@@ -236,14 +272,16 @@ func _cover_mesh(mesh: MeshInstance3D, material: Material) -> void:
 	if mesh == _sheet or _covered.has(mesh):
 		return
 	_covered[mesh] = mesh.material_override
-	mesh.material_override = material
+	_looks[mesh] = material
+	if not lit or material == _nothing:
+		mesh.material_override = material
 
 
-func _hide(part: Node3D) -> void:
-	if not part.visible or _hidden.has(part):
+func _hide(part: Node3D, list: Array[Node3D] = _hidden) -> void:
+	if not part.visible or list.has(part):
 		return
-	_hidden.append(part)
-	part.visible = false
+	list.append(part)
+	part.visible = lit and is_same(list, _hidden)
 
 
 ## 과녁 조각 뒤 둥근 판. 판과 같이 움직이고 커지게 회전 뿌리(Face/Spin)에 붙인다.
@@ -264,7 +302,7 @@ func _put_disc(board: BoardView) -> void:
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	disc.rotation.x = PI / 2.0
 	disc.position.z = DISC_DEPTH
-	_covered[disc] = disc.material_override
+	disc.visible = not lit
 	_heads.append(disc)
 	spin.add_child(disc)
 
@@ -296,7 +334,7 @@ func _put_head(root: Node, id: int) -> void:
 	rig.add_child(holder)
 	holder.bone_name = "head"
 	cap.transform = rig.get_bone_global_rest(bone).affine_inverse() * Transform3D(Basis.from_scale(HEAD_SIZE), HEAD_CENTER)
-	_covered[cap] = cap.material_override
+	holder.visible = not lit
 	_heads.append(holder)
 	holder.set_meta("owner_root", root)
 
@@ -306,10 +344,11 @@ func end() -> void:
 	if not active:
 		return
 	active = false
+	lit = false
 	for mesh: Variant in _covered:
 		if is_instance_valid(mesh):
 			(mesh as MeshInstance3D).material_override = _covered[mesh]
-	for part: Variant in _hidden:
+	for part: Variant in _hidden + _hidden_text:
 		if is_instance_valid(part):
 			(part as Node3D).visible = true
 	for head: Variant in _heads:
@@ -320,7 +359,9 @@ func end() -> void:
 					(owner_root as Node).remove_meta(HEAD_NAME)
 			(head as Node3D).queue_free()
 	_covered.clear()
+	_looks.clear()
 	_hidden.clear()
+	_hidden_text.clear()
 	_heads.clear()
 	_board_seen = {}
 	if is_instance_valid(_sheet):

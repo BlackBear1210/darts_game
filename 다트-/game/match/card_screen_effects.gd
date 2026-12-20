@@ -163,7 +163,7 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 		_lights.set_level(level)
 	elif _lights.active:
 		_lights.end()
-	_draw_outlines(camera, dark, delta)
+	_draw_outlines(camera, dark, level > 0.0, delta)
 	# 딸꾹질: 정박으로 화면(조준)이 위로 툭 튀다가, 가끔 한 박 빠르거나 느리게 튄다(엇박).
 	if bool(mine.get("hiccup", false)):
 		if time >= _next_hiccup:
@@ -239,8 +239,8 @@ func _show_soot(camera: Camera3D, aspect: float, motion: float, delta: float) ->
 
 
 ## [2026-12-19 사용자 요청] 정전 동안 사람 · 바텐더 · 다트 · 다트머신을 흰 테두리 선으로만 보인다(blackout_outline.gd).
-## 불이 지지직 켜지는 순간에도 사람과 머신은 윤곽만 있는 검은 덩어리다 — 누가 누구인지, 과녁 숫자와 점수가 얼마인지 드러나지 않는다.
-func _draw_outlines(camera: Camera3D, dark: bool, delta: float) -> void:
+## [2026-12-20 사용자 요청] 불이 지지직 켜진 순간(lit)에는 사람 · 머신 · 손도 방과 같이 환해진다. 이름표 · 과녁 숫자 · 점수는 그때도 안 보인다.
+func _draw_outlines(camera: Camera3D, dark: bool, lit: bool, delta: float) -> void:
 	var game := get_parent() as GameView
 	if game == null:
 		return
@@ -248,10 +248,15 @@ func _draw_outlines(camera: Camera3D, dark: bool, delta: float) -> void:
 		if _outline.active:
 			_outline.end()
 			game.show_lights_out(false)
+			game.flash_lights(true)
 		return
-	if not _outline.active:
+	var began: bool = not _outline.active
+	if began:
 		_outline.begin(camera)
 		game.show_lights_out(true)
+	if began or _outline.lit != lit:
+		_outline.flash(lit)
+		game.flash_lights(lit)
 	if _outline.board_changed(game.table.board):
 		_outline.cover_board(game.table.board)
 	if not _outline.due(delta):

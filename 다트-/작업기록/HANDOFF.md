@@ -1,3 +1,24 @@
+# 2026-12-20 · 자세를 이어 주는 규칙 (dev_1)
+
+- **자리(`position`)는 한 번에 바뀌어도 되고, 보이는 몸만 이어 준다.** 충돌 · 판정 · 네트워크는 예전 그대로다. 앉기 · 서기는 `PlayerView._advance_step`, 몸 방향은 `_turn_body`(`_body_yaw`), 1인칭 눈은 `step_view_offset()`.
+  카메라는 `PlayerView._process` 보다 먼저 계산된다 → 자리를 순간 옮기는 기능을 새로 만들면 카메라에도 같은 프레임에 이어 주는 값을 줘야 한 프레임 깜빡이지 않는다.
+- **자세가 갑자기 바뀌는 몸짓은 `CharacterMotion` 에서 `_joiner.soften(초)` 를 부른다**(`pose_ease.gd`). 부르는 때는 자세가 실제로 바뀌는 프레임이어야 한다. 한 프레임 일찍 부르면 효과가 없다.
+  부르지 않아도 한 프레임에 크게 튀면 0.12초 이어 주는 그물이 있다. 원래 빠른 몸짓(던지기 · 태클)은 `quick` 으로 뺀다.
+- **일어나기**: `fallen` 은 다 일어설 때까지 true 이고, 마지막 1.15초 동안 `rising` 도 true 다. 쓰러진 자리는 `_start_rising` 이 `fallen` 을 끄기 전에 읽는다. 골반은 월드 자리로 기억한다(`ragdoll.gd _fallen_hips`).
+- **래그돌은 화면에 보이던 자세에서 출발한다**(`pose_ease.gd hold_shown`). 뼈대의 자세는 덧칠하기 전 값이라 그대로 쓰면 손이 튄다.
+- 앉기 · 서기 클립은 빠르게(`SEAT_CLIP_RATE`) 튼다. 섞는 시간도 같은 배로 짧아지므로 곱해서 넘긴다.
+- 확인 단계: `tests/test_game_look.gd _check_body_follows` · 먹물은 `_check_board_follows_layout`.
+
+---
+
+# 2026-12-20 · 정전 깜빡임 규칙 (dev_1)
+
+- 정전 중 불이 지지직 켜진 순간에는 `BlackoutOutline.flash(true)` 가 덮개를 벗겨 머신 · 사람 · 손이 방과 같이 환해진다. 꺼지면 `flash(false)` 로 다시 덮는다. 부르는 곳은 `card_screen_effects.gd _draw_outlines` 하나다.
+- 과녁 숫자와 점수 화면(`_nothing` 재질 · `_hidden_text`)은 켜진 순간에도 벗기지 않는다. 새로 가릴 것이 "정전 내내" 안 보여야 하면 이 둘에 넣고, 사람 차림처럼 켜진 순간에 보여도 되면 `_hidden` 에 넣는다.
+- 1인칭 손의 등은 0.1초마다만 방 등을 본다. 한순간에 바뀌는 불은 `GameView.flash_lights()`(→ `HandLight.snap`)로 같은 프레임에 맞춰야 손만 어둡게 남지 않는다.
+
+---
+
 # 2026-12-20 · 카드 새 조작과 카드 몸짓을 합친 뒤의 규칙 (dev_1 병합 ae748cc)
 
 - 카드가 누구에게 가는지는 방장에게 온 `target` 하나다. 예전의 `victim` 따로 보내기는 없앴다.

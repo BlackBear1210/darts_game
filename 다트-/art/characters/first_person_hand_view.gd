@@ -161,6 +161,14 @@ func follow_light(eye: Camera3D, delta: float) -> void:
 		_redraw()
 
 
+## 정전 불이 지지직 켜지거나 꺼진 순간(game.gd flash_lights): 손도 같은 프레임에 밝아지고, 밝은 동안은 흰 선 대신 원래 모습이다.
+func flash(lit: bool, eye: Camera3D) -> void:
+	_outline.flash(lit)
+	if _light != null:
+		_light.snap(eye)
+	_redraw()
+
+
 ## 꾸미기 방에서 나오거나 방장 "looks" 이벤트로 차림이 바뀌었을 때(game.gd). 옷 색만 바뀌면 소매만 다시 칠한다.
 func set_look(shirt: int, character: int) -> void:
 	if arm == null: return
@@ -375,6 +383,30 @@ func point_finger(raise: float, bob: Vector3) -> void:
 	_place_arm(wrist, Basis(thumb, finger, thumb.cross(finger)) * Grip.PALM.inverse(),
 		(solved[0] - solved[1]).normalized(), wrist_hold, POINT_HAND_SCALE)
 	arm.point_fingers()
+	_redraw()
+
+
+## 몸을 날릴 때(태클) 앞으로 뻗는 손목 자리와 손가락 방향. raise 0 이면 화면 밖.
+const REACH_WRIST := Vector3(0.150, -0.150, -0.480)
+const REACH_FINGERS := Vector3(-0.12, 0.30, -1.0)
+
+
+## [2026-12-20] 태클하는 1인칭 손(game.gd _animate_hand 가 태클하는 동안 매 프레임 부른다): 다트를 감추고 편 손바닥을 앞으로 뻗는다.
+## 예전에는 몸을 날려 미끄러지는 내내 다트를 얌전히 쥔 손이 그대로 떠 있었다.
+func reach_out(raise: float, bob: Vector3) -> void:
+	if _rig == null or _chain == null or not _chain.valid():
+		return
+	_drop_prop()
+	held.visible = false
+	_last_key = []
+	_screen.position = Vector2.ZERO
+	var wrist: Vector3 = POINT_DROP.lerp(REACH_WRIST, raise) + bob
+	var finger: Vector3 = REACH_FINGERS.normalized()
+	var thumb: Vector3 = Vector3.LEFT.slide(finger).normalized()
+	var solved: Array[Vector3] = _solve_elbow(wrist)
+	_place_arm(wrist, Basis(thumb, finger, thumb.cross(finger)) * Grip.PALM.inverse(),
+		(solved[0] - solved[1]).normalized(), wrist_hold, POINT_HAND_SCALE)
+	arm.set_fingers(1.0, false)
 	_redraw()
 
 

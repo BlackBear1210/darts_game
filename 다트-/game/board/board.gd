@@ -12,6 +12,7 @@ extends Node3D
 ## 꽂힌 다트는 pin() 으로 맞은 조각(또는 불)에 붙어 함께 돈다.
 
 const BoardArt = preload("res://art/board_art.gd")
+const InkBlot = preload("res://game/board/ink_blot.gd")
 const MeshKit = preload("res://art/mesh_kit.gd")
 const BoardChaos = preload("res://game/board/board_chaos.gd")
 ## 칸 색이 스스로 조금 빛나는 정도. 어두운 펍에서도 과녁이 가장 잘 보이게 한다(기획 2-6 가독성 위계).
@@ -170,8 +171,12 @@ class RingPrint:
 
 ## 숫자·고정 점수 글자의 뒷면 높이(판 칸 윗면 0.0005 바로 위).
 const BADGE_Z: float = 0.0006
+## 먹물 얼룩의 뒷면 높이(칸 윗면과 겹쳐 깜빡이지 않게 조금 띄운다).
+const INK_Z: float = 0.0009
 var _ring_prints: Array[RingPrint] = []
 var _primary: Array[RaisedText] = []
+## 먹물로 가린 칸 → 검은 얼룩(ink_blot.gd). 그 칸 숫자는 숨긴다.
+var _inks: Dictionary[int, Node3D] = {}
 var _pins: Array[Node3D] = []
 var _legend: Label3D
 var _face: Node3D
@@ -219,6 +224,7 @@ func show_layout(data: BoardLayout) -> void:
 	if _face == null: return
 	var values: Dictionary = layout.to_snapshot()
 	if _shown_values == values: return
+	var inked_before: Array = _shown_values.get("hidden", [])
 	_start_hop(_shown_values.get("numbers", []), layout.numbers)
 	_shown_values = values
 	_ring_prints.clear()
@@ -245,6 +251,7 @@ func show_layout(data: BoardLayout) -> void:
 		_build_bulls()
 	_selected_sector = -2
 	_build_badges()
+	_spill_ink(inked_before)
 	_show_values()
 	_placed = {}
 	show_chaos(_shape)
@@ -263,7 +270,7 @@ func _refresh_numbers() -> void:
 		for part in _groups[fragment].get_children():
 			if part.has_meta(PINNED_META):
 				continue
-			if part is RaisedText:
+			if part is RaisedText or part is InkBlot:
 				_groups[fragment].remove_child(part)
 				part.queue_free()
 				continue
@@ -420,8 +427,20 @@ func _badge(sector: int) -> RaisedText:
 		MeshKit.material("BoardNumber_Glow", "fff5cc", 0.0, 0.45), _rim_material("BoardNumberRim", "111e25"))
 	label.text = str(layout.numbers[sector])
 	if sector in layout.blocked_sectors: label.text = "0"
-	if sector in layout.hidden_sectors: label.text = "●"
 	return label
+
+
+## 먹물 얼룩 카드: 가린 칸마다 검은 얼룩을 놓는다. 방금 가려진 칸은 하나씩 철썩 퍼진다(이미 있던 얼룩은 그대로).
+func _spill_ink(before: Array) -> void:
+	_inks.clear()
+	var fresh: int = 0
+	for sector: int in layout.hidden_sectors:
+		var blot := InkBlot.new(sector)
+		_groups[sector * 2].add_child(blot)
+		_inks[sector] = blot
+		if sector not in before and is_inside_tree():
+			blot.splat(fresh * 0.05)
+			fresh += 1
 
 
 ## 테두리 = 빛을 받지 않는 어두운 색 · 양면(RaisedText._rim_mesh 가 감기는 방향을 맞추지 않는다).
@@ -461,6 +480,11 @@ func _place_badges() -> void:
 		label.visible = true
 		if _shape.get("cover", false) and hop_age < 0.0:
 			_fit_guard_edge(label, sector, angle, r)
+		if _inks.has(sector):
+			# 얼룩은 판에 붙어 있다(숫자가 날아다녀도 제자리). 흐른 줄기가 늘 아래를 보게 세운다.
+			_inks[sector].position = Vector3(sin(sector * TAU / 20.0) * r, cos(sector * TAU / 20.0) * r, INK_Z)
+			_inks[sector].rotation.z = -_spin.rotation.z
+			label.visible = false
 	for mark in _ring_prints:
 		mark.align()
 

@@ -78,6 +78,14 @@ func follow(eye: Camera3D, delta: float) -> bool:
 	return true
 
 
+## 방 불이 한순간에 꺼지거나 켜졌다(정전): CHECK(0.1초)를 기다리지 않고 이번 프레임에 맞춘다.
+## 깜빡임 한 번은 0.04초라, 기다리면 방은 밝은데 손만 어두운 채로 지나간다(2026-12-20).
+func snap(eye: Camera3D) -> void:
+	_wait = 0.0
+	_seen_tone = -1.0
+	follow(eye, 0.0)
+
+
 ## 등과 그늘의 지금 세기를 한 숫자로(바뀌었는지만 본다).
 func _tone() -> float:
 	var env := _world.environment

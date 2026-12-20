@@ -26,7 +26,7 @@ func _run() -> void:
 	await _check_motion_emotes()
 	await _check_board_follows_layout()
 	await _check_dart_paint_and_scale()
-	print("PASS: game look — room signature, collision-only table, chalk scores, 4 rigged characters + bartender, seat/crouch/aim/throw poses, per-seat render layers, board numbers follow layout, dart flight color + landed scale")
+	print("PASS: game look — room signature, collision-only table, chalk scores, 4 rigged characters + bartender, seat/crouch/aim/throw poses, per-seat render layers, rises where it fell, eye eases into the chair, ink blots hide a number, board numbers follow layout, dart flight color + landed scale")
 	quit()
 
 
@@ -347,8 +347,54 @@ func _check_player_view() -> void:
 	for visual: VisualInstance3D in visuals:
 		assert(visual.layers == 1 << 3, "레이어가 다른 조각: " + str(visual.name))
 	assert(view.get("_rig") is CharacterMotion)
+	await _check_body_follows(view)
 	view.queue_free()
 	await process_frame
+
+
+## 몸이 순간이동하지 않는다(2026-12-20): 쓰러진 자리에서 일어나고, 앉는 순간 1인칭 눈은 옛 자리에서 이어 간다.
+func _check_body_follows(view: PlayerView) -> void:
+	var ground := StaticBody3D.new()
+	var plane := CollisionShape3D.new()
+	plane.shape = WorldBoundaryShape3D.new()
+	ground.add_child(plane)
+	root.add_child(ground)
+	var start: Vector3 = TableView.standing_spot(view.identity.seat)
+	view.position = start
+	await process_frame
+	var eye: Vector3 = view.eye_position() + view.step_view_offset()
+	view.seated = true
+	view.position = TableView.seat_spot(view.identity.seat)
+	assert((view.eye_position() + view.step_view_offset()).distance_to(eye) < 0.01, "앉는 프레임에 화면이 튀지 않는다")
+	await process_frame
+	assert((view.eye_position() + view.step_view_offset()).distance_to(eye) < 0.25, "다음 프레임에도 이어진다")
+	await create_timer(PlayerView.STEP_SECONDS + 0.2).timeout
+	assert(view.step_view_offset().length() < 0.001, "다 앉으면 제자리")
+	view.seated = false
+	view.position = start
+	await create_timer(PlayerView.STEP_SECONDS + 0.2).timeout
+	view.fall(Vector3(1.5, 1.0, 2.5))
+	assert(view.fallen)
+	var lying: Vector3 = view.fallen_center()
+	while not view.rising:
+		lying = view.fallen_center()
+		await process_frame
+	assert(Vector2(lying.x - start.x, lying.z - start.z).length() > 0.4, "맞아서 날아갔다")
+	assert(view.position.distance_to(TableView.clamp_floor(Vector3(lying.x, 0.0, lying.z))) < 0.15, "쓰러진 자리에서 일어난다(맞기 전 자리로 끌려가지 않는다)")
+	assert(view.fallen_center().distance_to(lying) < 0.2, "카메라와 이름표가 따라가는 골반도 그 자리에서 이어진다: %s → %s" % [lying, view.fallen_center()])
+	# 다 일어설 때까지 그 값은 한 번도 크게 뛰지 않는다(쪼그렸다 일어서는 동안도).
+	var fastest: float = 0.0
+	var before: Vector3 = view.fallen_center()
+	var clock: int = Time.get_ticks_usec()
+	while view.fallen:
+		await process_frame
+		var passed: float = maxf((Time.get_ticks_usec() - clock) / 1000000.0, 1.0 / 60.0)
+		clock = Time.get_ticks_usec()
+		if view.fallen:
+			fastest = maxf(fastest, view.fallen_center().distance_to(before) / passed)
+			before = view.fallen_center()
+	assert(fastest < 6.0, "일어나는 동안 화면이 튀지 않는다(가장 빠를 때 초속 %.1fm)" % fastest)
+	ground.queue_free()
 
 
 ## 다트판: 카드로 숫자 순서가 바뀌면 그림 숫자도 같이 바뀐다.
@@ -371,6 +417,12 @@ func _check_board_follows_layout() -> void:
 	var top := face.find_child("Number_%d" % shuffled.numbers[0], true, false) as BoardView.RaisedText
 	assert(top.text == str(shuffled.numbers[0]) and top.position.x > -0.001 and top.position.x < 0.001 and top.position.y > 0)
 	assert(face.find_children("Triple_*", "MeshInstance3D", true, false).size() == 40)
+	# 먹물(2026-12-20): 가린 칸은 숫자 대신 검은 얼룩이 앉는다.
+	shuffled.hidden_sectors.append(0)
+	board.show_layout(shuffled)
+	board.show_chaos(board.get("_shape"))
+	assert((board.get("_inks") as Dictionary).has(0), "가린 칸에 얼룩")
+	assert(not (board.get("_primary")[0] as Node3D).visible and (board.get("_primary")[1] as Node3D).visible, "그 칸 숫자만 숨는다")
 	board.queue_free()
 	await process_frame
 

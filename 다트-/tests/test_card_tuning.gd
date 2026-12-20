@@ -4,7 +4,7 @@ extends SceneTree
 ##   대상(2026-12-19): 과녁 14장 = 과녁 · 대상 없음 4장 · 나에게 못 쓰는 7장 · 나머지 = 누구에게나
 ##   졸림: 한 번은 완전히 감고(1), 한 번은 틈을 남긴다(0.82) — 번갈아
 ##   딸꾹질: 정박 2~3번 뒤 엇박 한 번, 엇박은 빠른 박·느린 박이 번갈아
-##   정전: 과녁만 밝히는 구멍 없이 어둡고, 깜빡일 때만 잠깐 밝다
+##   정전: 과녁만 밝히는 구멍 없이 어둡고, 깜빡일 때만 잠깐 밝다 · 밝은 순간에는 검은 윤곽 대신 원래 모습(2026-12-20)
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
@@ -29,6 +29,7 @@ func _run() -> void:
 	_reach_rules()
 	_hiccup_rhythm()
 	_blackout_flicker()
+	_blackout_flash_look()
 	await _drowsy_depth()
 	await _aim_then_use()
 	_nullify_rules()
@@ -36,7 +37,7 @@ func _run() -> void:
 	await _nullify_in_match()
 	await _shuffle_hop()
 	await _developer_hold_pull()
-	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, blackout without a lit board, nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
+	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, blackout without a lit board, flashes show real materials (hand too), nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
 	quit(1 if _failed else 0)
 
 
@@ -138,6 +139,69 @@ func _blackout_flicker() -> void:
 	rig.end()
 	_check(is_equal_approx(lamp.light_energy, 0.6) and is_equal_approx(glow.emission_energy_multiplier, 1.6) and is_equal_approx(env.ambient_light_energy, 0.36), "정전이 끝나면 불이 처음 세기로 돌아온다")
 	root.free()
+
+
+## [2026-12-20 사용자 "밝아질 때 머신이랑 손만 꺼매진다"] 깜빡여 불이 켜진 순간에는 물건이 원래 재질로 보이고, 꺼지면 다시 검은 윤곽이다.
+## 과녁 숫자처럼 정전 내내 감추는 것은 그대로 감춘다. 1인칭 손의 등은 방 불과 같은 프레임에 켜지고 꺼진다.
+func _blackout_flash_look() -> void:
+	const Outline = preload("res://game/match/blackout_outline.gd")
+	var world := Node3D.new()
+	root.add_child(world)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	var paint := StandardMaterial3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = BoxMesh.new()
+	body.material_override = paint
+	world.add_child(body)
+	var hair := Node3D.new()
+	hair.name = "CharacterParts"
+	body.add_child(hair)
+	var number := MeshInstance3D.new()
+	number.mesh = BoxMesh.new()
+	world.add_child(number)
+	var outline := Outline.new()
+	outline.begin(camera)
+	outline.cover(body, Outline.MACHINE)
+	outline._cover_mesh(number, Outline.nothing())
+	_check(body.material_override == Outline.mark(Outline.MACHINE) and not hair.visible, "정전: 깜깜할 때는 윤곽만")
+	outline.flash(true)
+	_check(body.material_override == paint and hair.visible, "깜빡여 밝아진 순간에는 원래 모습(까만 덩어리가 아니다)")
+	_check(number.material_override == Outline.nothing(), "과녁 숫자는 밝아진 순간에도 보이지 않는다")
+	# 밝은 순간에 새로 생긴 물건(던진 다트)도 검게 덮지 않고, 어두워지면 같이 윤곽이 된다.
+	var late := MeshInstance3D.new()
+	late.mesh = BoxMesh.new()
+	world.add_child(late)
+	outline.cover(late, Outline.DART)
+	_check(late.material_override == null, "밝은 순간에 생긴 물건은 바로 검어지지 않는다")
+	outline.flash(false)
+	_check(body.material_override == Outline.mark(Outline.MACHINE) and late.material_override == Outline.mark(Outline.DART) and not hair.visible, "다시 꺼지면 모두 윤곽")
+	outline.flash(true)
+	outline.end()
+	_check(body.material_override == paint and late.material_override == null and hair.visible and number.material_override == null, "정전이 끝나면 모두 처음 재질")
+	# 1인칭 손의 등: 0.1초를 기다리지 않고 같은 프레임에 따라온다.
+	var lamp := OmniLight3D.new()
+	lamp.light_energy = 0.8
+	world.add_child(lamp)
+	var room := WorldEnvironment.new()
+	room.environment = Environment.new()
+	world.add_child(room)
+	var hand_world := Node3D.new()
+	world.add_child(hand_world)
+	var hand_camera := Camera3D.new()
+	hand_camera.environment = Environment.new()
+	hand_world.add_child(hand_camera)
+	var hand = preload("res://art/characters/hand_light.gd").new(hand_world, hand_camera)
+	hand.collect([lamp] as Array[Light3D], room)
+	hand.follow(camera, 1.0)
+	hand.follow(camera, 0.001)
+	lamp.light_energy = 0.0
+	hand.snap(camera)
+	_check(not hand._twins[0].visible, "정전: 손의 등도 바로 꺼진다")
+	lamp.light_energy = 0.6
+	hand.snap(camera)
+	_check(hand._twins[0].visible and is_equal_approx(hand._twins[0].light_energy, 0.6), "깜빡여 켜지면 손의 등도 같은 프레임에 켜진다")
+	world.free()
 
 
 ## 화면 덮개를 실제로 붙여 두 주기를 돌린다. 짝수 번째는 완전히 감고 홀수 번째는 틈을 남긴다.

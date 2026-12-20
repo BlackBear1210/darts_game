@@ -132,18 +132,14 @@ func enable_dart(model: Node3D, color: Color):
 	projectile.paint(color)
 	projectile.hide()
 
-func apply(layer: SkeletonModifier3D):
+## 팔 자세(카드 부채 · 잔 · 다트 · 가리키기). 손에 든 물건은 자세 잇기(pose_ease.gd)가 끝난 뒤 place_items 가 손에 놓는다.
+func pose_arms(layer: SkeletonModifier3D):
 	var left := rig.get_bone_parent(hand_l)
 	if card > 0.001:
 		var chest_turn := (rig.get_bone_global_pose(chest).basis * rig.get_bone_global_rest(chest).basis.inverse()).orthonormalized()
 		layer._aim(rig,rig.get_bone_parent(left),left,chest_turn*Vector3(-0.41,-1,-0.34),card*card_arm)
 		layer._aim(rig,left,hand_l,chest_turn*Vector3(0.48,0.25,-0.66),card*card_arm)
 		_roll_palm(left,hand_l,left_palm,Vector3.UP,card*card_arm)
-		var hand := rig.get_bone_global_pose(hand_l)
-		if is_instance_valid(fan):
-			# A slight turn toward the holder keeps the tilted edge visible in profile.
-			var basis := chest_turn * Basis(Vector3.UP, deg_to_rad(6.0)) * Basis(Vector3.RIGHT, deg_to_rad(-23.0))
-			fan.global_transform = rig.global_transform * Transform3D(basis,hand*(left_palm*PINCH)-basis.y*0.066)
 	var right := rig.get_bone_parent(hand_r)
 	if mug > 0.001:
 		var target := rig.global_transform.affine_inverse() * (mug_frame * handle)
@@ -160,12 +156,11 @@ func apply(layer: SkeletonModifier3D):
 			contact = rig.get_bone_global_pose(hand_r)*pinch
 			if goal.distance_squared_to(contact)<0.000001: break
 
-	# 카드를 든 손은 늘 작은 다트를 쥔 모양이다(엄지와 검지 끝으로 카드 귀퉁이를 집는다).
-	var big := large and not (is_instance_valid(projectile) and projectile.holds_card())
+	var big := _big()
 	if haul > 0.001:
 		var wrist := rig.get_bone_global_pose(hand_r).origin
 		var grow := rig.get_bone_global_pose(right).origin.distance_to(wrist) / rig.get_bone_global_rest(right).origin.distance_to(rig.get_bone_global_rest(hand_r).origin)
-		_reach(layer, right, wrist + HAUL_CARRY.lerp(HAUL_AIM, raised) * haul * grow, 1.0)
+		_reach(layer, right, wrist + HAUL_CARRY.lerp(HAUL_AIM, raised) * haul * grow, smoothstep(0.0, 0.3, haul))
 	if dart > 0.001:
 		var shaft := Basis(Vector3.RIGHT,pitch).z
 		var grip := Grip.barrel(big)
@@ -174,6 +169,17 @@ func apply(layer: SkeletonModifier3D):
 		var local_axis := grip.basis.z.slide(Vector3.UP).normalized()
 		var turn := Basis(axis,dir,axis.cross(dir))*Basis(local_axis,Vector3.UP,local_axis.cross(Vector3.UP)).inverse()
 		_orient(right,hand_r,turn,dart)
+	if point > 0.001:
+		_point(layer,right,smoothstep(0.0,1.0,point))
+
+## 손에 든 물건과 손가락 모양.
+func place_items():
+	if card > 0.001 and is_instance_valid(fan):
+		var chest_turn := (rig.get_bone_global_pose(chest).basis * rig.get_bone_global_rest(chest).basis.inverse()).orthonormalized()
+		# A slight turn toward the holder keeps the tilted edge visible in profile.
+		var basis := chest_turn * Basis(Vector3.UP, deg_to_rad(6.0)) * Basis(Vector3.RIGHT, deg_to_rad(-23.0))
+		fan.global_transform = rig.global_transform * Transform3D(basis,rig.get_bone_global_pose(hand_l)*(left_palm*PINCH)-basis.y*0.066)
+	var big := _big()
 	if is_instance_valid(projectile):
 		projectile.visible = dart > 0.01
 		if projectile.visible:
@@ -191,8 +197,10 @@ func apply(layer: SkeletonModifier3D):
 	body.set_blend_shape_value(1,card)
 	body.set_blend_shape_value(2,maxf(mug if wide else 0.0,maxf(dart,opening) if big else 0.0))
 	body.set_blend_shape_value(3,smoothstep(0.15,0.75,point))
-	if point > 0.001:
-		_point(layer,right,smoothstep(0.0,1.0,point))
+
+## 카드를 든 손은 늘 작은 다트를 쥔 모양이다(엄지와 검지 끝으로 카드 귀퉁이를 집는다).
+func _big() -> bool:
+	return large and not (is_instance_valid(projectile) and projectile.holds_card())
 
 ## 오른팔을 point_target 쪽으로 뻗는다. 어깨에서 뻗고, 검지는 손목에서 그 점을 똑바로 본다.
 func _point(layer: SkeletonModifier3D, fore: int, amount: float):

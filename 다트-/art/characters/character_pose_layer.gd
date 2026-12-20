@@ -68,6 +68,9 @@ var seat_hands := 0.0
 var tackle: RefCounted
 ## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd). 졸림 · 어지러움 · 움찔 …. 태클 중에는 쉬고, 역시 자세 안전장치 전에 얹는다.
 var card: RefCounted
+## [2026-12-20] 쓰러졌다 일어나는 몸짓(rise_motion.gd) · 자세가 바뀔 때 튀지 않게 이어 주는 부품(pose_ease.gd).
+var rise: RefCounted
+var joiner: RefCounted
 
 
 ## 팔 하나의 덧씌운 자세. 회전만 덮어쓴다(팔 뼈는 위치 이동이 없다).
@@ -152,10 +155,12 @@ func _process_modification() -> void:
 	elif seat_legs > 0.001:
 		for leg: Array in _legs:
 			_seat_leg(rig, leg[0], leg[1], leg[2], leg[3])
-	if absf(hip_yaw) > 0.001 and seat_legs < 0.01 and seat_pin < 0.01:
-		_turn(rig, _hips, Vector3.UP, hip_yaw)
-		_turn(rig, _spine, Vector3.UP, -hip_yaw * (1.0 - HIP_TWIST_UPPER))
-		_turn(rig, _neck, Vector3.UP, -hip_yaw * HIP_TWIST_UPPER)
+	# 옆걸음 중에 앉으면 앉는 만큼 하체를 되돌린다(한 프레임에 끄면 발이 20cm 튄다).
+	var twist: float = hip_yaw * (1.0 - clampf(maxf(seat_legs, seat_pin), 0.0, 1.0))
+	if absf(twist) > 0.001:
+		_turn(rig, _hips, Vector3.UP, twist)
+		_turn(rig, _spine, Vector3.UP, -twist * (1.0 - HIP_TWIST_UPPER))
+		_turn(rig, _neck, Vector3.UP, -twist * HIP_TWIST_UPPER)
 	# 오른쪽(+X)으로 기우는 것은 앞에서 봤을 때 모델 Z 축 음의 방향 회전이다.
 	_turn(rig, _spine, Vector3.BACK, -lean)
 	_turn(rig, _neck, Vector3.BACK, -head_tilt)
@@ -164,7 +169,9 @@ func _process_modification() -> void:
 	rig.set_bone_pose_scale(_head, Vector3.ONE * head_scale)
 	if _reach_ready and reach > 0.001:
 		_reach_right_hand(rig)
-	if tackle != null and tackle.weight > 0.001:
+	if rise != null and rise.weight > 0.001:
+		rise.apply_bones(self)
+	elif tackle != null and tackle.weight > 0.001:
 		tackle.apply_bones(self)
 	elif card != null and card.weight > 0.001:
 		card.apply_bones(self)
@@ -176,7 +183,11 @@ func _process_modification() -> void:
 		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
 		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
 	if prop_grip != null:
-		prop_grip.apply(self)
+		prop_grip.pose_arms(self)
+	if joiner != null:
+		joiner.apply(get_process_delta_time())
+	if prop_grip != null:
+		prop_grip.place_items()
 
 
 ## 두 눈 사이 점(스켈레톤 기준, 쉬는 자세)을 알려 주면 reach 를 쓸 수 있다.

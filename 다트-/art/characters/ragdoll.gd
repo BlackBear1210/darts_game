@@ -8,7 +8,7 @@ extends SkeletonModifier3D
 ##   ├─ CharacterPoseLayer      (팔·머리 몸짓 — 래그돌 동안은 CharacterMotion 이 끈다)
 ##   ├─ RagdollBodies            PhysicalBoneSimulator3D: 아래 조각(PhysicalBone3D)들의 물리 결과를 뼈 자세로 옮긴다
 ##   │   ├─ hips …               몸 조각 11개 = 캡슐 충돌 모양 + 부모 조각과 잇는 관절(PIECES 표)
-##   └─ Ragdoll(이 노드)         쓰러진 자세를 기억했다가, 일어날 때 그 자세 → 애니메이션 자세로 부드럽게 섞는다
+##   └─ Ragdoll(이 노드)         쓰러진 자세를 기억했다가, 일어날 때 그 자세 → 일어나는 몸짓(rise_motion.gd)으로 부드럽게 섞는다
 ##
 ## [관절 한계(도)] 사람 몸이 꺾일 수 있는 만큼만 꺾이게 정했다(PIECES 표의 숫자).
 ##   허리(골반↔가슴) 원뿔 25 · 비틀기 20      목(가슴↔머리) 원뿔 40 · 비틀기 35
@@ -74,7 +74,20 @@ var _age: float = 0.0
 var _still: float = 0.0
 ## 쓰러진 자세(뼈마다 부모 기준 자세). 물리 중에 매 프레임 적어 두고, 일어날 때 여기서부터 섞는다.
 var _fallen: Array[Transform3D] = []
+## [2026-12-20] 쓰러진 골반 자리(월드). 예전에는 뿌리 기준 자세만 기억해서, 일어나며 뿌리가 쓰러진 자리로 옮겨 가면
+## 몸이 1.8~2m 옆으로 순간이동했다 → 골반은 월드 자리로 기억해 그 자리에서 일어나게 한다.
+var _fallen_hips := Transform3D.IDENTITY
+## 일어나는 동안 지금 보이는 골반 자리(월드). 뼈대에 물으면 섞기 전 자세(서 있는 높이)를 답해서 카메라가 61cm 튄다.
+var _risen_hips := Vector3.INF
+var _hips_bone: int = -1
 var _blend: float = 0.0
+var _blend_seconds: float = GET_UP_BLEND
+## 앉은 사람은 바닥에서 의자로 올라간다 — 그 사이 골반이 그리는 포물선 높이(m).
+var _blend_hop: float = 0.0
+## 자세 안전장치가 고친 만큼(뼈마다 회전 · 골반 자리). 한 프레임에 확 고치면 몸이 튀어서 FIX_FOLLOW 빠르기로 따라간다.
+var _fix: Array[Quaternion] = []
+var _fix_hips := Vector3.ZERO
+const FIX_FOLLOW: float = 14.0
 var _pieces: Array = []
 var _pose_safety:RefCounted
 var _self_collisions:bool=false
@@ -138,6 +151,8 @@ func _build(rig: Skeleton3D) -> void:
 	for bone in range(rig.get_bone_count()):
 		rig.set_bone_pose(bone, poses[bone])
 	_fallen.resize(rig.get_bone_count())
+	_fix.resize(rig.get_bone_count())
+	_hips_bone = rig.find_bone("hips")
 
 
 ## 조각 하나: 뼈 가운데에 놓인 캡슐 + 뼈가 시작하는 곳의 관절. 조각의 -Z 가 뼈가 뻗는 방향이다(엔진의 물리 뼈대 만들기와 같은 규칙).
@@ -201,11 +216,14 @@ const SWEEP_HEIGHT: float = 0.5
 ## 무릎 아래(SWEEP_HEIGHT 아래)를 맞으면 회전 방향을 뒤집는다.
 func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	_blend = 0.0
+	_fix.fill(Quaternion.IDENTITY)
+	_fix_hips = Vector3.ZERO
 	_age = 0.0
 	_still = 0.0
 	asleep = false
 	simulating = true
 	active = true
+	_fallen_hips = _rig.global_transform * _rig.get_bone_global_pose(_hips_bone)
 	_simulator.physical_bones_start_simulation()
 	var spin: float = -1.0 if at.is_finite() and at.y - _rig.global_position.y < SWEEP_HEIGHT else 1.0
 	for body in _bodies:
@@ -218,20 +236,27 @@ func start(push: Vector3, at: Vector3 = Vector3.INF) -> void:
 	set_physics_process(true)
 
 
-## 일어난다: 물리를 끄고, 쓰러진 자세에서 애니메이션 자세로 GET_UP_BLEND 초 동안 섞는다.
-func stop() -> void:
+## 일어난다: 물리를 끄고, 쓰러진 자세에서 애니메이션 자세로 seconds 초 동안 섞는다. hop = 그 사이 골반이 떠오르는 높이(m).
+func stop(seconds: float = GET_UP_BLEND, hop: float = 0.0) -> void:
 	if not simulating:
 		return
 	simulating = false
 	asleep = false
 	_simulator.physical_bones_stop_simulation()
 	_blend = 1.0
+	_blend_seconds = maxf(seconds, 0.05)
+	_blend_hop = hop
+	_risen_hips = _fallen_hips.origin
 	set_physics_process(false)
 
 
 ## 쓰러진 몸의 가운데(골반) 위치 — 카메라가 따라갈 곳.
 func center() -> Vector3:
-	return _hips.global_position if _hips != null and simulating else _rig.global_position + Vector3.UP * 0.9
+	if simulating:
+		return _fallen_hips.origin
+	if _risen_hips.is_finite():
+		return _risen_hips
+	return _rig.global_position + Vector3.UP * 0.9
 
 
 func _ready() -> void:
@@ -267,16 +292,56 @@ func _process_modification() -> void:
 	if _rig == null:
 		return
 	if simulating:
-		if _pose_safety!=null:_pose_safety.apply()
+		if _pose_safety != null: _keep_safe(get_process_delta_time())
 		for bone in range(_fallen.size()):
 			_fallen[bone] = _rig.get_bone_pose(bone)
+		_fallen_hips = _rig.global_transform * _rig.get_bone_global_pose(_hips_bone)
 		return
 	if _blend <= 0.0:
+		if _risen_hips.is_finite():
+			_risen_hips = _rig.global_transform * _rig.get_bone_global_pose(_hips_bone).origin
 		return
-	_blend = maxf(0.0, _blend - get_process_delta_time() / GET_UP_BLEND)
+	_blend = maxf(0.0, _blend - get_process_delta_time() / _blend_seconds)
 	# 끝으로 갈수록 천천히(벌떡 일어나다 멈춘다).
 	var weight: float = _blend * _blend * (3.0 - 2.0 * _blend)
+	var above: int = _rig.get_bone_parent(_hips_bone)
 	for bone in range(_fallen.size()):
+		if bone == _hips_bone or bone == above:
+			continue
 		var target: Transform3D = _rig.get_bone_pose(bone)
 		_rig.set_bone_pose(bone, target.interpolate_with(_fallen[bone], weight))
-	if _pose_safety!=null:_pose_safety.apply()
+	# 골반: 월드에 기억해 둔 쓰러진 자리 → 지금 서는 자리.
+	var stand: Transform3D = _rig.get_bone_global_pose(_hips_bone)
+	var lying: Transform3D = _rig.global_transform.affine_inverse() * _fallen_hips
+	var turn: Quaternion = stand.basis.get_rotation_quaternion().slerp(lying.basis.orthonormalized().get_rotation_quaternion(), weight)
+	var at: Vector3 = stand.origin.lerp(lying.origin, weight)
+	if _blend_hop > 0.0:
+		at.y += _blend_hop * 4.0 * weight * (1.0 - weight)
+	else:
+		# 윗몸을 먼저 일으키고 엉덩이는 나중에 든다(같이 들면 누운 몸이 널빤지처럼 떠오른다).
+		at.y = lerpf(lying.origin.y, stand.origin.y, (1.0 - weight) * (1.0 - weight))
+	_rig.set_bone_global_pose(_hips_bone, Transform3D(Basis(turn), at))
+	if _pose_safety != null: _pose_safety.lift_shoes_to_floor()
+	_risen_hips = _rig.global_transform * _rig.get_bone_global_pose(_hips_bone).origin
+
+
+## 자세 안전장치(옷 뚫림 · 바닥 뚫림)를 걸되, 고치는 양을 천천히 바꾼다. 물리가 정한 자세가 조금만 흔들려도
+## 고치는 쪽이 뒤집히며 누운 정강이가 9~12cm 씩 움찔거렸다. 앉아 있다 쓰러질 때는 첫 프레임에 접힌 다리가 20cm 펴졌다.
+func _keep_safe(delta: float) -> void:
+	var raw: Array[Quaternion] = []
+	raw.resize(_fix.size())
+	for bone in range(raw.size()):
+		raw[bone] = _rig.get_bone_pose_rotation(bone)
+	var raw_hips: Vector3 = _rig.get_bone_global_pose(_hips_bone).origin
+	_pose_safety.apply()
+	var follow: float = 1.0 - exp(-FIX_FOLLOW * delta)
+	for bone in range(raw.size()):
+		var fixed: Quaternion = _rig.get_bone_pose_rotation(bone)
+		if fixed.is_equal_approx(raw[bone]) and _fix[bone].is_equal_approx(Quaternion.IDENTITY):
+			continue
+		_fix[bone] = _fix[bone].slerp((fixed * raw[bone].inverse()).normalized(), follow)
+		_rig.set_bone_pose_rotation(bone, (_fix[bone] * raw[bone]).normalized())
+	var hips: Transform3D = _rig.get_bone_global_pose(_hips_bone)
+	_fix_hips = _fix_hips.lerp(hips.origin - raw_hips, follow)
+	hips.origin = raw_hips + _fix_hips
+	_rig.set_bone_global_pose(_hips_bone, hips)

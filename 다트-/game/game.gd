@@ -105,6 +105,10 @@ const CANCEL_DIP: float = 0.35
 ## 가리키기: 진행이 여기까지면 다트를 든 손을 이만큼(m) 내리고, 그 뒤로 가리키는 손을 올린다(다트가 눈앞에서 뿅 사라지지 않게).
 const POINT_SWAP: float = 0.4
 const POINT_LOWER: float = 0.45
+## 태클(2026-12-20): 다트 쥔 손을 TACKLE_SWAP 초 만에 내리고 편 손을 앞으로 뻗는다. 끝나면 다트 쥔 손이 다시 올라온다.
+const TACKLE_SWAP: float = 0.12
+const TACKLE_BACK: float = 0.30
+var _tackle_low: float = 0.0
 ## [2026-12-18 에임 흔들림] 1인칭 3D 손의 tremble 값 1 = 화면 높이 / 이 값(px) — art/characters/first_person_hand_view.gd animate 의 약속.
 ## 흔들린 조준점 픽셀(DartThrowController.sway_offset)을 이 단위로 바꿔 손도 같은 만큼 옮긴다.
 const HAND_SHIFT_SCREEN: float = 923.0
@@ -809,7 +813,8 @@ func _drive_bot(actor: PlayerView, delta: float) -> void:
 func _walk_bot_home(actor: PlayerView, delta: float) -> void:
 	if actor.seated:
 		return
-	var seat: Vector3 = TableView.seat_spot(actor.identity.seat)
+	# 의자 한가운데까지 걸어 들어가면 다리가 의자를 뚫는다 → 의자 뒤(일어서는 자리)까지 가서 앉는다(PlayerView STEP_ 이 옮겨 준다).
+	var seat: Vector3 = TableView.standing_spot(actor.identity.seat)
 	if BotDriver.arrived(actor.position, seat):
 		_sit(actor)
 		actor.rotation.y = BotDriver.facing_board(actor.position)
@@ -1112,7 +1117,9 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	var dart_hand: bool = reload or _throw_kick > 0.0
 	# 가리키기(T): 충전·던지기가 늘 먼저다. 다트를 들고 있었으면 그 손을 먼저 내리고(POINT_SWAP 까지) 가리키는 손을 올린다.
 	var pointing: float = local.point_progress() if local != null and prop_pose.is_empty() and not throw_input.charging and _throw_kick <= 0.0 else 0.0
-	var show_hand: bool = is_visible_in_tree() and first_person and (dart_hand or pointing > 0.0 or not prop_pose.is_empty())
+	var diving: bool = local != null and local.tackling()
+	_tackle_low = move_toward(_tackle_low, float(diving), delta / (TACKLE_SWAP if diving else TACKLE_BACK)) if dart_hand or diving else 0.0
+	var show_hand: bool = is_visible_in_tree() and first_person and (diving or dart_hand or pointing > 0.0 or not prop_pose.is_empty())
 	_hand.visible = FIRST_PERSON_HAND_3D and _hand.arm != null and show_hand
 	_dart_hand.visible = not FIRST_PERSON_HAND_3D and show_hand
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -1126,6 +1133,8 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 		_hand.follow_light(camera, delta)
 	if _hand.visible and not prop_pose.is_empty():
 		_hand.hold_prop(prop_pose, delta)
+	elif _hand.visible and diving and (_tackle_low >= 1.0 or not dart_hand):
+		_hand.reach_out(local.tackle_reach(), Vector3.ZERO)
 	elif _hand.visible and pointing > (POINT_SWAP if dart_hand else 0.0):
 		var raise: float = inverse_lerp(POINT_SWAP, 1.0, pointing) if dart_hand else pointing
 		_hand.point_finger(raise, _walk_bob(delta, motion))
@@ -1137,7 +1146,7 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 		# 에임 흔들림: 다트를 쥔 손이 조준점과 같이 떠다닌다(놓을 때 다트 촉 자리 release_start 도 따라간다).
 		var sway: Vector2 = throw_input.sway_offset() * HAND_SHIFT_SCREEN / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 		_hand.animate(delta, shown_pull, _throw_kick, _released_pull, next_dart, large, motion, tremble + sway, carry,
-			_walk_bob(delta, motion) + Vector3.DOWN * POINT_LOWER * smoothstep(0.0, POINT_SWAP, pointing))
+			_walk_bob(delta, motion) + Vector3.DOWN * POINT_LOWER * maxf(smoothstep(0.0, POINT_SWAP, pointing), smoothstep(0.0, 1.0, _tackle_low)))
 	elif _dart_hand.visible:
 		_dart_hand.pose(maxf(shown_pull, 0.0), _throw_kick, _released_pull, reload, large, motion)
 		_dart_hand.position += tremble * _dart_hand.scale.x * 3.0
@@ -1278,7 +1287,8 @@ func _process(delta: float) -> void:
 		wardrobe.close()
 	_face_table_on_sit(local)
 	# 태클 중이면 엎드려 미끄러지는 머리 자리로 내려간다(2026-12-12, PlayerView.tackle_view_offset).
-	camera.position = local.eye_position() + local.tackle_view_offset()
+	# 앉고 설 때는 보이는 몸과 같이 옮겨 간다(2026-12-20, step_view_offset).
+	camera.position = local.eye_position() + local.tackle_view_offset() + local.step_view_offset()
 	# 엿보기(앉아서 A·D): 몸이 기운 쪽으로 화면도 기운다(레식 기울이기). 마시는 중이면 고개가 뒤로 젖혀진다.
 	camera.h_offset = 0.0
 	camera.rotation = Vector3(_pitch + local.drink_pose_tilt() * PlayerView.DRINK_LOOK_UP, _yaw, local.peek_roll())
@@ -1807,6 +1817,12 @@ func show_lights_out(on: bool) -> void:
 	lights_out = on
 	if _hand != null and _hand.arm != null:
 		_hand.set_outline(on)
+
+
+## 정전 중 불이 지지직 켜지거나(lit) 꺼졌다 · 정전이 끝났다. 1인칭 손의 빛을 같은 프레임에 맞춘다.
+func flash_lights(lit: bool) -> void:
+	if _hand != null and _hand.arm != null:
+		_hand.flash(lit, camera)
 
 
 ## 날아가거나 바닥·벽에 꽂힌 다트를 담은 노드(정전 선 그림이 쓴다). 과녁에 꽂힌 것은 과녁 조각 밑에 있다.

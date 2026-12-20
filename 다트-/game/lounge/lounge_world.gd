@@ -258,6 +258,10 @@ var _wobble_base: Dictionary = {}
 var _held_by: Dictionary = {}
 ## 소품 번호 → {"from": 집기 전 자세, "at": 시작 시각, "holder": 든 사람}.
 var _grabs: Dictionary = {}
+## [2026-12-20] 소품 번호 → 방금 손에서 놓은 사람. 그 소품이 이보다 빨리(m/s) 날기 시작하면 던진 것 → 그 사람이 팔을 휘두른다(모든 화면).
+## 예전에는 소품만 날아가고 팔은 가슴 앞에서 툭 떨어졌다. 맞아서 떨어뜨리거나 발밑에 살짝 놓는 것은 더 느리다.
+var _let_go: Dictionary = {}
+const THROWN_SPEED: float = 2.5
 ## 소품 번호 → [손 자리, 손 빠르기] (무게감 용수철).
 var _sway: Dictionary = {}
 
@@ -1476,6 +1480,8 @@ func _process(delta: float) -> void:
 		# [요청 ⑤] 든 사람이 바뀐 순간 = 집어 드는 순간. 지금(집기 전) 자세에서 손으로 올라오기 시작한다.
 		var holder_id: int = int(object.holder)
 		if int(_held_by.get(index, 0)) != holder_id:
+			if holder_id == 0: _let_go[index] = int(_held_by.get(index, 0))
+			else: _let_go.erase(index)
 			_held_by[index] = holder_id
 			_sway.erase(index)
 			if holder_id != 0: _grabs[index] = {"from": visual.global_transform, "at": time, "holder": holder_id}
@@ -1499,7 +1505,7 @@ func _process(delta: float) -> void:
 				var grasp := 1.0
 				if object.has("set_down"):
 					grasp -= smoothstep(0.92,1.0,progress)
-				visual.global_transform = MugMotion.place(actor,actor._rig,base,progress,grasp)
+				visual.global_transform = _picked_mug(actor._rig, index, MugMotion.place(actor,actor._rig,base,progress,grasp))
 			elif mine and game.first_person_view():
 				# 1인칭인데 3D 손이 없는 실행(헤드리스 · 2D 손 설정): 예전처럼 카메라 기준 자리에 둔다.
 				# 몸 기준 쥐기(_hold_frame)는 몸 각도가 0.05초마다만 바뀌어 화면에서 소품이 떨린다(2026-11-26 깜빡임 수정 유지 —
@@ -1529,6 +1535,9 @@ func _process(delta: float) -> void:
 				var gap: Vector3 = visual.position - target
 				_fly_error[index] = gap if gap.length() < 0.8 else Vector3.ZERO
 				_fly_seen[index] = true
+				var thrower: PlayerView = game.actors.get(int(_let_go.get(index, 0)))
+				if thrower != null and speed > THROWN_SPEED and not thrower.fallen: thrower.play_throw()
+				_let_go.erase(index)
 			var error: Vector3 = (_fly_error.get(index, Vector3.ZERO) as Vector3) * exp(-delta * FLY_ERROR_FADE)
 			_fly_error[index] = error
 			visual.position = target + error
@@ -1662,18 +1671,12 @@ func _hold_frame_for(motion: CharacterMotion, model: Node3D, eye_y: float, index
 	var basis: Basis = (lean * prop_basis).orthonormalized()
 	var frame := Transform3D(basis, hand + lag - basis * grasp)
 	# 집어 드는 몸짓: 손 무게(reach)를 먼저 올리고, 그다음 소품이 원래 자리에서 손 자리로 포물선을 그린다.
-	var reach: float = 1.0
-	var grab: Dictionary = _grabs.get(index, {})
-	if not grab.is_empty():
-		var t: float = (now() - float(grab.at)) / GRAB_SECONDS
-		if t < 1.0:
-			reach = smoothstep(0.0, GRAB_REACH, t)
-			var lift: float = smoothstep(GRAB_REACH * 0.7, 1.0, t)
-			var from: Transform3D = grab.from
-			frame = Transform3D(from.basis.orthonormalized().slerp(frame.basis, lift), from.origin.lerp(frame.origin, lift) + Vector3.UP * sin(PI * lift) * GRAB_ARC)
-			_sway[index] = [frame * grasp, Vector3.ZERO]
-		else:
-			_grabs.erase(index)
+	var reach: float = _grab_reach(index)
+	if reach >= 0.0:
+		frame = _grab_frame(index, frame)
+		_sway[index] = [frame * grasp, Vector3.ZERO]
+	else:
+		reach = 1.0
 	# 캐릭터 손 IK 에 넘긴다(맥주잔과 같은 통로). 엄지는 소품 축 방향 — 병을 기울이면 손목도 같이 돈다.
 	var grip: RefCounted = motion._layer.prop_grip
 	grip.handle = grasp
@@ -1684,6 +1687,37 @@ func _hold_frame_for(motion: CharacterMotion, model: Node3D, eye_y: float, index
 	# 스켈레톤 수정기가 이번 프레임 값으로 손을 뻗게 바로 넣는다(CharacterMotion._process 가 먼저 돌았어도 1프레임 늦지 않게).
 	grip.mug_frame = frame
 	grip.mug = reach
+	return frame
+
+
+## 집어 드는 중이면 손이 소품으로 뻗은 정도(0~1), 아니면 -1.
+func _grab_reach(index: int) -> float:
+	if not _grabs.has(index): return -1.0
+	var t: float = (now() - float(_grabs[index].at)) / GRAB_SECONDS
+	if t >= 1.0:
+		_grabs.erase(index)
+		return -1.0
+	return smoothstep(0.0, GRAB_REACH, t)
+
+
+## 집어 드는 중인 소품 자리: 있던 자리에서 손에 드는 자리(held)로.
+func _grab_frame(index: int, held: Transform3D) -> Transform3D:
+	var grab: Dictionary = _grabs[index]
+	var lift: float = smoothstep(GRAB_REACH * 0.7, 1.0, (now() - float(grab.at)) / GRAB_SECONDS)
+	var from: Transform3D = grab.from
+	return Transform3D(from.basis.orthonormalized().slerp(held.basis.orthonormalized(), lift), from.origin.lerp(held.origin, lift) + Vector3.UP * sin(PI * lift) * GRAB_ARC)
+
+
+## 맥주잔도 다른 소품처럼 손을 뻗어 집는다(2026-12-20 — 예전에는 잔을 쥐는 순간 손이 51cm 튀었다).
+func _picked_mug(motion: CharacterMotion, index: int, held: Transform3D) -> Transform3D:
+	var reach: float = _grab_reach(index)
+	if reach < 0.0:
+		return held
+	var frame: Transform3D = _grab_frame(index, held)
+	motion.mug_frame = frame
+	motion.mug_weight = reach
+	motion._layer.prop_grip.mug_frame = frame
+	motion._layer.prop_grip.mug = reach
 	return frame
 
 

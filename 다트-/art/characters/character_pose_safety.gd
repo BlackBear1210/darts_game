@@ -18,6 +18,7 @@ var _model:Node3D
 var _body:MeshInstance3D
 var _physical_fall:bool=false
 static var _bounds_cache:Dictionary={}
+static var _sole_cache:Dictionary={}
 const NECK_LIMIT: float = 0.18
 ## 몸(왕머리 · 뻗은 팔 포함)을 넉넉히 감싸는 공(뼈대 좌표, m).
 const SEEN_CENTER := Vector3(0, 1.0, 0)
@@ -48,7 +49,8 @@ func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 		_capsules.append([rig.find_bone(c[0]),rig.find_bone(c[1]),c[2]])
 	for side:String in ["L","R"]:
 		var bones:Array=[rig.find_bone("thigh."+side),rig.find_bone("shin."+side),rig.find_bone("foot."+side),rig.find_bone("toe."+side)]
-		_legs.append({"bones":bones,"points":_bounds(model,bones[2],"Shoes_01")})
+		_legs.append({"bones":bones,"points":_bounds(model,bones[2],"Shoes_01"),
+			"sole":[[bones[2],_outline(model,bones[2])],[bones[3],_outline(model,bones[3])]]})
 
 ## 지금 카메라에 이 몸이 보일 수 있는가. 자세는 매 프레임 새로 정해지므로 안 보이는 동안 검사를 건너뛰어도 다음에 보일 때 그대로다.
 ## 1인칭의 내 몸은 렌더 층으로 숨겨져 있다(그림자만 남는다).
@@ -105,7 +107,7 @@ func apply() -> void:
 			if not _protect_foot(_legs[side], _legs[1 - side]):
 				break
 	if _physical_fall:
-		_lift_shoes_to_floor()
+		lift_shoes_to_floor()
 	_cap_from.clear()
 	_cap_axis.clear()
 	_cap_length.clear()
@@ -136,12 +138,16 @@ func _limit_local_turn(bone: int, limit: float) -> void:
 		_rig.set_bone_pose_rotation(bone, rest.slerp(rotation, limit / angle))
 
 
-func _lift_shoes_to_floor() -> void:
+## 신발이 바닥 밑으로 내려갔으면 그만큼 골반을 든다.
+## [2026-12-20] 예전에는 발 뼈 공간에 맞춘 상자의 모서리로 쟀다. 발 뼈가 기울어 있어 모서리가 진짜 발바닥보다 12.7cm 아래에 있었고,
+## 멀쩡히 서 있던 몸이 쓰러지는 첫 프레임에 12.7cm 떠올랐다가 일어난 마지막 프레임에 뚝 떨어졌다 → 진짜 신발 점으로 잰다.
+func lift_shoes_to_floor() -> void:
 	var lowest := INF
 	for leg: Dictionary in _legs:
-		var pose := _rig.global_transform * _rig.get_bone_global_pose(leg.bones[2])
-		for point: Vector3 in leg.points:
-			lowest = minf(lowest, (pose * point).y)
+		for part: Array in leg.sole:
+			var pose := _rig.global_transform * _rig.get_bone_global_pose(part[0])
+			for point: Vector3 in part[1]:
+				lowest = minf(lowest, (pose * point).y)
 	if lowest < 0.0:
 		# 옆으로 누우면 골반의 좌우축이 수직에 가깝다. 발만 위로 밀면 무릎이 접혀 셔츠를 뚫는다.
 		var hips := _rig.find_bone("hips")
@@ -191,6 +197,41 @@ func _bounds(model:Node3D,bone:int,part:String="Body") -> Array:
 			for z:float in [lower.z,upper.z]:points.append(Vector3(x,y,z))
 	_bounds_cache[key]=points
 	return points
+
+## 신발에서 이 뼈를 따라 움직이는 점들 가운데 바깥쪽 점(사방 26방향으로 가장 먼 점)만 추린다 — 어떻게 누워도 가장 낮은 점이 이 안에 있다.
+func _outline(model:Node3D,bone:int) -> PackedVector3Array:
+	var mesh:=model.find_child("Shoes_01",true,false) as MeshInstance3D
+	var key:String=str(mesh.mesh.get_instance_id())+":"+str(bone)
+	if _sole_cache.has(key):return _sole_cache[key]
+	var inverse:Transform3D=_rig.get_bone_global_rest(bone).affine_inverse()
+	var matches:=PackedByteArray()
+	for i in range(mesh.skin.get_bind_count()):
+		matches.append(int(_rig.find_bone(Joints.owner_of(str(mesh.skin.get_bind_name(i))))==bone))
+	var points:=PackedVector3Array()
+	for surface in range(mesh.mesh.get_surface_count()):
+		var a:Array=mesh.mesh.surface_get_arrays(surface)
+		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
+		var ids:PackedInt32Array=a[Mesh.ARRAY_BONES]
+		var weights:PackedFloat32Array=a[Mesh.ARRAY_WEIGHTS]
+		var influences:int=ids.size()/v.size()
+		for i in range(v.size()):
+			for j in range(influences):
+				if weights[i*influences+j]>0.5 and matches[ids[i*influences+j]]:points.append(inverse*v[i])
+	var outer:={}
+	for x in [-1,0,1]:
+		for y in [-1,0,1]:
+			for z in [-1,0,1]:
+				var way:=Vector3(x,y,z)
+				var best:=-INF
+				var far:=Vector3.ZERO
+				for p:Vector3 in points:
+					if p.dot(way)>best:
+						best=p.dot(way)
+						far=p
+				if best>-INF and way!=Vector3.ZERO:outer[far]=true
+	var kept:=PackedVector3Array(outer.keys())
+	_sole_cache[key]=kept
+	return kept
 
 func _protect_foot(leg:Dictionary,other:Dictionary) -> bool:
 	var thigh:int=leg.bones[0]

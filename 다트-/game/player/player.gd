@@ -144,7 +144,15 @@ const Preferences = preload("res://ui/player_preferences.gd")
 const Ragdoll = preload("res://art/characters/ragdoll.gd")
 ## 쓰러져 있는 시간(초). 이 시간이 지나면 일어난다(애니메이션으로 섞여 돌아온다). 방장은 그동안 조작을 막는다.
 const FALL_SECONDS: float = 3.2
+## [2026-12-20] 그 가운데 마지막 RISE_SECONDS 는 쓰러진 자리에서 일어나는 몸짓(art/characters/rise_motion.gd)이다.
+## 앞 RISE_BLEND 초 동안 누운 자세가 쪼그린 자세로 섞이고, 나머지 동안 다리로 밀고 일어선다.
+const RISE_SECONDS: float = 1.15
+const RISE_BLEND: float = 0.56
 var fallen: bool = false
+## 쓰러진 끝에 일어나는 중인가(fallen 도 아직 true — 조작 · 카메라 · 카드 겨누기는 다 일어선 뒤에 돌아온다).
+var rising: bool = false
+## 일어나기 시작할 때 떠난 자리. 손님 화면에서 늦게 온 옛 스냅샷이 몸을 도로 끌고 가지 않게 한다.
+var _rise_from := Vector3.INF
 ## [태클 — 2026-12-04 요청 ⑦ · 2026-12-12 다이빙 태클로 다시] 몸짓은 CharacterMotion.tackle(art/characters/tackle_motion.gd)이 정하고,
 ## 여기서는 그 겉 값(눕히는 각도 · 가슴 자리)을 모델 노드에 넣는다. 보이기만 — 몸이 미끄러져 가는 것은 방장 넉백.
 ## 1인칭이면 카메라도 엎드린 머리 자리로 내려간다(tackle_view_offset → GameView). TACKLE_VIEW_FLOOR = 카메라 최저 높이(m).
@@ -158,6 +166,28 @@ const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 var look: Dictionary = {}
 var dressing: bool = false
 var _model: Node3D
+## [앉고 설 때 폴짝 — 2026-12-20] 앉기 · 서기는 자리가 한 번에 0.8m 옮겨진다(충돌 · 판정은 그대로 둔다). 보이는 몸과 1인칭 카메라만
+## 옛 자리에서 새 자리로 STEP_SECONDS 동안 옮긴다 — 등받이를 뚫지 않게 옆(STEP_SIDE)으로 돌아 살짝 뛴다(STEP_HOP).
+const STEP_SECONDS: float = 0.42
+const STEP_HOP: float = 0.10
+const STEP_SIDE: float = 0.42
+## 이보다 멀리 옮겨졌으면 걸어온 것이 아니다(경기 시작 · 강제 집합) → 바로 나타난다.
+const STEP_REACH: float = 2.6
+var _step_time: float = INF
+var _step_from := Vector3.ZERO
+var _step_side := Vector3.ZERO
+var _step_offset := Vector3.ZERO
+## 1인칭 눈: 자리와 함께 눈높이(앉으면 낮아진다)도 이어 준다. _shown_eye = 마지막으로 보인 눈 자리(월드).
+var _step_eye: float = 0.0
+var _eye_offset := Vector3.ZERO
+var _shown_eye := Vector3.INF
+var _shown_at := Vector3.INF
+var _shown_seated: bool = false
+## [몸 돌리기 — 2026-12-20] 보이는 몸의 방향(월드). 봇은 걷는 방향이 한 번에 160~180도 바뀌고, 방장 화면의 손님은 시선이 1초에 20번만 온다
+## → 몸은 시선을 TURN_FOLLOW 빠르기로 따라가되 1초에 TURN_SPEED(라디안)보다 빨리 돌지 않는다. 조작 · 판정이 쓰는 rotation.y 는 그대로다.
+const TURN_FOLLOW: float = 20.0
+const TURN_SPEED: float = 11.0
+var _body_yaw: float = INF
 var _rig: CharacterMotion
 ## 카드 효과 소품 · 머리 위 표시(잠 글자 · 별 · 추 · 풍선 …). 화면이 있을 때만 그린다.
 const DartDress = preload("res://game/dart/dart_dress.gd")
@@ -279,11 +309,12 @@ func _process(delta: float) -> void:
 		return
 	if fallen:
 		_process_fallen(delta)
-		return
+		if fallen and not rising:
+			return
 	var tackling: bool = _rig.tackle.active()
 	var posture := CharacterMotion.Posture.SEAT if seated else (CharacterMotion.Posture.CROUCH if crouched else CharacterMotion.Posture.STAND)
-	var ground_speed := Vector2(velocity.x, velocity.z).length() / SPEED
-	var airborne := not seated and position.y > 0.05
+	var ground_speed := Vector2(velocity.x, velocity.z).length() / SPEED if not rising else 0.0
+	var airborne := not seated and not rising and position.y > 0.05
 	_rig.standing_at_attention = waiting_at_attention
 	_rig.cheering = (ready_pose or taunting) and not waiting_at_attention
 	_rig.drinking = drink_pose
@@ -308,7 +339,8 @@ func _process(delta: float) -> void:
 	var peek: float = peek_amount()
 	_rig.lean = peek * PEEK_ANGLE
 	_rig.head_tilt = peek * PEEK_HEAD_TILT
-	_turn_body_in_chair(delta)
+	_advance_step(delta)
+	_turn_body(delta)
 	_rig.land_in = _landing_in() if airborne else INF
 	# 이동 방향(모델 기준) — 뒤로 걸으면 걷기를 거꾸로, 옆으로 걸으면 하체만 그쪽으로(CharacterMotion, 2026-12-02).
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
@@ -320,9 +352,9 @@ func _process(delta: float) -> void:
 	_rig.charge = 0.0 if tackling else hand_pull
 	# 큰 과녁판은 두 손으로 든다 → 그동안 다트는 손에 없다.
 	_rig.card.on_turn = on_turn
-	_rig.carrying_dart = carrying_dart and not tackling and not _rig.card.plate_up()
+	_rig.carrying_dart = carrying_dart and not tackling and not rising and not _rig.card.plate_up()
 	_rig.point_target = eye_position() + Basis.from_euler(Vector3(pitch, rotation.y, 0.0)) * Vector3.FORWARD * POINT_DISTANCE
-	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling)
+	_rig.animate(delta, 0.0 if tackling else ground_speed, posture, airborne and not tackling, pitch, (aiming or hand_pull > 0.0) and not tackling and not rising)
 	_place_tackle_body()
 	_show_card_effects(delta, tackling)
 	# 옆자리 카드가 뒤집힐 만큼 기울었을 때만 이름표에 표시한다(SeatCards 와 같은 기준).
@@ -338,6 +370,8 @@ func _process_fallen(delta: float) -> void:
 	var center: Vector3 = fallen_center()
 	_label.global_position = center + Vector3.UP * 0.75
 	if _speaker != null: _speaker.global_position = center + Vector3.UP * 0.75
+	if not rising and _fall_left <= RISE_SECONDS:
+		_start_rising(true)
 	if _fall_left <= 0.0:
 		get_up()
 
@@ -352,6 +386,7 @@ func fall(push: Vector3, hit_height: float = 0.0) -> void:
 	if _ragdoll == null:
 		return
 	fallen = true
+	rising = false
 	_fall_left = FALL_SECONDS
 	# 태클하다 맞아 쓰러지면 눕혀 둔 모델을 먼저 바로 세운다(래그돌은 모델 자세에서 시작한다).
 	_rig.tackle.stop()
@@ -369,17 +404,39 @@ func fall(push: Vector3, hit_height: float = 0.0) -> void:
 	_ragdoll.start(push, global_position + Vector3.UP * (hit_height if hit_height > 0.0 else 1.1))
 
 
-## 일어난다. 방장은 몸(캡슐)을 쓰러진 자리(골반)로 옮긴다 → 다른 화면은 위치 동기화로 따라온다.
+## 쓰러진 자리에서 일어나기 시작한다. 몸(뿌리)을 쓰러진 골반 밑으로 옮기고, 래그돌이 기억한 월드 자리에서 섞여 일어난다.
+## [2026-12-20] 예전에는 fallen 을 먼저 꺼서 쓰러진 자리를 못 읽었다 → 늘 맞기 전 자리로 1.8~2m 끌려가며 일어났다.
+## 자리는 방장이 정한다. 손님 화면은 자기 래그돌 자리에서 시작해 방장 자리로 부드럽게 따라간다.
+func _start_rising(with_motion: bool) -> void:
+	rising = true
+	_rise_from = position
+	if not seated:
+		var center: Vector3 = fallen_center()
+		position = TableView.clamp_floor(Vector3(center.x, 0.0, center.z))
+		if _motion_to.is_finite():
+			_motion_to = position
+	_shown_seated = seated
+	_shown_at = position
+	_body_yaw = rotation.y + (_model.rotation.y if _model != null else 0.0)
+	if _ragdoll != null and is_instance_valid(_ragdoll):
+		if seated:
+			_ragdoll.stop(RISE_SECONDS if with_motion else Ragdoll.GET_UP_BLEND, 0.22)
+		else:
+			_ragdoll.stop(RISE_BLEND if with_motion else Ragdoll.GET_UP_BLEND)
+	_rig.set_animator_enabled(true)
+	if with_motion and not seated:
+		_rig.rise.start(RISE_SECONDS)
+
+
+## 다 일어섰다(시간이 되었거나, 경기를 다시 시작할 때 game.gd 가 부른다).
 func get_up() -> void:
 	if not fallen:
 		return
+	if not rising:
+		_start_rising(false)
 	fallen = false
-	var center: Vector3 = fallen_center()
-	if multiplayer.is_server() and not seated:
-		position = TableView.clamp_floor(Vector3(center.x, position.y, center.z))
-	if _ragdoll != null and is_instance_valid(_ragdoll):
-		_ragdoll.stop()
-	_rig.set_animator_enabled(true)
+	rising = false
+	_rise_from = Vector3.INF
 	_collision.set_deferred("disabled", false)
 	_label.position = Vector3(0, LABEL_HEIGHT * (LOW_LABEL_RATIO if crouched else 1.0), 0)
 	if _speaker != null: _speaker.position = Vector3(0, SPEAKER_HEIGHT, 0)
@@ -392,28 +449,75 @@ func fallen_center() -> Vector3:
 	return global_position + Vector3.UP * 0.9
 
 
-## 앉아 있으면 보이는 몸(Model)을 의자 정면(테이블 쪽) ± SEATED_TURN_LIMIT 안으로 되돌린다. 서 있으면 0(시선 그대로).
-func _turn_body_in_chair(delta: float) -> void:
+## 앉거나 일어서서 자리가 옮겨졌으면 보이는 몸만 옛 자리에서 폴짝 옮겨 간다(위 STEP_ 설명).
+func _advance_step(delta: float) -> void:
+	if fallen:
+		_step_time = INF
+	elif seated != _shown_seated and _shown_at.is_finite() and identity != null:
+		var gap: Vector3 = _shown_at - position
+		if gap.length() <= STEP_REACH:
+			var out: Vector3 = TableView.seat_spot(identity.seat) - TableView.TABLE_CENTER
+			out.y = 0.0
+			out = out.normalized()
+			var side: Vector3 = out.cross(Vector3.UP)
+			_step_from = gap
+			_step_side = side * (-1.0 if gap.dot(side) < -0.05 else 1.0) * STEP_SIDE * absf(Vector3(gap.x, 0.0, gap.z).normalized().dot(out))
+			_step_time = 0.0
+			_step_eye = _shown_eye.y - eye_position().y - gap.y if _shown_eye.is_finite() else 0.0
+	_shown_seated = seated
+	_step_offset = Vector3.ZERO
+	_eye_offset = Vector3.ZERO
+	if _step_time < STEP_SECONDS:
+		var u: float = smoothstep(0.0, 1.0, _step_time / STEP_SECONDS)
+		_step_offset = _step_from * (1.0 - u) + (_step_side + Vector3.UP * STEP_HOP) * sin(PI * u)
+		_eye_offset = _step_offset + Vector3.UP * _step_eye * (1.0 - u)
+		_step_time += delta
+	_shown_at = position + _step_offset
+	_shown_eye = eye_position() + _eye_offset
+
+
+## 1인칭 카메라도 같이 옮긴다(GameView 가 eye_position() 에 더한다). 보이기만 — 조준 · 판정은 eye_position() 그대로다.
+## 카메라는 이 몸의 _process 보다 먼저 계산된다 → 방금 앉거나 일어선 프레임에는 아직 옛 눈 자리에 둔다(안 그러면 한 프레임 깜빡인다).
+func step_view_offset() -> Vector3:
+	if not fallen and seated != _shown_seated and _shown_eye.is_finite() and _shown_at.distance_to(position) <= STEP_REACH:
+		return _shown_eye - eye_position()
+	return _eye_offset
+
+
+## 보이는 몸(Model)을 시선 쪽으로 돌린다. 앉아 있으면 의자 정면(테이블 쪽) ± SEATED_TURN_LIMIT 안에 남는다.
+func _turn_body(delta: float) -> void:
 	if _model == null:
 		return
-	var turn: float = 0.0
-	var chair_yaw: float = 0.0
+	var want: float = rotation.y
 	var in_chair: bool = seated and identity != null
+	var chair_yaw: float = 0.0
 	if in_chair:
 		var to_table: Vector3 = TableView.TABLE_CENTER - TableView.seat_spot(identity.seat)
 		# 모델 정면 = -Z. -Z 가 테이블을 보는 yaw.
 		chair_yaw = atan2(-to_table.x, -to_table.z)
-		var offset: float = wrapf(rotation.y - chair_yaw, -PI, PI)
-		turn = clampf(offset, -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT) - offset
-	var model_turn: float = lerp_angle(_model.rotation.y, turn, 1.0 - exp(-12.0 * delta))
-	# 시선이 한 번에 크게 돌면(마우스를 휙) 부드럽게 따라가는 사이에 몸이 잠깐 등받이 쪽으로 넘어간다
-	# (실측 최대 68도). → 따라가는 중에도 몸 방향은 매 프레임 한계 안으로 자른다.
-	if in_chair:
-		var body_offset: float = wrapf(rotation.y + model_turn - chair_yaw, -PI, PI)
-		model_turn += clampf(body_offset, -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT) - body_offset
+		want = chair_yaw + clampf(wrapf(rotation.y - chair_yaw, -PI, PI), -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT)
+	if not is_finite(_body_yaw):
+		_body_yaw = want
+	if in_chair and _step_time >= STEP_SECONDS:
+		# 의자에서 왼쪽 끝 ↔ 오른쪽 끝으로 갈 때 등받이 쪽으로 돌아가지 않게, 의자 정면에서 잰 각도로 움직인다.
+		# 시선이 한 번에 크게 돌아도(마우스를 휙) 몸이 잠깐이라도 한계를 넘지 않는다.
+		var now_at: float = clampf(wrapf(_body_yaw - chair_yaw, -PI, PI), -SEATED_TURN_LIMIT, SEATED_TURN_LIMIT)
+		_body_yaw = chair_yaw + now_at + _turn_step(wrapf(want - chair_yaw, -PI, PI) - now_at, delta)
+	else:
+		_body_yaw = wrapf(_body_yaw + _turn_step(wrapf(want - _body_yaw, -PI, PI), delta), -PI, PI)
+	var model_turn: float = wrapf(_body_yaw - rotation.y, -PI, PI)
 	# 그대로면 다시 넣지 않는다(몸 · 옷 · 손패의 자리를 모두 다시 셈한다). 벡터는 32비트라 거의 같은지로 본다.
 	if not is_equal_approx(_model.rotation.y, model_turn):
 		_model.rotation.y = model_turn
+
+
+static func _turn_step(left: float, delta: float) -> float:
+	return clampf(left * (1.0 - exp(-TURN_FOLLOW * delta)), -TURN_SPEED * delta, TURN_SPEED * delta)
+
+
+## 모델 노드에 넣는 자리 차이는 몸(뿌리) 기준이다.
+func _step_local() -> Vector3:
+	return _step_offset.rotated(Vector3.UP, -rotation.y)
 
 
 ## 이름표 왼쪽 마이크 표시(2026-11-15). GameView 가 매 프레임 넣는다.
@@ -464,7 +568,7 @@ func _show_card_effects(delta: float, tackling: bool) -> void:
 		# 키가 바뀌며 출렁이는 눌림 · 딸꾹질로 들썩이는 높이만 모델 노드에 넣는다. 나머지는 뼈가 움직인다.
 		var squash: float = _rig.card.squash
 		_model.scale = Vector3(1.0 - squash * 0.6, 1.0 + squash, 1.0 - squash * 0.6) * body_scale
-		_model.position = Vector3(0.0, _rig.card.hop * body_scale, 0.0)
+		_model.position = Vector3(0.0, _rig.card.hop * body_scale, 0.0) + _step_local()
 	if _props != null:
 		_props.advance(delta)
 	if _muscle != null:
@@ -544,7 +648,12 @@ func _place_tackle_body() -> void:
 	var offset: Vector3 = Vector3(0.0, chest.y, chest.x) - lay * Vector3(0.0, CharacterMotion.TackleMotion.CHEST_REST, 0.0)
 	_model.rotation.x = motion.pitch
 	_model.rotation.z = motion.roll
-	_model.position = Basis(Vector3.UP, _model.rotation.y) * offset * body_scale
+	_model.position = Basis(Vector3.UP, _model.rotation.y) * offset * body_scale + _step_local()
+
+
+## 태클하며 팔을 앞으로 뻗은 정도(0~1). 1인칭 손(GameView._animate_hand)이 읽는다.
+func tackle_reach() -> float:
+	return smoothstep(0.25, 1.15, -_rig.tackle.pitch) if tackling() else 0.0
 
 
 ## 1인칭 카메라를 태클한 몸의 눈 자리로 옮기는 양(월드, m). 태클 중이 아니면 0. GameView 가 eye_position() 에 더한다.
@@ -601,6 +710,7 @@ func _dress(seat: int) -> void:
 	# 래그돌은 모델의 뼈대 아래에 붙어 있어 모델과 함께 사라진다 → 다음에 쓰러질 때 새 모델에 다시 붙인다.
 	_ragdoll = null
 	fallen = false
+	rising = false
 	_model = PlayerLook.character(seat)
 	_model.name = "Model"
 	add_child(_model)
@@ -763,6 +873,8 @@ func to_motion() -> Dictionary:
 
 func apply_motion(data: Dictionary) -> void:
 	var to: Vector3 = data.position
+	if rising and to.distance_to(_rise_from) < 0.05:
+		to = position
 	# 처음 받은 스냅샷 · 멀리 건너뛴 자리 · 앉고 서기는 보간하지 않고 바로 옮긴다.
 	var jump: bool = not _motion_to.is_finite() or position.distance_to(to) > MOTION_SNAP or bool(data.seated) != seated
 	_motion_to = to
@@ -799,7 +911,7 @@ func keep_predicted_motion(data: Dictionary) -> void:
 ## 스냅샷으로 받은 자리·좌우 각도로 매 프레임 조금씩 다가간다. 방장 화면에서는 _motion_to 가 비어 있어 아무 일도 없다.
 ## 보이기만 하는 보정이다 — 점수·몸 맞기 판정은 방장이 자기 시뮬레이션으로 하므로 영향받지 않는다.
 func _follow_motion(delta: float) -> void:
-	if predicted or fallen or not _motion_to.is_finite():
+	if ((predicted or fallen) and not rising) or not _motion_to.is_finite():
 		return
 	# 다음 스냅샷이 올 때까지 목표를 받은 속도로 밀어 둔다(위아래는 빼고 — 바닥에 파묻히지 않게).
 	if _motion_lead > 0.0:

@@ -15,6 +15,8 @@ const WalkClip = preload("res://art/characters/walk_clip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
 const CardMotion = preload("res://art/characters/card_motion.gd")
+const RiseMotion = preload("res://art/characters/rise_motion.gd")
+const PoseEase = preload("res://art/characters/pose_ease.gd")
 
 const IDLE := "Idle"
 const WALK := "Walk"
@@ -55,12 +57,18 @@ const WALK_RATE_MAX := 2.0
 const TOP_SPEED := 3.8
 const CLEAN_WALK_RATE_MIN := 0.5
 const CLEAN_WALK_RATE_MAX := 3.0
+## 숙여 걷기(Crouch_Walk)의 미끄러지지 않는 빠르기(m/s, 디딘 발이 뒤로 가는 빠르기를 잰 값)와 배속 한계.
+## 예전에는 서서 걷는 식을 그대로 써서 발이 몸 속도의 115% 만큼 미끄러졌다. 한계를 넘기면 발이 종종거린다.
+const CROUCH_STRIDE := 0.74
+const CROUCH_RATE_MAX := 2.4
 ## 뒤로 걷기: 이동 방향의 뒤쪽 성분이 이보다 크면 걷기를 거꾸로 튼다(되돌아올 때는 EXIT 아래로 — 경계에서 깜빡이지 않게).
 const BACK_ENTER := 0.4
 const BACK_EXIT := 0.2
 ## 옆걸음: 하체(골반)를 이동 방향으로 최대 이만큼 돌린다. 윗몸·머리는 CharacterPoseLayer 가 시선 쪽으로 되돌린다.
 const HIP_TWIST_MAX := PI / 2.0
 const HIP_TWIST_RATE := 10.0
+## 숙이면 허벅지가 배 앞까지 올라와 많이 돌리면 팔과 부딪힌다 → 조금만 돌린다.
+const CROUCH_TWIST_MAX := 0.8
 ## Dart_Throw 시각(초, 30fps). 겨누기 = 27프레임, 뒤로 당긴 뒤 휘두름 시작 = 34프레임, 팔로스루 끝 = 60프레임.
 ## 게임은 던지는 순간 다트를 띄우므로 34프레임부터 빠르게 틀어 39프레임(놓는 순간)을 0.1초 안에 맞춘다.
 const AIM_TIME := 0.9
@@ -115,7 +123,10 @@ const BLINK_TIME := 0.12
 ## 왕머리가 커지는 빠르기.
 const HEAD_SCALE_RATE := 8.0
 ## 앉은 다리 자세(CharacterPoseLayer.seat_legs)로 바뀌는 빠르기. 앉는 모션(Sit_Stool)과 비슷하게 0.5초쯤 걸린다.
-const SEAT_LEGS_RATE := 5.0
+## [2026-12-20] 몸이 0.42초에 자리로 옮겨 간다(PlayerView STEP_SECONDS) → 다리도 그 안에 접고 편다. 앉고 서는 모션(2초)도 그만큼 빨리 튼다.
+## (예전 5.0 · 원래 빠르기: 일어선 자리에서 앉은 자세로 0.6~1초 동안 공중에 떠 있었다.)
+const SEAT_LEGS_RATE := 10.0
+const SEAT_CLIP_RATE := 4.5
 ## 카드 앞면이 보는 방향(모델 기준): 든 사람 쪽(+Z)에서 몸 안쪽(+X)과 위로 비스듬히.
 ## 눈을 곧바로 보게 하면 손이 눈 바로 아래라 부채가 눕는다. 앉거나 걸어도 같은 각도로 세워 둔다.
 const CARD_FAN_FACING := Vector3(0.45, 0.55, 0.7)
@@ -175,6 +186,15 @@ var _point_left: float = 0.0
 var tackle: TackleMotion
 ## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd): 졸림 · 어지러움 · 원샷 … 과 카드를 쓰고 당하는 손짓.
 var card: CardMotion
+## [2026-12-20] 쓰러졌다 일어나는 몸짓(art/characters/rise_motion.gd).
+var rise: RiseMotion
+## [2026-12-20] 몸짓이 끊기는 순간 자세를 이어 준다(art/characters/pose_ease.gd). 값 = 이어 주는 시간(초).
+var _joiner: PoseEase
+## 던지기 시작: 놓는 순간(약 0.1초 뒤) 전에 끝나야 휘두름이 살아 있다.
+const EASE_THROW := 0.09
+const EASE_GESTURE := 0.20
+const EASE_EMOTE := 0.22
+var _tackling := false
 
 var _approved_walk_sit: bool = false
 var _walk_stride := 0.0
@@ -236,6 +256,10 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 	_layer.tackle = tackle
 	card = CardMotion.new(rig)
 	_layer.card = card
+	rise = RiseMotion.new(rig)
+	_layer.rise = rise
+	_joiner = PoseEase.new(rig)
+	_layer.joiner = _joiner
 	_setup_seat_pin(rig, path)
 	_setup_reach(rig)
 	_setup_head_top(rig)
@@ -298,6 +322,7 @@ func play_emote(index: int) -> bool:
 	if not _player.has_animation(name):
 		return false
 	stop_emote()
+	_joiner.soften(EASE_EMOTE)
 	emote_clip = name
 	clip = name
 	_player.speed_scale = 1.0
@@ -307,6 +332,8 @@ func play_emote(index: int) -> bool:
 
 
 func stop_emote() -> void:
+	if not emote_clip.is_empty() and _throw_time < 0.0:
+		_joiner.soften(EASE_EMOTE)
 	emote_clip = ""
 	_point_left = 0.0
 
@@ -322,6 +349,11 @@ func set_animator_enabled(on: bool) -> void:
 	_player.active = on
 	_layer.active = on
 	if on:
+		_joiner.release_shown()
+	else:
+		_joiner.hold_shown()
+	_joiner.forget()
+	if on:
 		clip = ""
 		stop_emote()
 		_throw_time = -1.0
@@ -329,12 +361,20 @@ func set_animator_enabled(on: bool) -> void:
 		point_progress = 0.0
 		tackle.stop()
 		card.stop()
+		rise.stop()
 
 
 ## 매 프레임 호출. speed_ratio = 지금 이동 속도 / 최고 속도, look_pitch = 위아래 시선(라디안, 위 +).
 func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool, look_pitch: float, aiming: bool) -> void:
 	_time += delta
+	rise.advance(delta)
 	tackle.advance(delta)
+	# 던지기와 태클은 원래 빠른 몸짓이다 → 튐으로 보지 않는다.
+	# 대신 시작하는 프레임에 한 번 이어 준다(부른 때가 아니라 자세가 바뀌는 이 프레임이어야 한다). 끝은 _update_right_arm 과 아래에서.
+	_joiner.quick = _throw_time >= 0.0 or tackle.active()
+	if _throw_time == THROW_START or tackle.active() != _tackling:
+		_joiner.soften(EASE_THROW)
+	_tackling = tackle.active()
 	if tackle.active():
 		# 태클 중에는 감정표현·조준이 끼어들지 않는다(팔다리는 TackleMotion 이 덮어쓴다).
 		stop_emote()
@@ -468,7 +508,8 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 	if next != clip:
 		var first := clip.is_empty()
 		clip = next
-		_player.play(next, 0.0 if first else BLEND)
+		# 섞는 시간은 재생 배속만큼 짧아진다 → 빨리 트는 모션은 그만큼 길게 넣어야 BLEND 초가 된다.
+		_player.play(next, 0.0 if first else BLEND * (SEAT_CLIP_RATE if next == SIT or next == STAND_UP else 1.0))
 		if next == JUMP:
 			_player.seek(JUMP_TAKEOFF, true)
 		elif first:
@@ -480,10 +521,13 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 	if moving and next == walk_clip and _walk_stride > 0.0:
 		var rate := clampf(speed_ratio * TOP_SPEED / _walk_stride, CLEAN_WALK_RATE_MIN, CLEAN_WALK_RATE_MAX)
 		_player.speed_scale = -rate if _walking_back else rate
+	elif moving and next == CROUCH_WALK and _approved_walk_sit:
+		var pace := clampf(speed_ratio * TOP_SPEED / CROUCH_STRIDE, CLEAN_WALK_RATE_MIN, CROUCH_RATE_MAX)
+		_player.speed_scale = -pace if _walking_back else pace
 	elif moving:
 		_player.speed_scale = clampf(speed_ratio * WALK_RATE, WALK_RATE_MIN, WALK_RATE_MAX)
 	else:
-		_player.speed_scale = _jump_rate() if next == JUMP else 1.0
+		_player.speed_scale = _jump_rate() if next == JUMP else (SEAT_CLIP_RATE if next == SIT or next == STAND_UP else 1.0)
 
 
 func _jump_rate() -> float:
@@ -495,7 +539,8 @@ func _jump_rate() -> float:
 func _next_clip(moving: bool, posture: Posture, airborne: bool) -> String:
 	if posture == Posture.SEAT:
 		# 처음부터 앉아 있던 사람(봇)은 앉는 동작 없이 시작한다.
-		if clip.is_empty() or clip == SEATED or (clip == SIT and not _player.is_playing()):
+		# 앉은 채 춤추고 나서도 앉는 동작을 다시 하지 않는다.
+		if clip.is_empty() or clip == SEATED or (clip == SIT and not _player.is_playing()) or MotionEmotes.CLIPS.has(clip):
 			return SEATED
 		return SIT
 	if clip == SIT or clip == SEATED:
@@ -514,7 +559,7 @@ func _next_clip(moving: bool, posture: Posture, airborne: bool) -> String:
 ## 뒤로 갈 때는 다리와 몸이 반대로 움직였다(122%).
 func _update_walk_direction(delta: float, speed_ratio: float, posture: Posture, airborne: bool) -> void:
 	var target := 0.0
-	var walking := _walk_stride > 0.0 and speed_ratio > MOVE_THRESHOLD and posture == Posture.STAND and not airborne and emote_clip.is_empty()
+	var walking := _walk_stride > 0.0 and speed_ratio > MOVE_THRESHOLD and posture != Posture.SEAT and not airborne and emote_clip.is_empty()
 	if walking and move_direction.length() > 0.01:
 		var direction := move_direction.normalized()
 		if _walking_back and direction.y < BACK_EXIT:
@@ -523,7 +568,8 @@ func _update_walk_direction(delta: float, speed_ratio: float, posture: Posture, 
 			_walking_back = true
 		var legs: Vector2 = -direction if _walking_back else direction
 		# 다리 정면(모델 −Z)을 legs 쪽으로 돌리는 Y 축 각도.
-		target = clampf(atan2(-legs.x, -legs.y), -HIP_TWIST_MAX, HIP_TWIST_MAX)
+		var most := HIP_TWIST_MAX if posture == Posture.STAND else CROUCH_TWIST_MAX
+		target = clampf(atan2(-legs.x, -legs.y), -most, most)
 	else:
 		_walking_back = false
 	_hip_yaw = lerp_angle(_hip_yaw, target, 1.0 - exp(-HIP_TWIST_RATE * delta))
@@ -554,6 +600,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 			return
 		_throw_time = -1.0
 		_aim_time = 0.0
+		_joiner.soften(EASE_GESTURE)
 	var reach_goal := 0.0
 	if aiming:
 		_layer.reach_offset = (Vector3(0.20,-0.13,-0.17) if _approved_walk_sit else AIM_REACH) + CHARGE_REACH * _charge_shown
