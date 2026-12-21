@@ -58,10 +58,14 @@ var _head: int
 ## [허벅지, 정강이, 발, 좌우 부호] — 왼쪽 -1, 오른쪽 +1.
 var _legs: Array = []
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
+const ArmTwist = preload("res://art/characters/arm_twist.gd")
 var prop_grip: PropGrip
 var pose_safety: RefCounted
 ## 승인 몸이 앉은 자세(character_seat_pose.gd). 있으면 seat_legs 때 예전 _seat_leg 대신 쓴다.
 var seat_pose: RefCounted
+## 만세(준비 완료 · 손들기)로 두 팔을 곧게 펴고 손바닥을 앞으로 돌리는 비율(0~1, 오른팔 · 왼팔). CharacterMotion 이 넣는다.
+var cheer := Vector2.ZERO
+var _palms := ArmTwist.new()
 ## 놀고 있는 손을 허벅지에 얹는 비율(0~1). CharacterMotion 이 넣는다.
 var seat_hands := 0.0
 ## [2026-12-12] 태클 몸짓(art/characters/tackle_motion.gd). 무게가 있으면 자세 안전장치 전에 몸통·팔다리를 덮어쓴다.
@@ -180,6 +184,10 @@ func _process_modification() -> void:
 		if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001):
 			card.settle_hang(self, pose_safety.guarded())
 			card.settle_tied(self, pose_safety.guarded())
+		if card != null:
+			card.settle_palms(not (tackle != null and tackle.weight > 0.001))
+		_palms.raise(self, rig, 0, cheer.x)
+		_palms.raise(self, rig, 1, cheer.y)
 	if seat_pose != null and seat_hands > 0.001:
 		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
 		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
@@ -188,6 +196,9 @@ func _process_modification() -> void:
 		prop_grip.pose_arms(self)
 	if joiner != null:
 		joiner.apply(get_process_delta_time())
+	if pose_safety != null and pose_safety.seen():
+		_palms.ease(rig, 0)
+		_palms.ease(rig, 1)
 	# 가로채기의 늘어나는 팔은 맨 끝에 얹는다(뼈 길이가 바뀌어, 앞에 두면 두 마디 셈과 자세 잇기가 어긋난다).
 	if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001) and not (rise != null and rise.weight > 0.001):
 		card.stretch_arm(self)

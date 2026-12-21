@@ -15,6 +15,7 @@ extends RefCounted
 ## [각도] Vector3(앞으로 숙임, 왼쪽으로 돌기, 오른쪽으로 기울기) 라디안.
 
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
+const ArmTwist = preload("res://art/characters/arm_twist.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 
 ## 허리 · 가슴 한 마디가 굽는 한계(라디안). 넘으면 셔츠 배 쪽 면이 접혀 들어간다.
@@ -78,6 +79,9 @@ class Pose:
 	var hand: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	var elbow: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	var reach := Vector2.ZERO
+	## 엄지가 향할 쪽의 합 [오른손, 왼손]과 무게의 합(손바닥은 엄지를 따라온다). 정하지 않으면 비틀림은 앞 동작 것이 남는다.
+	var thumb: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+	var roll := Vector2.ZERO
 	var hop: float = 0.0
 	## 발이 바닥 위에서 밀리는 양(m, 끌려갈 때 뒤에 처진다)과 두 발을 모으는 정도(0~1).
 	var drag := Vector3.ZERO
@@ -91,6 +95,13 @@ class Pose:
 		hand[side] += at * mirror * amount
 		elbow[side] += pole * mirror * amount
 		reach[side] += amount
+
+	## 손바닥 돌리기. to = 엄지가 향할 쪽(오른손 값): 뒤(+Z) = 손바닥이 머리 쪽 · 머리 쪽(−X) = 손바닥이 앞.
+	func turn_palm(side: int, to: Vector3, amount: float) -> void:
+		if amount <= 0.0:
+			return
+		thumb[side] += to * Vector3(-1.0 if side == 1 else 1.0, 1.0, 1.0) * amount
+		roll[side] += amount
 
 
 ## 걸린 카드 효과(경기 상태 card_effects). PlayerView 가 매 프레임 넣는다.
@@ -458,7 +469,10 @@ func _strong(p: Pose, w: float, t: float) -> void:
 	p.head += Vector3(0.10, 0.0, 0.0) * w
 	p.shrug += (0.14 + 0.06 * pump) * w
 	p.move_hand(1, Vector3(0.34, 0.98, -0.10), 0.8 * w, Vector3(1.0, -0.2, 0.5))
-	p.move_hand(0, Vector3(0.40, 1.58 + 0.03 * pump + shake * 2.0, -0.10), 0.95 * w if not carrying else 0.0, Vector3(1.0, -0.15, 0.0))
+	var show: float = 0.95 * w if not carrying else 0.0
+	p.move_hand(0, Vector3(0.40, 1.58 + 0.03 * pump + shake * 2.0, -0.10), show, Vector3(1.0, -0.15, 0.0))
+	# 알통은 손바닥이 제 머리를 본다(2026-12-21 피드백 "손바닥이 몸 쪽을 봐야 해").
+	p.turn_palm(0, Vector3.BACK, show)
 
 
 ## 이속 감소: 허리가 굽고 팔이 늘어진 채 터벅터벅.
@@ -586,6 +600,7 @@ func _pulled(p: Pose, w: float, t: float) -> void:
 		var out: float = 1.0 if side == 0 else -1.0
 		var trail := Vector3(-way.x * out, 0.0, -way.z) * 0.16
 		p.move_hand(side, Vector3(0.28, 1.88 + flap * 0.03 * out, 0.02) + trail, 4.0 * w, Vector3(1.0, 0.1, 0.1))
+		p.turn_palm(side, Vector3.LEFT, 4.0 * w)
 	left_take = maxf(left_take, w)
 
 
@@ -720,6 +735,9 @@ func _act_praise(p: Pose, w: float, t: float) -> void:
 	p.hop += 0.03 * rise * (1.0 + 0.4 * sin(t * 3.0)) * w * (0.0 if seated else 1.0)
 	var open := Vector3(0.48, 1.80 + 0.02 * sway, 0.02)
 	_both(p, Vector3(0.18, 1.02, -0.36).lerp(open, rise), Vector3(0.18, 1.02, -0.34).lerp(open, rise), w, Vector3(1.0, -0.5, 0.2))
+	# 해를 받드는 손바닥은 안쪽 위를 본다(2026-12-21 피드백 "손바닥 방향을 반대로").
+	for side in range(2):
+		p.turn_palm(side, Vector3(-0.35, 0.0, 1.0), 2.0 * w * rise)
 
 
 ## 가로채기: 오른팔이 고무처럼 쭉 늘어나 상대 주머니를 뒤지다가, 카드를 쥔 채 탁 튕겨 돌아온다(2026-12-20 피드백).
@@ -1116,6 +1134,22 @@ func settle_tied(layer: SkeletonModifier3D, tube: bool) -> void:
 		var mirror := Vector3(1.0 if index == 0 else -1.0, 1.0, 1.0)
 		TackleMotion.bend(layer, _rig, _bones["upper_arm." + side], fore, hand, body * ((TIED_HAND_TUBE if tube else TIED_HAND) * mirror), turn * (TIED_ELBOW * mirror), amount)
 		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, turn * Vector3.FORWARD, amount)
+
+
+var _palms := ArmTwist.new()
+
+
+## 손바닥이 볼 쪽을 정한 팔을 비튼다(arm_twist.gd). 자세 안전장치가 팔을 옮긴 뒤에 불러야 손바닥이 맞는다.
+func settle_palms(on: bool) -> void:
+	var turn: Basis = (_rig.get_bone_global_pose(_bones.chest).basis * _rig.get_bone_global_rest(_bones.chest).basis.inverse()).orthonormalized()
+	for index in range(2):
+		if not on or weight <= 0.001 or _pose.roll[index] <= 0.0:
+			_palms.face(_rig, index, Vector3.ZERO, 0.0)
+			continue
+		var free: float = _free[index] if index == 0 else maxf(_free.y, left_take)
+		# 같은 손을 쓰는 다른 몸짓이 섞이면 그만큼 덜 돌린다.
+		var share: float = _pose.roll[index] / maxf(_pose.reach[index], _pose.roll[index])
+		_palms.face(_rig, index, turn * _pose.thumb[index], clampf(_pose.reach[index], 0.0, 1.0) * share * free)
 
 
 ## 힘없이 늘어진 손목 자리(어깨에서 잰 거리, 오른손 · 중력 쪽이라 몸이 숙어도 바로 아래) · 팔꿈치가 굽는 쪽 · 엄지가 향하는 쪽.

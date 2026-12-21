@@ -17,6 +17,7 @@ extends RefCounted
 
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 const NpcOutfit = preload("res://art/pub/npc_outfit.gd")
+const Shoulders = preload("res://art/characters/character_shoulders.gd")
 const MeshKit = preload("res://art/mesh_kit.gd")
 const RoundKit = preload("res://art/pub/round_kit.gd")
 const CLOTH_SHADER := preload("res://art/characters/character_cloth.gdshader")
@@ -75,7 +76,7 @@ static func _vest(model: Node3D, skeleton: Skeleton3D) -> void:
 	var base := top.mesh as ArrayMesh
 	var key: int = base.get_instance_id()
 	if not _vest_meshes.has(key):
-		_vest_meshes[key] = _arm_weighted(base, top.skin, skeleton)
+		_vest_meshes[key] = _arm_weighted(base, Shoulders.source_of(base), top.skin, skeleton)
 	top.mesh = _vest_meshes[key]
 	for surface in range(top.mesh.get_surface_count()):
 		top.set_surface_override_material(surface, _material())
@@ -94,7 +95,8 @@ static func _material() -> ShaderMaterial:
 
 
 ## base 메시를 복사해 정점 색 알파 = 팔 뼈 무게(0 = 몸판, 1 = 소매)로 바꾼 메시.
-static func _arm_weighted(base: ArrayMesh, skin: Skin, skeleton: Skeleton3D) -> ArrayMesh:
+## 무게는 어깨를 고치기 전 상의(plain)에서 잰다 → 셔츠와 조끼의 경계가 그대로다. 어깨 보정 모양도 같이 베낀다.
+static func _arm_weighted(base: ArrayMesh, plain: ArrayMesh, skin: Skin, skeleton: Skeleton3D) -> ArrayMesh:
 	var arm_bone: Dictionary = {}
 	for bone in range(skeleton.get_bone_count()):
 		var name_: String = skeleton.get_bone_name(bone)
@@ -102,11 +104,15 @@ static func _arm_weighted(base: ArrayMesh, skin: Skin, skeleton: Skeleton3D) -> 
 				or name_.begins_with("jx_fore") or name_.begins_with("jx_wrist"):
 			arm_bone[bone] = true
 	var result := ArrayMesh.new()
+	for shape in range(base.get_blend_shape_count()):
+		result.add_blend_shape(base.get_blend_shape_name(shape))
+	result.blend_shape_mode = base.blend_shape_mode
 	for surface in range(base.get_surface_count()):
 		var arrays: Array = base.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES] if arrays[Mesh.ARRAY_BONES] != null else PackedInt32Array()
-		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS] if arrays[Mesh.ARRAY_WEIGHTS] != null else PackedFloat32Array()
+		var worn: Array = arrays if plain == base else plain.surface_get_arrays(surface)
+		var bones: PackedInt32Array = worn[Mesh.ARRAY_BONES] if worn[Mesh.ARRAY_BONES] != null else PackedInt32Array()
+		var weights: PackedFloat32Array = worn[Mesh.ARRAY_WEIGHTS] if worn[Mesh.ARRAY_WEIGHTS] != null else PackedFloat32Array()
 		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 		if colors.size() != points.size():
 			colors.resize(points.size())
@@ -126,7 +132,7 @@ static func _arm_weighted(base: ArrayMesh, skin: Skin, skeleton: Skeleton3D) -> 
 			colors[i].a = clampf(arm, 0.0, 1.0)
 		arrays[Mesh.ARRAY_COLOR] = colors
 		var flags: int = base.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-		result.add_surface_from_arrays(base.surface_get_primitive_type(surface), arrays, [], {}, flags)
+		result.add_surface_from_arrays(base.surface_get_primitive_type(surface), arrays, base.surface_get_blend_shape_arrays(surface), {}, flags)
 		result.surface_set_material(surface, base.surface_get_material(surface))
 	return result
 
@@ -178,7 +184,7 @@ static func _mustache(skeleton: Skeleton3D) -> void:
 		RoundKit.rod(head, "BartenderMustacheCurl", mid, tip, 0.011, hair, 0.005, 8)
 
 
-## 위팔 소매 고정 밴드(옛 바텐더의 상징) — 위팔 뼈에 붙여 팔과 같이 움직인다.
+## 위팔 소매 고정 밴드(옛 바텐더의 상징) — 소매 뼈(없으면 위팔 뼈)에 붙여 소매와 같이 움직인다.
 static func _garters(skeleton: Skeleton3D) -> void:
 	var garter := RoundKit.clay("bartender_garter", GARTER.to_html(false), 0.5)
 	for side: String in ["L", "R"]:
@@ -188,7 +194,7 @@ static func _garters(skeleton: Skeleton3D) -> void:
 			continue
 		var a: Vector3 = skeleton.get_bone_global_rest(arm).origin
 		var b: Vector3 = skeleton.get_bone_global_rest(below).origin
-		var band := MeshKit.mesh_node(NpcOutfit.on_bone(skeleton, "upper_arm." + side), "SleeveGarter",
+		var band := MeshKit.mesh_node(NpcOutfit.on_bone(skeleton, ("jx_sh_full." if skeleton.find_bone("jx_sh_full." + side) >= 0 else "upper_arm.") + side), "SleeveGarter",
 			RoundKit.ring_mesh("bartender_garter", GARTER_RADIUS, RoundKit.rounded_rect_profile(Vector2(0.012, 0.026), 0.005, 3), 22), a.lerp(b, GARTER_ALONG), garter)
 		band.basis = _basis_along((b - a).normalized())
 

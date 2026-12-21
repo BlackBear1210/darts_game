@@ -7,10 +7,12 @@ extends RefCounted
 ##   Skin 은 모든 사람이 같이 쓰는 자료라, 부풀리는 동안만 이 사람 몫을 따로 베껴 쓰고 끝나면 돌려놓는다.
 ## 3인칭 몸(player.gd)과 1인칭 팔(first_person_hand_view.gd)이 같이 쓴다.
 
+const Joints = preload("res://art/characters/character_joints.gd")
+
 ## [2026-12-20 피드백 "팔을 더 크게"] 모두 1.35배쯤 더 키웠다.
 ## 뼈 → [앞뒤 배율, 옆 배율, 앞(이두)으로 미는 거리 m]. 이름은 오른팔(.R)만 쓴다.
 const BULGE := {
-	"clavicle": [1.75, 1.95, 0.0], "upper_arm": [3.75, 3.20, 0.034], "jx_elbow": [1.50, 1.42, 0.0],
+	"clavicle": [1.75, 1.95, 0.0], "jx_sh_half": [2.75, 2.58, 0.017], "jx_sh_full": [3.75, 3.20, 0.034], "upper_arm": [3.75, 3.20, 0.034], "jx_elbow": [1.50, 1.42, 0.0],
 	"jx_fore_a": [2.90, 2.65, 0.010], "jx_fore_b": [2.50, 2.35, 0.0], "forearm": [2.00, 1.92, 0.0], "jx_fore_c": [1.28, 1.28, 0.0],
 }
 ## 내 화면(1인칭)에는 손목과 아래팔 끝만 보인다 → 그 자리를 더 키워야 굵어진 게 보인다.
@@ -42,9 +44,11 @@ func flex(goal: float, delta: float, calm: bool = false) -> bool:
 	# 두 번 힘주며 부풀고 천천히 가라앉는다.
 	amount = move_toward(amount, goal, delta / (0.55 if goal > amount else 0.35))
 	if amount <= 0.0:
+		_tell_joints()
 		_take_off()
 		return true
 	_put_on()
+	_tell_joints()
 	var swell: float = smoothstep(0.0, 1.0, amount) + sin(amount * PI * 2.0) * 0.12 * (1.0 - amount)
 	if not calm:
 		swell *= 1.0 + PUMP * maxf(0.0, sin(_clock * PUMP_SPEED)) * (0.6 + 0.4 * sin(_clock * 1.9))
@@ -94,6 +98,13 @@ func _put_on() -> void:
 		mesh.skin = own
 
 
+## 상의 어깨 보정(character_shoulders.gd)이 같이 부풀지 않게 부푼 정도를 알린다.
+func _tell_joints() -> void:
+	var joints: Node = _rig.get_node_or_null(Joints.NODE)
+	if joints != null:
+		joints.set("swell", amount)
+
+
 func _take_off() -> void:
 	for entry: Array in _worn:
 		if is_instance_valid(entry[0]) and (entry[0] as MeshInstance3D).skin == entry[2]:
@@ -103,4 +114,5 @@ func _take_off() -> void:
 
 func stop() -> void:
 	amount = 0.0
+	_tell_joints()
 	_take_off()
