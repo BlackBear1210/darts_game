@@ -20,6 +20,7 @@ const Look = preload("res://ui/ui_look.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
+const CardPicker = preload("res://ui/card_picker.gd")
 const VoiceChat = preload("res://network/voice_chat.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 ## 소리 막대를 끄는 동안 들려주는 견본 소리 간격(ms) — 막대를 끌면 값이 한 칸마다 바뀌므로 너무 자주 나지 않게.
@@ -615,18 +616,20 @@ func _card_test() -> void:
 	if game == null or not game.can_start_card_test():
 		_hint("혼자 플레이 맵에 들어간 뒤, 경기 시작 전에 쓸 수 있어요.")
 		return
-	var names: Array[String] = ["카드 없음"]
-	var types: Array[int] = [-1]
-	for type in range(Catalog.count()):
-		if Catalog.is_available(type):
-			names.append(str(Catalog.card(type).name))
-			types.append(type)
+	_hint("이름 = 카드를 쓰는 사람, 화살표 오른쪽 = 카드를 받는 사람이에요. 봇이 받으면 그 봇을 바라보며 시작해요.")
+	var people: Dictionary = {}
+	for player: MatchPlayer in game.controller.state.players:
+		people[player.peer_id] = "나" if player.peer_id == game.controller.local_peer_id else player.display_name
+	var pickers: Array[CardPicker] = []
 	for player: MatchPlayer in game.controller.state.players:
 		var peer_id: int = player.peer_id
-		var label: String = "나" if peer_id == game.controller.local_peer_id else player.display_name
-		var selected: int = types.find(int(game.card_test_selection.get(peer_id, -1)))
-		_row(label, Sign.Cycler.new(names, maxi(0, selected), func(index: int) -> void:
-			game.card_test_selection[peer_id] = types[index]))
+		var resolve := func(type: int) -> int: return game.controller.card_test_target(peer_id, type, int(game.card_test_targets.get(peer_id, 0)))
+		var picker := CardPicker.new(peer_id, people, int(game.card_test_selection.get(peer_id, CardPicker.NO_CARD)), resolve, LABEL_WIDTH, BODY.size.x - 40)
+		picker.picked.connect(func(type: int) -> void: game.card_test_selection[peer_id] = type)
+		picker.targeted.connect(func(target: int) -> void: game.card_test_targets[peer_id] = target)
+		picker.opened.connect(_focus_picker.bind(picker, pickers))
+		pickers.append(picker)
+		_body.add_child(picker)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 22)
 	_body.add_child(actions)
@@ -639,6 +642,19 @@ func _card_test() -> void:
 			game.stop_card_test()
 			_close())
 		_hint(game.controller.notice)
+
+
+## 한 사람 목록만 펼쳐 두고, 펼친 목록이 화면 안에 다 보이게 스크롤한다.
+func _focus_picker(picker: CardPicker, pickers: Array[CardPicker]) -> void:
+	for other: CardPicker in pickers:
+		if other != picker:
+			other.close()
+	# 펼친 높이는 다음 프레임에 정해진다.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(picker) and picker.is_inside_tree():
+		_scroll.ensure_control_visible(picker)
+
 
 ## [개발자 모드] 카드 시험대: 손패와 상관없이 아무 카드나 눌러 바로 써 본다.
 ## 진짜 사용 경로(MatchCards.developer_play)를 그대로 지나므로 여기서 본 것이 경기에서 보는 것과 같다.

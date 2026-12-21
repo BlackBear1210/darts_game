@@ -167,6 +167,9 @@ func _lift_near(seat: int, index: int) -> void:
 func _after_use(player: MatchPlayer, seat: int, result: Dictionary) -> void:
 	var effect = result.effect
 	var data: Dictionary = Catalog.card(result.card.type)
+	# [카드 조합 테스트] 차례가 넘어가지 않으므로 기다리는 봇에게 건 "차례 동안" 카드도 바로 켠다(몸짓을 보려고).
+	if controller.card_test_active and effect.timing == Catalog.Timing.TURN and effect.state == Rules.EffectState.QUEUED:
+		effect.state = Rules.EffectState.ACTIVE
 	var card_text: String = str(data.big)
 	if int(data.timing) == Catalog.Timing.INSTANT and str(data.effect) != "random_card":
 		var said: String = actions.apply(effect, player.peer_id, peers[effect.target] if effect.target >= 0 else 0)

@@ -1038,8 +1038,25 @@ func developer_hold_card(peer_id: int, type: int) -> String:
 	return cards.developer_hold(peer_id, type)
 
 
-## 같은 맵의 혼자 플레이 대기실에서 조합 한 턴을 바로 연다.
-func start_card_test(selection: Dictionary) -> void:
+## 카드 조합 테스트에서 source 가 쓴 카드가 실제로 걸리는 사람. wanted = 고른 대상(0 = 안 고름).
+## 대상 없는 카드는 쓴 사람, 과녁 카드는 던지는 사람(나)으로 정해져 있다. 설정 창 표시와 테스트가 같이 쓴다.
+func card_test_target(source: int, type: int, wanted: int) -> int:
+	match CardCatalog.reach(type):
+		CardCatalog.Reach.NONE: return source
+		CardCatalog.Reach.BOARD: return local_peer_id
+	var others_only: bool = CardCatalog.reach(type) == CardCatalog.Reach.OTHERS
+	if state.find_player(wanted) != null and not (others_only and wanted == source):
+		return wanted
+	# 안 골랐으면 모두 나에게. 내가 쓰는 카드 중 나에게 못 쓰는 카드 · 고르는 카드만 봇에게.
+	if source == local_peer_id and (others_only or int(CardCatalog.card(type).target) == CardCatalog.Target.PICK):
+		for other: MatchPlayer in state.players:
+			if other.peer_id != source:
+				return other.peer_id
+	return local_peer_id
+
+
+## 같은 맵의 혼자 플레이 대기실에서 조합 한 턴을 바로 연다. selection = 쓰는 사람 → 카드, targets = 쓰는 사람 → 고른 대상.
+func start_card_test(selection: Dictionary, targets: Dictionary = {}) -> void:
 	if not multiplayer.is_server() or not developer_enabled or not room_settings.solo or state.phase != MatchState.Phase.WAITING:
 		return
 	var thrower := state.find_player(local_peer_id)
@@ -1061,13 +1078,7 @@ func start_card_test(selection: Dictionary) -> void:
 				continue
 			if (str(CardCatalog.card(type).effect) == "nullify") != reset_pass:
 				continue
-			# 봇이 고른 카드는 모두 나에게. 내가 고른 카드도 나에게 걸되, 나에게 못 쓰는 카드 · 고르는 카드만 봇에게.
-			var target: int = local_peer_id
-			if player == thrower and (CardCatalog.reach(type) == CardCatalog.Reach.OTHERS or int(CardCatalog.card(type).target) == CardCatalog.Target.PICK):
-				for other: MatchPlayer in participants:
-					if other != thrower:
-						target = other.peer_id
-						break
+			var target: int = card_test_target(player.peer_id, type, int(targets.get(player.peer_id, 0)))
 			# 내가 고른 카드가 직접 조준·선택하는 카드(끌어당기기·속박·정밀 조정 등)면 바로 쓰지 않고 손에 들려 준다.
 			var hold: bool = player == thrower and CardCatalog.player_picks(type)
 			var problem: String = developer_hold_card(player.peer_id, type) if hold else developer_card(player.peer_id, type, target)

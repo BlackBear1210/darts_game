@@ -51,6 +51,18 @@ func _run() -> void:
 	game.start_card_test()
 	await create_timer(0.35).timeout
 	assert(game._frozen(1), "조준이 필요한 방해 카드도 같은 맵에서 실제로 맞는다")
+	# 봇이 다른 봇에게(2026-12-20 사용자 "과녁사냥꾼이 트리플20 에게 졸림"): 고른 봇에게만 바로 켜지고 나는 깨끗하다.
+	var victim: int = test_controller.state.players[2].peer_id
+	game.card_test_selection = {opponent: Catalog.type_of("drowsy")}
+	game.card_test_targets = {opponent: victim}
+	game.start_card_test()
+	await process_frame
+	assert(bool(test_controller.state.find_player(victim).card_effects.get("drowsy", false)), "기다리는 봇에게도 바로 걸린다")
+	assert(not bool(test_controller.state.find_player(1).card_effects.get("drowsy", false)), "나에게는 안 걸린다")
+	game.card_test_selection = {opponent: Catalog.type_of("bind")}
+	game.start_card_test()
+	await create_timer(0.5).timeout
+	assert(game._frozen(victim) and not game._frozen(1), "조준형 카드도 고른 봇이 맞는다")
 	main.set_developer_mode(false)
 	assert(not test_controller.card_test_active and test_controller.state.phase == MatchState.Phase.WAITING and not game._frozen(1))
 	game.force_seat(1)
