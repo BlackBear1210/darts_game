@@ -653,6 +653,7 @@ func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, air
 	var ready_only: bool = aiming and not (card.grand() and charge <= 0.02)
 	card.right_busy = dancing or ready_only or cheering or pointing or _throw_time >= 0.0 or drink_lift > 0.0 or mug_weight > 0.0 or point_progress > 0.0
 	card.left_busy = dancing or cheering or holding_cards
+	card.holding = holding_cards and not dancing and not cheering
 	card.carrying = _carrying(aiming, drink_lift)
 	card.advance(delta)
 

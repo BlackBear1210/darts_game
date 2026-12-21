@@ -37,7 +37,7 @@ const CARD_PUSH: float = 3.2
 const BLAST_KNOCK: float = 3.0
 const SOOT_SECONDS: float = 3.4
 ## 카드를 쓴 뒤 당한 사람이 움찔할 때까지(초) = 카드가 날아가는 시간(ui/turn_hud.gd FLY_SECONDS).
-const VICTIM_DELAY: float = 0.6
+const VICTIM_DELAY: float = CardMotion.ARRIVE_SECONDS
 ## 카드를 쓴 손에서 카드가 떠나는 때(초). card_motion.gd _act_cast 가 손목을 튕기는 때와 같다 → 꽂힐 때까지 VICTIM_DELAY − TOSS_AT 초.
 const TOSS_AT: float = 0.25
 ## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 거리(m) — 다른 카드보다 짧다(몸으로 부딪히니까).

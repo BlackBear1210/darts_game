@@ -547,6 +547,8 @@ func modifiers(peer_id: int) -> Dictionary:
 		kinds.append(str(effect.kind))
 		var mod: String = str(Catalog.card(effect.card_type).get("mod", "")) if effect.card_type >= 0 else ""
 		if not mod.is_empty(): mod_names.append(mod)
+		# 차례를 기다리는 사람에게 걸린 바람: 몸 둘레에 미리 보이는 바람의 방향(card_motion.gd blowing). 걸렸을 때만 보낸다.
+		if effect.kind == "wind" and effect.state == Rules.EffectState.QUEUED: mods["push_waiting"] = effect.push
 	mods["active_kinds"] = kinds
 	mods["active_mods"] = mod_names
 	return mods
