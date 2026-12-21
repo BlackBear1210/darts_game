@@ -2,6 +2,7 @@ extends RefCounted
 ## Contact frames are expressed in the approved skin's hand space.
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
 const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
+const Shoulders = preload("res://art/characters/character_shoulders.gd")
 const HANDLE := Vector3(0.108, 0.016, 0)
 const PINCH := Vector3(0.042718, 0.100762, 0.070292)
 static var meshes := {}
@@ -107,6 +108,8 @@ static func grip_surfaces(surfaces: Array, skin: Skin, rests: Array) -> Array:
 		var shapes: Array[Array] = [Grip.surface_pose(a,skin,rests[0],false),
 			Grip.surface_pose(a,skin,rests[1],false,&"hand.L",rests[2]),Grip.surface_pose(a,skin,rests[0],true),
 			Grip.point_pose(a,skin,rests[0],rests[3])]
+		if Shoulders.is_refit(a):
+			shapes.append_array([Shoulders.bent_arm(a, 0), Shoulders.bent_arm(a, 1)])
 		out.append([a, shapes])
 	# 굽힌 팔 셰이프(ElbowR·ElbowL)는 팔 면에만 있다 — 다른 면은 같은 개수로 채운다(한 메시의 면은 셰이프 수가 같아야 한다).
 	var most: int = 0

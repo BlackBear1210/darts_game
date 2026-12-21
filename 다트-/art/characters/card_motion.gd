@@ -5,6 +5,8 @@ extends RefCounted
 ## [예전] PlayerView 가 모델 전체를 통나무처럼 조금 기울였다(2026-12-17). 다리까지 같이 기울어 어떤 카드인지 읽히지 않았다.
 ## [지금] 뼈를 움직인다. 발은 바닥에 붙이고(두 마디 IK) 골반 · 허리 · 가슴 · 고개 · 어깨 · 팔이 따로 논다.
 ##   ① 걸려 있는 효과: 경기 상태 card_effects 만 읽는다 → 모든 화면이 같은 몸짓을 본다.
+##      [2026-12-22] 몸짓은 카드가 걸리는 순간 한 번만 크게 하고(ONCE), 그 뒤로는 소품만 남는다. 예전에는 풀릴 때까지 계속해서
+##      서너 장이 걸리면 졸면서 휘청이는 식으로 섞여 어떤 카드인지 알 수 없었다. 거의 같이 걸리면 하나씩 이어서 한다.
 ##   ② 한 번 하는 손짓(play): 카드를 쓴 순간(MatchController.card_played). 쓴 사람 = CASTER, 당한 사람 = VICTIM 표.
 ##   ③ 잠깐 거는 상태(hold): 속박 그물 · 끌려감 · 카드에 맞아 기절(game/match/card_world.gd).
 ## 소품과 떠다니는 표시는 card_props.gd, 손에 든 다트 모양은 game/dart/dart_dress.gd 가 맡는다.
@@ -15,12 +17,28 @@ extends RefCounted
 ## [각도] Vector3(앞으로 숙임, 왼쪽으로 돌기, 오른쪽으로 기울기) 라디안.
 
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
+const ArmTwist = preload("res://art/characters/arm_twist.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 
 ## 허리 · 가슴 한 마디가 굽는 한계(라디안). 넘으면 셔츠 배 쪽 면이 접혀 들어간다.
 const BEND_LIMIT: float = 0.34
 ## 효과가 걸리고 풀릴 때 몸짓이 바뀌는 시간(초).
 const ENTER_SECONDS: float = 0.3
+## 남이 쓴 카드가 날아와 몸에 꽂히는 때(카드를 쓴 뒤 초, card_world.gd VICTIM_DELAY). 그 전에는 소품도 몸짓도 나오지 않는다.
+const ARRIVE_SECONDS: float = 0.6
+## 걸리는 순간 한 번만 하는 몸짓: 상태 → [길이(초), 빠르기]. 느린 몸짓은 짧은 시간에 다 보이게 빨리 돌린다.
+## 여기 없는 것은 풀릴 때까지 계속한다: 자세가 곧 효과인 속박 · 끌려가기 · 몸으로 받기 · 3초를 세는 강제 발사, 1.7초마다 튀는 딸꾹질.
+const ONCE := {
+	"drowsy": [2.6, 1.12], "dizzy": [2.2, 1.0], "drunk": [2.4, 1.7], "confused": [2.3, 1.25], "wind": [2.2, 1.0],
+	"heavy": [2.0, 1.6], "strong": [2.0, 1.0], "slow": [2.0, 1.2], "fast": [1.8, 1.0], "scope": [2.4, 2.6],
+	"empty": [2.2, 1.3], "dark": [2.3, 1.7], "top_heavy": [1.9, 1.9], "jitter": [1.9, 1.0], "twitchy": [2.0, 1.0],
+	"swat": [1.9, 1.0], "spark": [1.8, 1.0],
+}
+## 앞 몸짓이 끝나기 이만큼 전(초)에 다음 몸짓을 시작한다 · 움찔이 이만큼 지나면(초) 이어서 시작한다.
+const ONCE_JOIN: float = 0.35
+const FLINCH_JOIN: float = 0.45
+## 꽂힌 뒤 몸짓을 시작하기까지 두는 틈(초). 움찔은 다른 신호로 같은 때에 오므로, 한두 프레임 늦어도 움찔이 먼저다.
+const ONCE_WAIT: float = 0.12
 ## 딸꾹질 간격(초) — 화면 효과(card_screen_effects.gd HICCUP_BEAT)와 같은 박.
 const HICCUP_BEAT: float = 1.7
 ## 자주 쓰는 손목 자리와 팔꿈치가 향하는 쪽(오른손 기준, 왼손은 x 를 뒤집는다).
@@ -78,10 +96,22 @@ class Pose:
 	var hand: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	var elbow: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	var reach := Vector2.ZERO
+	## 엄지가 향할 쪽의 합 [오른손, 왼손]과 무게의 합(손바닥은 엄지를 따라온다). 정하지 않으면 비틀림은 앞 동작 것이 남는다.
+	var thumb: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+	var roll := Vector2.ZERO
 	var hop: float = 0.0
 	## 발이 바닥 위에서 밀리는 양(m, 끌려갈 때 뒤에 처진다)과 두 발을 모으는 정도(0~1).
 	var drag := Vector3.ZERO
 	var narrow: float = 0.0
+
+	## 손을 쓰지 않은 것으로 되돌린다.
+	func drop_hands() -> void:
+		hand = [Vector3.ZERO, Vector3.ZERO]
+		elbow = [Vector3.ZERO, Vector3.ZERO]
+		thumb = [Vector3.ZERO, Vector3.ZERO]
+		reach = Vector2.ZERO
+		roll = Vector2.ZERO
+		hang = Vector2.ZERO
 
 	## side = 0 오른손 · 1 왼손. at · pole 은 오른손 값(왼손이면 좌우를 뒤집는다).
 	func move_hand(side: int, at: Vector3, amount: float, pole: Vector3 = Vector3(1.0, -0.6, 0.35)) -> void:
@@ -91,6 +121,13 @@ class Pose:
 		hand[side] += at * mirror * amount
 		elbow[side] += pole * mirror * amount
 		reach[side] += amount
+
+	## 손바닥 돌리기. to = 엄지가 향할 쪽(오른손 값): 뒤(+Z) = 손바닥이 머리 쪽 · 머리 쪽(−X) = 손바닥이 앞.
+	func turn_palm(side: int, to: Vector3, amount: float) -> void:
+		if amount <= 0.0:
+			return
+		thumb[side] += to * Vector3(-1.0 if side == 1 else 1.0, 1.0, 1.0) * amount
+		roll[side] += amount
 
 
 ## 걸린 카드 효과(경기 상태 card_effects). PlayerView 가 매 프레임 넣는다.
@@ -103,6 +140,8 @@ var moving: float = 0.0
 var right_busy: bool = false
 var left_busy: bool = false
 var carrying: bool = false
+## 왼손에 카드 부채만 들고 있는가(춤 · 환호 중이 아님). 그러면 부채를 든 채로 몸짓에 왼손을 쓴다.
+var holding: bool = false
 ## 지금 이 사람이 던질 차례인가(몸으로 받기 과녁판을 내려놓는다).
 var on_turn: bool = false
 ## 끌려가거나 떠밀리는 쪽(쉬는 자세 좌표의 수평 방향, 길이 1). PlayerView.set_card_way 가 넣는다.
@@ -139,6 +178,12 @@ var _bones: Dictionary = {}
 ## 상태 이름 → 지금 세기(0~1) · 걸린 뒤 지난 시간.
 var _power: Dictionary = {}
 var _clock: Dictionary = {}
+## 한 번 하는 몸짓: 걸린 상태 → 카드가 꽂히기까지 남은 시간(0 이하 = 꽂혔다) · 차례를 기다리는 이름 · 하는 중 [{name, t}].
+var _known: Dictionary = {}
+var _line: Array[String] = []
+var _acts: Array[Dictionary] = []
+var _wait: float = 0.0
+var _begun: bool = false
 ## 잠깐 거는 상태 → 남은 시간.
 var _held: Dictionary = {}
 ## 온몸이 탔는가(지뢰). 아니면 얼굴만 그을린다(강제 발사). 소품(card_gear.gd SOOT_SHADER)이 읽는다.
@@ -235,6 +280,7 @@ func stop() -> void:
 	_held.clear()
 	_power.clear()
 	_clock.clear()
+	_acts.clear()
 	weight = 0.0
 	hop = 0.0
 	squash = 0.0
@@ -263,8 +309,10 @@ func lifted_hands() -> Vector2:
 	return Vector2(clampf(_pose.reach.x, 0.0, 1.0) * _free.x, clampf(_pose.reach.y, 0.0, 1.0) * maxf(_free.y, left_take))
 
 
+## 걸려 있는가. 던질 차례를 기다리는 사람에게 쓴 카드는 값이 그 차례에야 켜진다 → 걸린 이름(active_mods)으로도 본다.
+## [2026-12-22] 예전에는 값만 봐서, 기다리는 사람에게 전단지를 쓰면 움찔만 하고 차례가 시작될 때 여러 장이 한꺼번에 나왔다.
 func _on(key: String) -> bool:
-	return bool(effects.get(key, false))
+	return bool(effects.get(key, false)) or key in effects.get("active_mods", [])
 
 
 func _goals() -> Dictionary:
@@ -281,7 +329,7 @@ func _goals() -> Dictionary:
 		"drunk": float(_on("oneshot")),
 		"hiccup": float(_on("hiccup")),
 		"confused": float(kinds.has("reverse") or (effects.get("reverse_axes", Vector2.ONE) as Vector2) != Vector2.ONE),
-		"wind": float(absf(float(effects.get("push", 0.0))) > 0.001),
+		"wind": float(kinds.has("wind") or absf(float(effects.get("push", 0.0))) > 0.001),
 		"heavy": float(float(effects.get("drop", 0.0)) > 0.001),
 		"strong": float(_on("power")),
 		"slow": float(pace < 0.99),
@@ -294,8 +342,10 @@ func _goals() -> Dictionary:
 		"bind": float(_held.has("bind")),
 		"pulled": float(_held.has("pulled")),
 		"jitter": float(_on("caffeine")),
-		"twitchy": float(float(effects.get("mouse_scale", 1.0)) > 1.05),
-		"fuse": float(_on("hot_potato")),
+		"twitchy": float(float(effects.get("mouse_scale", 1.0)) > 1.05 or "mouse_scale" in effects.get("active_mods", [])),
+		# 강제 발사: 기다리는 동안 걸리면 한 번 놀라고(spark), 던질 차례에는 3초 내내 다이너마이트를 멀리 든다(fuse).
+		"spark": float(_on("hot_potato") and not bool(effects.get("hot_potato", false))),
+		"fuse": float(bool(effects.get("hot_potato", false))),
 		"swat": float(_on("flyers")),
 		"soot": float(_held.has("soot")),
 	}
@@ -327,14 +377,32 @@ func advance(delta: float) -> void:
 	stretch = 0.0
 	var goals: Dictionary = _goals()
 	for name: String in goals:
-		var now: float = move_toward(_power.get(name, 0.0), goals[name], delta / ENTER_SECONDS)
-		_power[name] = now
-		if now <= 0.0:
-			_clock[name] = 0.0
+		var goal: float = goals[name]
+		# 걸리지 않은 상태는 세지 않는다(_power · _clock 에는 켜진 것만 있다).
+		if goal <= 0.0 and not _power.has(name) and not _known.has(name):
 			continue
-		_clock[name] = float(_clock.get(name, 0.0)) + delta
-		weight = maxf(weight, now)
-		call("_" + name, _pose, smoothstep(0.0, 1.0, now) if now < 1.0 else 1.0, float(_clock[name]))
+		if ONCE.has(name) or name == "hiccup":
+			goal = _arrived(name, goal, delta)
+		var now: float = move_toward(_power.get(name, 0.0), goal, delta / ENTER_SECONDS)
+		if now > 0.0:
+			_power[name] = now
+			_clock[name] = float(_clock.get(name, 0.0)) + delta
+		else:
+			_power.erase(name)
+			_clock.erase(name)
+	_begun = true
+	_play_once(delta)
+	# 과녁판은 두 손으로 든다 → 그동안 새로 걸린 카드는 손을 쓰지 않는다.
+	if plate_up():
+		_pose.drop_hands()
+	for name: String in _power:
+		if ONCE.has(name):
+			continue
+		weight = maxf(weight, _power[name])
+		call("_" + name, _pose, smoothstep(0.0, 1.0, _power[name]), float(_clock[name]))
+	# 몸은 평소대로 서 있어도 눈꺼풀과 코 방울은 계속 존다.
+	if _power.has("drowsy"):
+		sleep = _sleep_depth(_clock.drowsy) * float(_power.drowsy)
 	if gesture != "":
 		var total: float = GESTURES[gesture]
 		var amount: float = smoothstep(0.0, 0.14, gesture_time) * (1.0 - smoothstep(total - 0.24, total, gesture_time))
@@ -348,17 +416,59 @@ func advance(delta: float) -> void:
 	squash = sin(_pop * 17.0) * exp(-_pop * 4.5) * (0.05 if calm else 0.16) if _pop < 1.2 else 0.0
 
 
+## 새로 걸린 카드는 몸에 꽂힐 때까지 기다렸다가 켜고, 그때 몸짓을 줄 세운다. 돌려주는 값 = 지금 보일 세기.
+func _arrived(name: String, goal: float, delta: float) -> float:
+	if goal <= 0.0:
+		_known.erase(name)
+		_line.erase(name)
+		return 0.0
+	if not _known.has(name):
+		# 처음 만들어진 캐릭터(경기 중에 들어온 사람의 화면)에 이미 걸려 있던 카드는 소품만 보인다.
+		_known[name] = ARRIVE_SECONDS if _begun else 0.0
+		if not _begun:
+			return goal
+	if float(_known[name]) > 0.0:
+		_known[name] = float(_known[name]) - delta
+		if float(_known[name]) > 0.0:
+			return 0.0
+		if ONCE.has(name):
+			_line.append(name)
+			_wait = ONCE_WAIT
+	return goal
+
+
+## 줄 선 몸짓을 하나씩 이어서 한다. 묶이거나 끌려가는 동안에는 기다렸다가 풀린 뒤에 한다.
+func _play_once(delta: float) -> void:
+	if _line.is_empty() and _acts.is_empty():
+		return
+	_wait -= delta
+	var clear: bool = gesture == "" or (gesture == "flinch" and gesture_time > FLINCH_JOIN) or float(GESTURES[gesture]) - gesture_time < ONCE_JOIN
+	var last: bool = _acts.is_empty() or float(_acts[-1].t) > float(ONCE[_acts[-1].name][0]) - ONCE_JOIN
+	if clear and last and _wait <= 0.0 and not _line.is_empty() and not _held.has("bind") and not _held.has("pulled"):
+		_acts.append({"name": _line.pop_front(), "t": 0.0})
+	# 무효 등으로 풀린 카드의 몸짓은 거기서 끝난다.
+	_acts = _acts.filter(func(act: Dictionary) -> bool: return float(act.t) < float(ONCE[act.name][0]) and _power.has(act.name))
+	for act: Dictionary in _acts:
+		act.t = float(act.t) + delta
+		var name: String = act.name
+		var total: float = ONCE[name][0]
+		var amount: float = smoothstep(0.0, 0.25, act.t) * (1.0 - smoothstep(total - 0.45, total, act.t)) * float(_power[name])
+		_clock[name] = float(act.t) * float(ONCE[name][1])
+		var reach: float = _pose.reach.y + _pose.hang.y
+		weight = maxf(weight, amount)
+		call("_" + name, _pose, amount, float(_clock[name]))
+		if holding and _pose.reach.y + _pose.hang.y > reach:
+			left_take = maxf(left_take, amount)
+
+
 # ─────────────────────────── 걸려 있는 효과 ───────────────────────────
-# p = 자세 · w = 세기 · t = 걸린 뒤 지난 시간(초)
+# p = 자세 · w = 세기 · t = 시작한 뒤 지난 시간(초, ONCE 는 빠르기를 곱한 값)
 
 ## 졸림: 눈꺼풀(화면 효과)과 같은 박자로 고개와 허리가 천천히 떨어졌다가 퍼뜩 깬다. 팔은 축 늘어진다.
 func _drowsy(p: Pose, w: float, t: float) -> void:
 	var cycle: float = fmod(t, ScreenDebuff.DROWSY_CYCLE) / ScreenDebuff.DROWSY_CYCLE
-	var deep: float = ScreenDebuff.drowsy_depth(t)
-	# 두 번 까딱하며 내려간다: 조금 → 버티다 → 푹.
-	var down: float = (smoothstep(0.04, 0.30, cycle) * 0.38 + smoothstep(0.38, 0.74, cycle) * 0.62) * (1.0 - smoothstep(0.84, 0.90, cycle)) * deep
+	var down: float = _sleep_depth(t)
 	var jolt: float = smoothstep(0.84, 0.90, cycle) * (1.0 - smoothstep(0.92, 1.0, cycle))
-	sleep = down * w
 	var drift: float = sin(t * 0.9)
 	p.shift += Vector3(drift * 0.012, -0.060 * down, 0.030 * down) * w
 	p.spine += Vector3(0.24 * down - 0.10 * jolt, 0.0, 0.05 * drift) * w
@@ -368,6 +478,12 @@ func _drowsy(p: Pose, w: float, t: float) -> void:
 	p.shrug += (0.26 * jolt - 0.10 * down) * w
 	p.hang += Vector2.ONE * 0.9 * w
 	if not calm: p.hop += 0.022 * jolt * w
+
+
+## 잠든 깊이(0~1): 두 번 까딱하며 내려간다 — 조금 → 버티다 → 푹 → 퍼뜩.
+static func _sleep_depth(t: float) -> float:
+	var cycle: float = fmod(t, ScreenDebuff.DROWSY_CYCLE) / ScreenDebuff.DROWSY_CYCLE
+	return (smoothstep(0.04, 0.30, cycle) * 0.38 + smoothstep(0.38, 0.74, cycle) * 0.62) * (1.0 - smoothstep(0.84, 0.90, cycle)) * ScreenDebuff.drowsy_depth(t)
 
 
 ## 어지러움: 골반과 고개가 서로 어긋나며 원을 그리고, 두 팔을 벌려 균형을 잡으며 발을 번갈아 짚는다.
@@ -428,9 +544,14 @@ func _confused(p: Pose, w: float, t: float) -> void:
 	p.move_hand(1, Vector3(0.235, 1.60 + sin(t * 14.0) * 0.018, -0.12), 0.9 * w, Vector3(1.0, -0.2, -0.2))
 
 
+## 바람이 부는 쪽(−1 · 1). 던질 차례를 기다리는 동안에는 켜질 값(push_waiting, match_cards.gd modifiers)을 본다.
+func blowing() -> float:
+	return -1.0 if float(effects.get("push_waiting", effects.get("push", 1.0))) < 0.0 else 1.0
+
+
 ## 바람: 맞바람에 몸을 비스듬히 버티고 돌풍마다 밀린다. 고개를 돌려 피하고 한 손으로 얼굴을 가린다.
 func _wind(p: Pose, w: float, t: float) -> void:
-	var blow: float = -1.0 if float(effects.get("push", 1.0)) < 0.0 else 1.0
+	var blow: float = blowing()
 	var gust: float = 0.55 + 0.45 * sin(t * 2.7) * sin(t * 1.1 + 0.7)
 	var shake: float = sin(t * 23.0) * (0.0 if calm else 0.010)
 	p.shift += Vector3(blow * 0.05 * gust, -0.05, 0.0) * w
@@ -466,7 +587,10 @@ func _strong(p: Pose, w: float, t: float) -> void:
 	p.head += Vector3(0.10, 0.0, 0.0) * w
 	p.shrug += (0.14 + 0.06 * pump) * w
 	p.move_hand(1, Vector3(0.34, 0.98, -0.10), 0.8 * w, Vector3(1.0, -0.2, 0.5))
-	p.move_hand(0, Vector3(0.40, 1.58 + 0.03 * pump + shake * 2.0, -0.10), 0.95 * w if not carrying else 0.0, Vector3(1.0, -0.15, 0.0))
+	var show: float = 0.95 * w if not carrying else 0.0
+	p.move_hand(0, Vector3(0.40, 1.58 + 0.03 * pump + shake * 2.0, -0.10), show, Vector3(1.0, -0.15, 0.0))
+	# 알통은 손바닥이 제 머리를 본다(2026-12-21 피드백 "손바닥이 몸 쪽을 봐야 해").
+	p.turn_palm(0, Vector3.BACK, show)
 
 
 ## 이속 감소: 허리가 굽고 팔이 늘어진 채 터벅터벅.
@@ -594,6 +718,7 @@ func _pulled(p: Pose, w: float, t: float) -> void:
 		var out: float = 1.0 if side == 0 else -1.0
 		var trail := Vector3(-way.x * out, 0.0, -way.z) * 0.16
 		p.move_hand(side, Vector3(0.28, 1.88 + flap * 0.03 * out, 0.02) + trail, 4.0 * w, Vector3(1.0, 0.1, 0.1))
+		p.turn_palm(side, Vector3.LEFT, 4.0 * w)
 	left_take = maxf(left_take, w)
 
 
@@ -649,6 +774,11 @@ func _fuse(p: Pose, w: float, t: float) -> void:
 	p.shrug += 0.24 * w
 	p.lift += Vector2(maxf(0.0, sin(t * 16.0)), maxf(0.0, -sin(t * 16.0))) * 0.035 * panic * w
 	p.move_hand(1, Vector3(0.205, 1.60, -0.10), 0.9 * w, Vector3(1.0, -0.1, -0.1))
+
+
+## 강제 발사가 걸린 순간(아직 다이너마이트는 없다): 터질 것을 떠올리고 귀를 막으며 몸을 뺀다.
+func _spark(p: Pose, w: float, t: float) -> void:
+	_fuse(p, w, t + 1.5)
 
 
 ## 전단지 도배: 얼굴에 들러붙는 종이를 두 손으로 번갈아 쳐낸다.
@@ -728,6 +858,9 @@ func _act_praise(p: Pose, w: float, t: float) -> void:
 	p.hop += 0.03 * rise * (1.0 + 0.4 * sin(t * 3.0)) * w * (0.0 if seated else 1.0)
 	var open := Vector3(0.48, 1.80 + 0.02 * sway, 0.02)
 	_both(p, Vector3(0.18, 1.02, -0.36).lerp(open, rise), Vector3(0.18, 1.02, -0.34).lerp(open, rise), w, Vector3(1.0, -0.5, 0.2))
+	# 해를 받드는 손바닥은 안쪽 위를 본다(2026-12-21 피드백 "손바닥 방향을 반대로").
+	for side in range(2):
+		p.turn_palm(side, Vector3(-0.35, 0.0, 1.0), 2.0 * w * rise)
 
 
 ## 가로채기: 오른팔이 고무처럼 쭉 늘어나 상대 주머니를 뒤지다가, 카드를 쥔 채 탁 튕겨 돌아온다(2026-12-20 피드백).
@@ -1126,6 +1259,22 @@ func settle_tied(layer: SkeletonModifier3D, tube: bool) -> void:
 		var mirror := Vector3(1.0 if index == 0 else -1.0, 1.0, 1.0)
 		TackleMotion.bend(layer, _rig, _bones["upper_arm." + side], fore, hand, body * ((TIED_HAND_TUBE if tube else TIED_HAND) * mirror), turn * (TIED_ELBOW * mirror), amount)
 		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, turn * Vector3.FORWARD, amount)
+
+
+var _palms := ArmTwist.new()
+
+
+## 손바닥이 볼 쪽을 정한 팔을 비튼다(arm_twist.gd). 자세 안전장치가 팔을 옮긴 뒤에 불러야 손바닥이 맞는다.
+func settle_palms(on: bool) -> void:
+	var turn: Basis = (_rig.get_bone_global_pose(_bones.chest).basis * _rig.get_bone_global_rest(_bones.chest).basis.inverse()).orthonormalized()
+	for index in range(2):
+		if not on or weight <= 0.001 or _pose.roll[index] <= 0.0:
+			_palms.face(_rig, index, Vector3.ZERO, 0.0)
+			continue
+		var free: float = _free[index] if index == 0 else maxf(_free.y, left_take)
+		# 같은 손을 쓰는 다른 몸짓이 섞이면 그만큼 덜 돌린다.
+		var share: float = _pose.roll[index] / maxf(_pose.reach[index], _pose.roll[index])
+		_palms.face(_rig, index, turn * _pose.thumb[index], clampf(_pose.reach[index], 0.0, 1.0) * share * free)
 
 
 ## 힘없이 늘어진 손목 자리(어깨에서 잰 거리, 오른손 · 중력 쪽이라 몸이 숙어도 바로 아래) · 팔꿈치가 굽는 쪽 · 엄지가 향하는 쪽.

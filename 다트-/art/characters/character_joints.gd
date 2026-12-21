@@ -13,12 +13,14 @@ extends SkeletonModifier3D
 ## 원래 뼈의 자세는 읽기만 한다 — 몸짓·판정·소품·충돌은 그대로다. 노드는 뼈대의 맨 뒤 자식(다른 자세 부품이 다 끝난 뒤)에서 돈다.
 ## class_name 을 만들지 않는다 — preload 로 부른다.
 
+const Shoulders = preload("res://art/characters/character_shoulders.gd")
 const NODE := "ArmJoints"
 const PREFIX := "jx_"
 ## 스킨에 덧붙이는 순서(자료의 뼈 번호와 같은 순서라 바꾸지 않는다).
 const BONES: Array[String] = ["jx_elbow", "jx_fore_a", "jx_fore_b", "jx_fore_c", "jx_wrist"]
 ## 보조 뼈가 대신하는 원래 뼈(충돌 상자·1인칭 팔 고르기가 쓴다).
-const OWNER: Dictionary = {"jx_elbow": "forearm", "jx_fore_a": "forearm", "jx_fore_b": "forearm", "jx_fore_c": "forearm", "jx_wrist": "hand", "jx_hip": "thigh", "jx_knee": "shin"}
+const OWNER: Dictionary = {"jx_elbow": "forearm", "jx_fore_a": "forearm", "jx_fore_b": "forearm", "jx_fore_c": "forearm", "jx_wrist": "hand", "jx_hip": "thigh", "jx_knee": "shin",
+	"jx_sh_half": "clavicle", "jx_sh_full": "upper_arm"}
 ## 바지 스킨에 덧붙이는 순서(자료의 뼈 번호와 같은 순서라 바꾸지 않는다). [보조 뼈, 따라가는 뼈, 부모 뼈]
 const LEG_BONES: Array[Array] = [["jx_hip", "thigh", "hips"], ["jx_knee", "shin", "thigh"]]
 ## 굽히는 축(쉬는 자세 모델 좌표, 오른팔 — 왼팔은 거울). 굽히면 아래팔이 앞(−Z)으로 온다.
@@ -37,6 +39,10 @@ var _arms: Array[Dictionary] = []
 var _legs: Array[Dictionary] = []
 ## 팔 살이 있는 메시(몸·1인칭 팔): [MeshInstance3D, 확인한 메시, 셰이프 번호 R, L]
 var _bodies: Array[Array] = []
+## 상의 어깨(character_shoulders.gd). 어깨 뼈가 없는 뼈대면 null.
+var _shoulders: Shoulders
+## 오른팔이 부푼 정도(0~1). muscle_arm.gd 가 넣는다.
+var swell: float = 0.0
 
 
 ## 뼈대에 보조 뼈를 넣고 몸 스킨을 바꾼다. 여러 번 불러도 한 번만 한다.
@@ -77,6 +83,17 @@ static func _node(rig: Skeleton3D) -> SkeletonModifier3D:
 		node.name = NODE
 		rig.add_child(node)
 	return rig.get_node(NODE) as SkeletonModifier3D
+
+
+## 상의의 어깨 보정을 움직인다(character_shoulders.gd install 이 부른다).
+static func attach_top(rig: Skeleton3D, top: MeshInstance3D) -> void:
+	_node(rig).call("watch_top", top)
+
+
+func watch_top(top: MeshInstance3D) -> void:
+	if _shoulders == null:
+		_shoulders = Shoulders.new(get_parent() as Skeleton3D)
+	_shoulders.watch(top)
 
 
 ## 이 메시의 굽힌 팔 셰이프를 움직인다.
@@ -202,6 +219,8 @@ func _keep_last() -> void:
 func _process_modification() -> void:
 	if _rig == null:
 		return
+	if _shoulders != null:
+		_shoulders.follow(swell)
 	for arm: Dictionary in _arms:
 		var turn: Quaternion = ((arm.fore_rest as Quaternion).inverse() * _rig.get_bone_pose_rotation(arm.fore)).normalized()
 		var axis: Vector3 = arm.axis

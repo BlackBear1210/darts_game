@@ -167,6 +167,9 @@ func _lift_near(seat: int, index: int) -> void:
 func _after_use(player: MatchPlayer, seat: int, result: Dictionary) -> void:
 	var effect = result.effect
 	var data: Dictionary = Catalog.card(result.card.type)
+	# [카드 조합 테스트] 차례가 넘어가지 않으므로 기다리는 봇에게 건 "차례 동안" 카드도 바로 켠다(몸짓을 보려고).
+	if controller.card_test_active and effect.timing == Catalog.Timing.TURN and effect.state == Rules.EffectState.QUEUED:
+		effect.state = Rules.EffectState.ACTIVE
 	var card_text: String = str(data.big)
 	if int(data.timing) == Catalog.Timing.INSTANT and str(data.effect) != "random_card":
 		var said: String = actions.apply(effect, player.peer_id, peers[effect.target] if effect.target >= 0 else 0)
@@ -551,6 +554,8 @@ func modifiers(peer_id: int) -> Dictionary:
 		kinds.append(str(effect.kind))
 		var mod: String = str(Catalog.card(effect.card_type).get("mod", "")) if effect.card_type >= 0 else ""
 		if not mod.is_empty(): mod_names.append(mod)
+		# 차례를 기다리는 사람에게 걸린 바람: 몸 둘레에 미리 보이는 바람의 방향(card_motion.gd blowing). 걸렸을 때만 보낸다.
+		if effect.kind == "wind" and effect.state == Rules.EffectState.QUEUED: mods["push_waiting"] = effect.push
 	mods["active_kinds"] = kinds
 	mods["active_mods"] = mod_names
 	return mods

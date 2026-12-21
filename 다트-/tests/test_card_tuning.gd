@@ -4,11 +4,13 @@ extends SceneTree
 ##   대상(2026-12-20): 과녁 13장 = 과녁 · 대상 없음 5장(지뢰 포함) · 나에게 못 쓰는 7장 · 나머지 = 누구에게나
 ##   졸림: 한 번은 완전히 감고(1), 한 번은 틈을 남긴다(0.82) — 번갈아
 ##   딸꾹질: 정박 2~3번 뒤 엇박 한 번, 엇박은 빠른 박·느린 박이 번갈아
+##   몸짓(2026-12-22): 카드가 꽂힌 뒤 한 번만 하고 소품만 남는다 · 여러 장이면 하나씩 · 기다리는 사람에게도 바로
 ##   정전: 과녁만 밝히는 구멍 없이 어둡고, 깜빡일 때만 잠깐 밝다 · 밝은 순간에는 검은 윤곽 대신 원래 모습(2026-12-20)
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 const CardScreenEffects = preload("res://game/match/card_screen_effects.gd")
+const CardMotion = preload("res://art/characters/card_motion.gd")
 const Actions = preload("res://game/match/match_card_actions.gd")
 
 var _failed: bool = false
@@ -34,11 +36,12 @@ func _run() -> void:
 	await _aim_then_use()
 	_nullify_rules()
 	_same_card_limit()
+	_motion_once()
 	await _nullify_in_match()
 	await _shuffle_hop()
 	await _developer_hold_pull()
 	await _floor_mine()
-	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, blackout without a lit board, flashes show real materials (hand too), nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
+	print("FAIL: card tuning" if _failed else "PASS: card tuning — half splits negatives, card reach, drowsy alternates, hiccup off-beat, card motion plays once then props stay, blackout without a lit board, flashes show real materials (hand too), nullify wipes every card effect for everyone (board·mines·jump·round·all-dizzy, not penalties or spent time), max 2 same cards")
 	quit(1 if _failed else 0)
 
 
@@ -352,6 +355,58 @@ func _use_card(rules, seat: int, id: String, target: int) -> void:
 	_check(not result.is_empty(), "%s 를 쓸 수 있어야 한다" % id)
 
 
+## seconds 초 동안 60fps 로 돌리며 하는 몸짓 이름을 처음 나온 순서로 모은다. 한꺼번에 셋이 겹치면 안 된다.
+func _run_motion(card: CardMotion, seconds: float) -> Array[String]:
+	var played: Array[String] = []
+	for k in range(roundi(seconds * 60.0)):
+		card.advance(1.0 / 60.0)
+		_check(card._acts.size() <= 2, "몸짓은 이어지는 순간에만 둘이 겹친다: %s" % [card._acts])
+		for act: Dictionary in card._acts:
+			if not played.has(act.name): played.append(act.name)
+	return played
+
+
+## 카드 몸짓(2026-12-22): 꽂힌 뒤 한 번만 크게 하고 소품만 남는다. 여러 장이면 하나씩 이어서 한다.
+func _motion_once() -> void:
+	var rig := Skeleton3D.new()
+	var card := CardMotion.new(rig)
+	_run_motion(card, 0.1)
+	# 던질 차례를 기다리는 사람: 값은 아직 꺼져 있고 이름만 걸려 있다.
+	card.effects = {"flyers": false, "active_mods": ["flyers"]}
+	_run_motion(card, 0.5)
+	_check(card.power("swat") == 0.0 and card.weight == 0.0, "카드가 날아와 꽂히기 전에는 아무것도 안 보인다")
+	_run_motion(card, 0.5)
+	_check(card.power("swat") == 1.0 and card.weight > 0.9, "기다리는 사람에게 쓴 전단지도 꽂히면 바로 쳐낸다")
+	_run_motion(card, 2.0)
+	_check(card.power("swat") == 1.0 and card.weight == 0.0, "몸짓은 한 번으로 끝나고 종이만 남는다")
+	card.effects = {"flyers": true, "active_mods": ["flyers"]}
+	_check(_run_motion(card, 2.0).is_empty(), "던질 차례가 되어도 몸짓을 되풀이하지 않는다")
+	card.stop()
+	_check(_run_motion(card, 2.0).is_empty() and card.power("swat") == 1.0, "쓰러졌다 일어나면 소품만 돌아온다")
+	# 무효 → 다시 걸리면 또 한다.
+	card.effects = {}
+	_run_motion(card, 0.5)
+	_check(card.power("swat") == 0.0, "무효를 쓰면 소품도 사라진다")
+	card.effects = {"flyers": true, "drowsy": true, "active_kinds": ["dizzy"]}
+	var all: Array[String] = _run_motion(card, 9.0)
+	_check(all.size() == 3 and all.has("swat") and all.has("drowsy") and all.has("dizzy"), "한꺼번에 걸린 세 장을 하나씩 모두 한다: %s" % [all])
+	_check(card.weight == 0.0 and card.power("dizzy") == 1.0 and card._line.is_empty(), "다 하고 나면 소품만 남는다")
+	# 묶여 있는 동안에는 기다린다.
+	card.effects = {"oneshot": true}
+	card.hold("bind", 2.0)
+	_check(_run_motion(card, 1.9).is_empty(), "묶인 동안에는 새 몸짓을 하지 않는다")
+	_check(_run_motion(card, 1.5) == ["drunk"], "풀리면 밀린 몸짓을 한다")
+	# 딸꾹질 · 몸으로 받기는 풀릴 때까지 계속한다.
+	card.effects = {"hiccup": true, "body_reward": true}
+	_run_motion(card, 6.0)
+	_check(card.weight > 0.9 and card.power("guard") == 1.0 and card.power("hiccup") == 1.0, "과녁판과 딸꾹질은 계속된다")
+	# 경기 중에 들어온 사람의 화면: 이미 걸려 있던 카드는 소품만 보인다.
+	var late := CardMotion.new(rig)
+	late.effects = {"dizzy": 1.0}
+	_check(_run_motion(late, 3.0).is_empty() and late.power("dizzy") == 1.0, "이미 걸려 있던 카드는 몸짓 없이 소품만")
+	rig.free()
+
+
 ## 경기 안에서 판 초기화: 과녁 카드·점수 고정(모두의 과녁)·지뢰·점프 예약·남에게 건 라운드 효과가 모두 사라진다.
 ## 이미 줄어든 시간은 그대로 · 지울 게 없으면 못 쓴다 · 쓴 뒤 새 카드는 다시 걸린다 · 나눠 주기 2장 제한.
 func _nullify_in_match() -> void:
@@ -398,6 +453,10 @@ func _nullify_in_match() -> void:
 	_check(cards.developer_play(bot_b, Catalog.type_of("mine"), 1).is_empty(), "봇 B 지뢰 심기")
 	_check(cards.developer_play(jumper, Catalog.type_of("skip_turn"), 1).is_empty(), "점프 예약")
 	_check(cards.developer_play(bot_b, Catalog.type_of("speed_down"), bot_a).is_empty(), "봇 B 가 봇 A 에게 이속 감소")
+	_check(cards.developer_play(bot_b, Catalog.type_of("flyers"), bot_a).is_empty() and cards.developer_play(bot_b, Catalog.type_of("wind"), bot_a).is_empty(), "기다리는 봇 A 에게 전단지와 바람")
+	var waiting: Dictionary = controller.state.find_player(bot_a).card_effects
+	_check(not bool(waiting.flyers) and is_zero_approx(float(waiting.push)) and "flyers" in waiting.active_mods, "차례 카드는 아직 안 켜지고 이름만 걸린다")
+	_check(not is_zero_approx(float(waiting.get("push_waiting", 0.0))), "기다리는 사람 둘레에 보일 바람의 방향을 알린다")
 	var left_before: float = controller.time_left()
 	_check(cards.developer_play(bot_b, Catalog.type_of("timer_cut"), 1).is_empty(), "봇 B 타이머 감소")
 	var left_cut: float = controller.time_left()
@@ -411,6 +470,7 @@ func _nullify_in_match() -> void:
 		_check(player.layout.overrides.is_empty(), "%s 과녁의 점수 고정도 사라진다" % player.display_name)
 		_check(not bool(player.card_effects.get("nullify_ready", true)), "판 초기화 뒤에는 지울 효과가 없다고 알린다")
 	_check(controller.state.mines.is_empty() and cards.actions.skips.is_empty(), "지뢰·점프 예약이 사라진다")
+	_check(not controller.state.find_player(bot_a).card_effects.has("push_waiting"), "기다리던 바람도 사라진다")
 	_check(is_equal_approx(float(cards.modifiers(bot_a).move_scale), 1.0), "다른 사람에게 건 이속 감소도 사라진다")
 	_check(controller.time_left() < left_before - 1.0, "이미 줄어든 시간은 되돌리지 않는다(%.1f → %.1f)" % [left_before, controller.time_left()])
 	_check(cards.developer_play(bot_b, Catalog.type_of("sector_block"), 1).is_empty() and not me.layout.blocked_sectors.is_empty(), "무효 뒤에 쓴 봉쇄는 다시 걸린다")

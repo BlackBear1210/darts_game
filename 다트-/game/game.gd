@@ -151,6 +151,10 @@ var session: NetworkSession
 var actors: Dictionary = {}
 var developer_enabled: bool = false
 var card_test_selection: Dictionary = {}
+## 카드 조합 테스트: 쓰는 사람 → 고른 대상(peer ID). 없으면 나에게(MatchController.card_test_target).
+var card_test_targets: Dictionary = {}
+## 봇에게 걸린 몸짓을 볼 때 봇이 서는 곳(나 기준, m): 온몸이 보이는 거리 · 과녁으로 가는 길과 서로의 조준을 막지 않는 자리.
+const CARD_TEST_STAGE: Array[Vector3] = [Vector3(-1.5, 0, -2.8), Vector3(1.5, 0, -2.8), Vector3(2.9, 0, -1.4)]
 var _controls: Dictionary = {}
 ## 몸으로 막기 스턴(방장만 센다). peer ID → 풀리는 시각.
 var _stun_until: Dictionary = {}
@@ -1793,8 +1797,14 @@ func start_card_test() -> void:
 	_yaw = atan2(-to_board.x, -to_board.z)
 	_pitch = atan2(to_board.y, Vector2(to_board.x, to_board.z).length())
 	_was_seated = false
-	# 조준형 방해 카드도 같은 위치에서 비교할 수 있게 투척선 바깥쪽에 세운다.
-	var first_bot: PlayerView
+	var targets: Dictionary = _card_test_resolved()
+	# 봇에게 걸리는 카드가 있으면 그 봇의 몸짓이 보이게 앞에 세우고 바라본다. 없으면 조준형 방해 카드도 같은 위치에서
+	# 비교할 수 있게 투척선 바깥쪽에 세운다.
+	var watched: PlayerView
+	for source: int in targets:
+		if targets[source] != controller.local_peer_id:
+			watched = actors.get(targets[source]) as PlayerView
+			break
 	var sides: Array[float] = [-1.8, 1.8, 3.6]
 	var bot_index: int = 0
 	for player: MatchPlayer in controller.state.players:
@@ -1803,21 +1813,36 @@ func start_card_test() -> void:
 		var bot := actors.get(player.peer_id) as PlayerView
 		if bot == null:
 			continue
-		if first_bot == null:
-			first_bot = bot
 		bot.seated = false
 		bot.crouched = false
 		bot.velocity = Vector3.ZERO
-		bot.position = thrower.position + Vector3(sides[bot_index], 0, -0.8)
+		bot.position = thrower.position + (CARD_TEST_STAGE[bot_index] if watched != null else Vector3(sides[bot_index], 0, -0.8))
 		bot.update_posture()
 		_aim_test_actor(bot, thrower)
 		bot_index += 1
-	var type: int = int(card_test_selection.get(controller.local_peer_id, -1))
-	if first_bot != null and CardCatalog.is_available(type) and bool(CardCatalog.card(type).get("aim", false)):
-		_aim_test_actor(thrower, first_bot)
-	controller.start_card_test(card_test_selection)
+	# 조준형 카드(속박 · 태클 …)를 쓰는 봇은 대상을 바라본다.
+	for source: int in targets:
+		var caster := actors.get(source) as PlayerView
+		var victim := actors.get(targets[source]) as PlayerView
+		if caster != null and victim != null and caster != victim and bool(CardCatalog.card(int(card_test_selection[source])).get("aim", false)):
+			_aim_test_actor(caster, victim)
+	if watched != null:
+		var to_watched: Vector3 = watched.global_position + Vector3.UP * 0.9 - thrower.eye_position()
+		_yaw = atan2(-to_watched.x, -to_watched.z)
+		_pitch = atan2(to_watched.y, Vector2(to_watched.x, to_watched.z).length())
+	controller.start_card_test(card_test_selection, card_test_targets)
 	thrower.rotation.y = _yaw
 	thrower.pitch = _pitch
+
+
+## 카드를 고른 사람 → 그 카드가 실제로 걸리는 사람(자리 순서).
+func _card_test_resolved() -> Dictionary:
+	var resolved: Dictionary = {}
+	for player: MatchPlayer in controller.state.players:
+		var type: int = int(card_test_selection.get(player.peer_id, -1))
+		if CardCatalog.is_available(type):
+			resolved[player.peer_id] = controller.card_test_target(player.peer_id, type, int(card_test_targets.get(player.peer_id, 0)))
+	return resolved
 
 
 static func _aim_test_actor(actor: PlayerView, target: PlayerView) -> void:

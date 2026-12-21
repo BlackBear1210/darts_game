@@ -23,6 +23,16 @@ const POP_SECONDS: float = 0.22
 ## 머리 위에 잠깐 뜨는 표시(PlayerView.play_card_gesture)가 남아 있는 시간(초).
 const SIGNS := {"hit": 0.9, "clock": 3.5, "dots": 1.5, "lost": 1.8}
 const INK := Color("2a1a14")
+## 여러 장이 걸려 머리 위가 붐비면 비켜서는 표시: 이름 → [[같이 떠 있는 것들, 비키는 만큼(보는 사람 기준 오른쪽 · 위, m)], ...].
+## 먼저 맞는 줄 하나만 따른다. 잠깐 뜨는 표시(느낌표 · 시계 · 점 · 빈 카드)는 머리 왼쪽 위로 옮긴다.
+const FLASH_ASIDE: Array = [[["sleep", "stars", "question", "bubbles", "cursor", "count"], Vector3(-0.72, 0.10, 0.0)]]
+const ASIDE := {
+	"hit": FLASH_ASIDE, "clock": FLASH_ASIDE, "dots": FLASH_ASIDE, "lost": FLASH_ASIDE,
+	"sleep": [[["count"], Vector3(-0.50, 0.10, 0.0)], [["question", "bubbles"], Vector3(0.24, 0.0, 0.0)], [["stars"], Vector3(0.08, 0.15, 0.0)]],
+	"question": [[["stars"], Vector3(0.0, 0.12, 0.0)]],
+	"hiccup": [[["stars", "question"], Vector3(0.0, 0.18, 0.0)]],
+	"cursor": [[["sleep", "stars", "question", "bubbles", "count"], Vector3(0.14, -0.20, 0.0)]],
+}
 ## 눈꺼풀 반지름(m). 눈알(0.0335)보다 조금 크고 안경알(눈에서 2cm 앞)보다 안쪽이다.
 const LID_RADIUS: float = 0.0368
 
@@ -37,6 +47,9 @@ var _props: Dictionary = {}
 var _signs: Node3D
 var _flash: String = ""
 var _flash_left: float = 0.0
+## 이름 → 지금 비켜선 만큼(ASIDE) · 지금 움직이는 표시가 비켜선 만큼(_move_ 함수가 더해 쓴다).
+var _asides: Dictionary = {}
+var _aside := Vector3.ZERO
 ## 혼이 빠져나온 정도(0~1).
 var _spirit_out: float = 0.0
 static var _shared: Dictionary = {}
@@ -104,10 +117,27 @@ func advance(delta: float) -> void:
 			placed = true
 			_place_signs()
 		var size: float = _pop(shown)
+		if ASIDE.has(name): _aside = _step_aside(name, delta)
 		if has_method("_move_" + name):
 			call("_move_" + name, node, size, delta)
 		else:
 			node.scale = Vector3.ONE * size
+
+
+## 지금 보이는가(들어가는 중도 보이는 것으로 친다).
+func _seen(name: String) -> bool:
+	return _props.has(name) and float(_props[name].shown) > 0.0
+
+
+## 옆에 다른 표시가 뜨면 그 자리를 부드럽게 비켜 준다.
+func _step_aside(name: String, delta: float) -> Vector3:
+	var want := Vector3.ZERO
+	for rule: Array in ASIDE[name]:
+		if (rule[0] as Array).any(_seen):
+			want = rule[1]
+			break
+	_asides[name] = (_asides.get(name, want) as Vector3).lerp(want, 1.0 - exp(-14.0 * delta))
+	return _asides[name]
 
 
 ## 톡 튀어나오는 크기(끝에서 살짝 넘쳤다 돌아온다).
@@ -251,6 +281,7 @@ func _build_sleep(node: Node3D) -> void:
 
 
 func _move_sleep(node: Node3D, size: float, _delta: float) -> void:
+	node.position = _aside
 	for k in range(3):
 		var u: float = fmod(_time * 0.42 + float(k) / 3.0, 1.0)
 		var letter := node.get_child(k) as Node3D
@@ -400,9 +431,10 @@ func _build_hiccup(node: Node3D) -> void:
 
 func _move_hiccup(node: Node3D, size: float, _delta: float) -> void:
 	var kick: float = _card.hiccup
-	var side: float = 1.0 if _card.hiccup_count % 2 == 0 else -1.0
+	# 오른쪽 위에 다른 표시가 있으면 왼쪽에서만 튀어나온다.
+	var side: float = 1.0 if _card.hiccup_count % 2 == 0 and not (_seen("sleep") or _seen("cursor") or _seen("count")) else -1.0
 	node.visible = kick > 0.06
-	node.position = Vector3(0.22 * side, 0.12 + 0.10 * (1.0 - kick), 0.0)
+	node.position = Vector3(0.22 * side, 0.12 + 0.10 * (1.0 - kick), 0.0) + _aside
 	node.rotation.z = -0.18 * side
 	node.scale = Vector3.ONE * size * smoothstep(0.04, 0.45, kick)
 
@@ -423,6 +455,7 @@ func _build_question(node: Node3D) -> void:
 
 
 func _move_question(node: Node3D, size: float, _delta: float) -> void:
+	node.position = _aside
 	for k in range(2):
 		var mark := node.get_child(k) as Node3D
 		mark.position = Vector3(0.17 if k == 0 else -0.19, 0.10 + absf(sin(_time * 3.0 + k * 1.4)) * 0.07, 0.0)
@@ -461,7 +494,7 @@ func _build_gust(node: Node3D) -> void:
 
 ## 바람 줄기가 몸 옆을 지나가고 마른 잎이 굴러 간다(부는 쪽 = 다트를 미는 쪽).
 func _move_gust(node: Node3D, size: float, _delta: float) -> void:
-	var blow: float = -1.0 if float(_card.effects.get("push", 1.0)) < 0.0 else 1.0
+	var blow: float = _card.blowing()
 	var many: MultiMesh = (node.get_child(0) as MultiMeshInstance3D).multimesh
 	for k in range(many.instance_count):
 		var pace: float = 1.1 + 0.6 * fmod(k * 0.71, 1.0)
@@ -693,7 +726,7 @@ func _chest_front(center: Vector2, radius: float) -> float:
 
 ## 머리 바로 위에는 이름표(ui/name_plates.gd)가 떠 있다 → 표시는 머리 옆 위에 띄운다.
 func _bounce(node: Node3D, size: float, aside: float = 0.30) -> void:
-	node.position = Vector3(aside, 0.02 + 0.02 * sin(_time * 9.0), 0.0)
+	node.position = Vector3(aside, 0.02 + 0.02 * sin(_time * 9.0), 0.0) + _aside
 	node.scale = Vector3.ONE * size
 
 
@@ -741,6 +774,7 @@ func _build_dots(node: Node3D) -> void:
 
 
 func _move_dots(node: Node3D, size: float, _delta: float) -> void:
+	node.position = _aside
 	for k in range(3):
 		var dot := node.get_child(k) as Node3D
 		dot.position = Vector3(0.22 + 0.11 * k, 0.02 + 0.03 * maxf(0.0, sin(_time * 6.0 - k * 0.9)), 0.0)

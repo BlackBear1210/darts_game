@@ -594,7 +594,7 @@ func _move_cursor(node: Node3D, size: float, _delta: float) -> void:
 		mark.scale = Vector3.ONE * size * (1.25 - 0.07 * k)
 		mark.visible = k == 0 or (go > 0.01 and go < 0.99)
 	var text := node.get_child(TRAIL_COLORS.size()) as Node3D
-	text.position = Vector3(0.42, 0.02 + 0.02 * sin(_time * 8.0), 0.0)
+	text.position = Vector3(0.42, 0.02 + 0.02 * sin(_time * 8.0), 0.0) + _aside
 	text.scale = Vector3.ONE * 0.13 * size
 
 

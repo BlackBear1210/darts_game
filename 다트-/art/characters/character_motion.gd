@@ -591,6 +591,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 	var carry: bool = _carrying(aiming, drink_lift)
 	_aim_time = move_toward(_aim_time, _arm_goal(aiming, carry), delta * AIM_RATE)
 	if _throw_time >= 0.0:
+		_layer.cheer.x = 0.0
 		_throw_time += delta * THROW_RATE
 		if _throw_time < THROW_END:
 			arm.pose = arm.sample(_player.get_animation(THROW), _throw_time)
@@ -609,6 +610,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 		_layer.reach_offset = DRINK_REACH
 		reach_goal = drink_lift
 	_layer.reach = lerpf(_layer.reach, reach_goal, amount)
+	_layer.cheer.x = lerpf(_layer.cheer.x, 1.0 if cheering and not aiming and not carry and drink_lift <= 0.0 else 0.0, amount)
 	if aiming or carry:
 		arm.follow(arm.sample(_player.get_animation(THROW), _aim_time), 1.0, amount)
 	elif drink_lift > 0.0:
@@ -631,6 +633,7 @@ func _carrying(aiming: bool, drink_lift: float) -> bool:
 
 func _update_left_arm(amount: float) -> void:
 	var arm := _layer.left
+	_layer.cheer.y = lerpf(_layer.cheer.y, 1.0 if cheering and emote_clip.is_empty() else 0.0, amount)
 	if cheering and emote_clip.is_empty():
 		arm.follow(arm.sample(_player.get_animation(CHEER), 0.0), 1.0, amount)
 	elif holding_cards:
@@ -650,6 +653,7 @@ func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, air
 	var ready_only: bool = aiming and not (card.grand() and charge <= 0.02)
 	card.right_busy = dancing or ready_only or cheering or pointing or _throw_time >= 0.0 or drink_lift > 0.0 or mug_weight > 0.0 or point_progress > 0.0
 	card.left_busy = dancing or cheering or holding_cards
+	card.holding = holding_cards and not dancing and not cheering
 	card.carrying = _carrying(aiming, drink_lift)
 	card.advance(delta)
 

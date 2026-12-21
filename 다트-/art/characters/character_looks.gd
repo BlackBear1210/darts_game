@@ -30,6 +30,7 @@ const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
 const PointHand = preload("res://art/characters/point_hand_shape.gd")
 const POINT_HAND: PointHand = preload("res://art/characters/point_hand_shape.res")
 const Joints = preload("res://art/characters/character_joints.gd")
+const Shoulders = preload("res://art/characters/character_shoulders.gd")
 ## 손바닥 좌표틀(손 두께 변형). 다트 쥐기 자세 파일의 PALM 과 같다.
 const PALM: Basis = preload("res://art/characters/approved_dart_grip.gd").PALM
 
@@ -44,6 +45,8 @@ const HAIRS: Array[String] = ["", "wavy", "spiky", "bob", "curls", "crew", "pony
 ## 솜 기본 = 올림머리(bun, 2026-11-28 밤 — 시안의 틀어 올린 머리). 단발(bob)은 꾸미기에서 고를 수 있다.
 ## 대머리(2026-11-30): 머리카락 조각 대신 정수리를 둥글린 머리(자료 clean.balds)를 쓴다. 몸 메시 키에 이 꼬리표를 붙여 따로 만든다.
 const BALD := "~bald"
+## 승인 모델 몸 그대로(기본 캐릭터 + 기본 헤어). 모양 · 그림은 같고 팔 가중치만 보조 관절에 맞춘다(character_shoulders.gd refit_arm).
+const APPROVED := "approved"
 const HAIR_OF: Dictionary = {"base": "wavy", "jun": "sweep", "som": "sidebun", "on": "flattop"}
 ## 새 헤어 키 → 자료 clean.hairs 의 키.
 const CLEAN_HAIR: Dictionary = {"sweep": "jun", "sidebun": "som", "flattop": "on"}
@@ -124,6 +127,7 @@ static var _prewarm_skin: Skin
 static var _prewarm_rests: Array = []
 ## 조각 메시를 일꾼 스레드에서 만들 때 쓰는 뼈 이름 → 스킨 번호 표(_bind_table).
 static var _prewarm_binds: Dictionary = {}
+static var _prewarm_cloth: Skin
 ## 손 두께 변형(_morph_hands)에 쓰는 손바닥 좌표틀 [오른손 → 손바닥, 손바닥 → 오른손, 왼손 → 손바닥, 손바닥 → 왼손].
 ## 승인 모델 뼈의 쉬는 자세에서 한 번 구한다(_hand_frames, 메인 스레드). 스레드는 읽기만 한다.
 static var _palm: Array = []
@@ -153,6 +157,7 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 	var hair: String = hair_id(index, hair_index)
 	var doll: bool = uses_doll(index, hair_index)
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
+	var sleeved: bool = false
 	for part_name: String in PART_NAMES:
 		var instance := model.find_child(part_name, true, false) as MeshInstance3D
 		if instance == null or not (instance.mesh is ArrayMesh):
@@ -174,8 +179,15 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 		if doll and (id != "base" or part_name == "Body" or (part_name == "Bottom_01" and _clean_body())):
 			var bald: bool = part_name == "Body" and hair == "bald" and _data_resource().clean.has("balds")
 			chosen = part_mesh(id + BALD if bald else id, part_name, base)
+		elif part_name == "Body" and Shoulders.data() != null:
+			Joints.install(skeleton, instance)
+			chosen = part_mesh(APPROVED, part_name, base)
 		if gripped and skeleton != null:
 			chosen = PropGrip.grip_mesh(chosen, instance.skin, skeleton)
+		if part_name == "Top_01" and Shoulders.fits_top(chosen, id):
+			Shoulders.install(skeleton, instance)
+			chosen = Shoulders.fitted_top(chosen, id)
+			sleeved = true
 		instance.mesh = chosen
 		if part_name == "Bottom_01":
 			# 바짓단 위쪽은 발이 아니라 정강이를 따라간다(art/characters/leg_weights.gd, 2026-12-02).
@@ -196,9 +208,11 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 		return
 	var parts := MeshInstance3D.new()
 	parts.name = PARTS_NODE
-	parts.mesh = _parts_mesh(id, hair, hat_on, shirt_color, body.skin)
+	# 소맷단은 소매 뼈를 따라간다(어깨 자료가 이 상의와 맞을 때만).
+	var skin: Skin = Shoulders.cloth_skin(body.skin, skeleton) if sleeved else body.skin
+	parts.mesh = _parts_mesh(id, hair, hat_on, shirt_color, skin)
 	skeleton.add_child(parts)
-	parts.skin = body.skin
+	parts.skin = skin
 	parts.skeleton = parts.get_path_to(skeleton)
 	parts.layers = body.layers
 	parts.cast_shadow = body.cast_shadow
@@ -235,7 +249,7 @@ static func wear_hand(model: Node3D) -> void:
 	var base: ArrayMesh = body.get_meta(BASE_META) if body.has_meta(BASE_META) else current
 	if _clean_body():
 		Joints.install(model.find_child("Skeleton3D", true, false) as Skeleton3D, body)
-	if current == base and _data_resource().clean.has("arms"):
+	if (current == base or current == _meshes.get(_mesh_key(APPROVED, "Body", base))) and _data_resource().clean.has("arms"):
 		body.mesh = part_mesh("base", "Body", base)
 
 
@@ -283,11 +297,15 @@ static func prewarm_step() -> bool:
 		if skeleton != null and body != null and body.skin != null and _prewarm_base.has("Body"):
 			_prewarm_skin = body.skin
 			_prewarm_rests = PropGrip.hand_rests(skeleton)
-			_prewarm_binds = _bind_table(body.skin)
-			# "approved" = 승인 모델 몸 그대로(손가락 변환본만 만든다).
-			_prewarm_queue.append(["approved", "Body"])
+			_prewarm_queue.append([APPROVED, "Body"])
 		if skeleton != null and _palm.is_empty():
 			_palm = _palm_frames(skeleton)
+		if _prewarm_skin != null:
+			# 조각은 apply() 와 똑같이 보조 뼈를 더한 스킨으로 만들어야 뼈 번호와 캐시 키가 맞는다.
+			if _clean_body():
+				Joints.install(skeleton, body)
+			_prewarm_cloth = Shoulders.cloth_skin(body.skin, skeleton)
+			_prewarm_binds = _bind_table(_prewarm_cloth)
 		model.free()
 		for id: String in IDS.slice(1):
 			for part_name: String in _prewarm_base:
@@ -298,6 +316,9 @@ static func prewarm_step() -> bool:
 			if _data_resource().clean.has("balds"):
 				for id: String in IDS:
 					_prewarm_queue.append([id + BALD, "Body"])
+		if _prewarm_base.has("Top_01"):
+			for id: String in IDS:
+				_prewarm_queue.append(["shoulders", id])
 		if _prewarm_skin != null:
 			for hat_on: bool in [false, true]:
 				for id: String in IDS:
@@ -305,6 +326,7 @@ static func prewarm_step() -> bool:
 						_prewarm_queue.append(["parts", id, hair, hat_on])
 		# 자료는 메인 스레드에서 미리 읽어 둔다(스레드는 읽기만 한다).
 		_data_resource()
+		Shoulders.data()
 		return true
 	if _prewarm_task >= 0:
 		if not WorkerThreadPool.is_task_completed(_prewarm_task):
@@ -314,18 +336,20 @@ static func prewarm_step() -> bool:
 		var job: Array = _prewarm_job
 		_prewarm_job = []
 		if job[0] == "parts":
-			var parts_key: String = _parts_key(job[1], job[2], job[3], null, _prewarm_skin)
+			var parts_key: String = _parts_key(job[1], job[2], job[3], null, _prewarm_cloth)
 			# 그 사이 경기가 먼저 만들었으면(_parts_mesh) 그것을 쓴다.
 			if not _meshes.has(parts_key):
 				_meshes[parts_key] = _parts_from_arrays(job[4])
 			return true
-		var source: ArrayMesh = job[2]
-		if job[0] != "approved":
-			var key: String = _mesh_key(job[0], job[1], job[2])
-			# 그 사이 경기가 먼저 만들었으면(part_mesh) 그것을 쓴다.
-			if not _meshes.has(key):
-				_meshes[key] = _assemble(job[0], job[1], job[2], job[3])
-			source = _meshes[key]
+		if job[0] == "shoulders":
+			if not Shoulders.is_fitted(job[2], job[1]):
+				Shoulders.keep_top(job[2], job[1], job[4])
+			return true
+		var key: String = _mesh_key(job[0], job[1], job[2])
+		# 그 사이 경기가 먼저 만들었으면(part_mesh) 그것을 쓴다.
+		if not _meshes.has(key):
+			_meshes[key] = _assemble(job[0], job[1], job[2], job[3])
+		var source: ArrayMesh = _meshes[key]
 		if not (job[4] as Array).is_empty():
 			# 손가락 변환본은 다음 프레임에 붙인다(한 프레임에 무거운 일 하나).
 			_prewarm_grip = [source, job[4]]
@@ -339,17 +363,23 @@ static func prewarm_step() -> bool:
 	while not _prewarm_queue.is_empty():
 		var job: Array = _prewarm_queue.pop_front()
 		if job[0] == "parts":
-			if _meshes.has(_parts_key(job[1], job[2], job[3], null, _prewarm_skin)):
+			if _meshes.has(_parts_key(job[1], job[2], job[3], null, _prewarm_cloth)):
 				continue
 			_prewarm_job = ["parts", job[1], job[2], job[3], []]
 			_prewarm_task = WorkerThreadPool.add_task(_prewarm_parts_work.bind(_prewarm_job), false, "캐릭터 조각 미리 만들기")
 			return true
+		if job[0] == "shoulders":
+			var top: ArrayMesh = _prewarm_base["Top_01"]
+			if job[1] != "base":
+				top = part_mesh(job[1], "Top_01", top)
+			if not Shoulders.fits_top(top, job[1]) or Shoulders.is_fitted(top, job[1]):
+				continue
+			_prewarm_job = ["shoulders", job[1], top, top.surface_get_arrays(0), []]
+			_prewarm_task = WorkerThreadPool.add_task(_prewarm_shoulder_work.bind(_prewarm_job), false, "상의 어깨 미리 만들기")
+			return true
 		var base: ArrayMesh = _prewarm_base[job[1]]
 		var grip: bool = job[1] == "Body" and _prewarm_skin != null
-		if job[0] == "approved":
-			if PropGrip.meshes.has(base.get_instance_id()):
-				continue
-		elif _meshes.has(_mesh_key(job[0], job[1], base)) and not (grip and PropGrip.meshes.has((_meshes[_mesh_key(job[0], job[1], base)] as ArrayMesh).get_instance_id())):
+		if _meshes.has(_mesh_key(job[0], job[1], base)) and not (grip and PropGrip.meshes.has((_meshes[_mesh_key(job[0], job[1], base)] as ArrayMesh).get_instance_id())):
 			continue
 		if not _prewarm_arrays.has(job[1]):
 			_prewarm_arrays[job[1]] = _surface_arrays(base)
@@ -361,6 +391,7 @@ static func prewarm_step() -> bool:
 	_prewarm_arrays.clear()
 	_prewarm_base.clear()
 	_prewarm_skin = null
+	_prewarm_cloth = null
 	_prewarm_rests = []
 	_prewarm_binds = {}
 	return false
@@ -368,17 +399,14 @@ static func prewarm_step() -> bool:
 
 ## 일꾼 스레드: 원본 면 배열(source, 읽기만)을 복사해 정점을 계산하고 job[3] 에 담는다.
 ## 정점 배열은 그 자리에서 고치므로 꼭 새로 복사한다(원본은 다음 캐릭터도 쓴다). 인형 머리는 새 배열로 통째로 바꾼다.
-## grip 이면 그 결과(승인 모델이면 원본 그대로)에 손가락 셰이프를 계산해 job[4] 에 담는다.
+## grip 이면 그 결과에 손가락 셰이프를 계산해 job[4] 에 담는다.
 static func _prewarm_work(job: Array, source: Array, grip: bool) -> void:
 	var out: Array = job[3]
-	if job[0] == "approved":
-		out.append_array(source)
-	else:
-		for surface in range(source.size()):
-			var arrays: Array = (source[surface] as Array).duplicate()
-			arrays[Mesh.ARRAY_VERTEX] = (source[surface][Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
-			out.append(arrays)
-		_shape(job[0], job[1], out)
+	for surface in range(source.size()):
+		var arrays: Array = (source[surface] as Array).duplicate()
+		arrays[Mesh.ARRAY_VERTEX] = (source[surface][Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+		out.append(arrays)
+	_shape(job[0], job[1], out)
 	if grip:
 		job[4] = PropGrip.grip_surfaces(out, _prewarm_skin, _prewarm_rests)
 
@@ -386,6 +414,11 @@ static func _prewarm_work(job: Array, source: Array, grip: bool) -> void:
 ## 일꾼 스레드: 조각 메시 배열(job = ["parts", 캐릭터, 헤어, 모자, 결과]). 메시 붙이기는 메인 스레드(_parts_from_arrays).
 static func _prewarm_parts_work(job: Array) -> void:
 	job[4] = _parts_arrays(job[1], job[2], job[3], null, _prewarm_binds)
+
+
+## 일꾼 스레드: 상의 어깨 보정(job = ["shoulders", 캐릭터, 상의, 면 배열, 결과]).
+static func _prewarm_shoulder_work(job: Array) -> void:
+	job[4] = Shoulders.top_shapes(job[3], job[1])
 
 
 # ─────────────────────────────── 몸(피부·머리 그림) ───────────────────────────────
@@ -410,6 +443,10 @@ static func _surface_arrays(base: ArrayMesh) -> Array:
 ## 정점 계산만 한다(메인 스레드든 일꾼 스레드든 같은 결과). surfaces 를 그 자리에서 바꾼다. _data 는 미리 읽혀 있어야 한다.
 static func _shape(key: String, part_name: String, surfaces: Array) -> void:
 	var id: String = key.trim_suffix(BALD)
+	if id == APPROVED:
+		if Shoulders.fits_arm(surfaces[0]):
+			surfaces[0] = Shoulders.refit_arm(surfaces[0])
+		return
 	for surface in range(surfaces.size()):
 		if part_name == "Body":
 			_shape_body(id, surface, surfaces[surface], id != key)
@@ -424,7 +461,9 @@ static func _assemble(key: String, part_name: String, base: ArrayMesh, surfaces:
 	for surface in range(surfaces.size()):
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[surface], [], {}, base.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		var material: Material
-		if part_name == "Body":
+		if id == APPROVED:
+			material = base.surface_get_material(surface)
+		elif part_name == "Body":
 			# 인형 머리로 바뀐 면(정점 수가 원본과 다르다) = 정점 색 재질. 나머지 면 = 피부색 셰이더(기본 인형도 — 목이 머리와 같은 단색).
 			var doll_head: bool = surface == _data.head_surface and (surfaces[surface][Mesh.ARRAY_VERTEX] as PackedVector3Array).size() != base.surface_get_array_len(surface)
 			if doll_head:
@@ -596,8 +635,9 @@ static func _clean_arms(id: String, arrays: Array) -> void:
 	arrays.fill(null)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_INDEX] = arm.i
-	arrays[Mesh.ARRAY_BONES] = arm.b
-	arrays[Mesh.ARRAY_WEIGHTS] = arm.w
+	var grip: Array = Shoulders.arm_weights(arm.b, arm.w)
+	arrays[Mesh.ARRAY_BONES] = grip[0]
+	arrays[Mesh.ARRAY_WEIGHTS] = grip[1]
 	arrays[Mesh.ARRAY_NORMAL] = _welded_normals(verts, arm.i)
 	var ao: PackedFloat32Array = arm.ao[id]
 	var colors := PackedColorArray()
@@ -1063,8 +1103,9 @@ static func _clean_parts(id: String, hair: String, hat_on: bool, shirt_color: Va
 				out[3].append_array([head_bind, 0, 0, 0])
 				out[4].append_array([1.0, 0.0, 0.0, 0.0])
 		else:
-			out[3].append_array(part.b)
-			out[4].append_array(part.w)
+			var grip: Array = Shoulders.cuff_weights(part.b, part.w, binds)
+			out[3].append_array(grip[0])
+			out[4].append_array(grip[1])
 		for k: int in part.i:
 			out[5].append(first + k)
 

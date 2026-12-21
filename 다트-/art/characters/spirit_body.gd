@@ -7,6 +7,7 @@ extends Node3D
 ## [두 번 그리기] 반투명한 몸을 그냥 그리면 속에 있는 이와 옷 안쪽이 비친다 → 먼저 깊이만 찍고(HOLLOW) 그 위에 겉면만 칠한다(LOOK).
 
 const Joints = preload("res://art/characters/character_joints.gd")
+const Shoulders = preload("res://art/characters/character_shoulders.gd")
 
 const HOLLOW := """
 shader_type spatial;
@@ -74,6 +75,7 @@ func copy(source: Skeleton3D) -> void:
 	add_child(_rig)
 	var body: MeshInstance3D
 	var pants: MeshInstance3D
+	var top: MeshInstance3D
 	for node: Node in source.find_children("*", "MeshInstance3D", true, false):
 		var from := node as MeshInstance3D
 		if from.mesh == null or _is_prop(from, source):
@@ -100,9 +102,11 @@ func copy(source: Skeleton3D) -> void:
 		for surface in range(from.mesh.get_surface_count()):
 			part.set_surface_override_material(surface, _paint(from.get_active_material(surface)))
 		if from.name == &"Body": body = part
+		if from.name == &"Top_01": top = part
 		if String(from.name).begins_with("Bottom"): pants = part
 	Joints.install(_rig, body)
 	Joints.install_legs(_rig, pants)
+	Shoulders.install(_rig, top)
 
 
 ## 카드 소품 · 손에 든 다트와 카드 · 숨긴 조각은 베끼지 않는다.
