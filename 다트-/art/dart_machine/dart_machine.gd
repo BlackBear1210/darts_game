@@ -9,10 +9,8 @@ const FlipGuard = preload("res://art/dart_machine/flip_guard.gd")
 const BOARD_Y := 2.6
 const BOARD_SCALE := BoardChaos.BOARD_SCALE
 const SCORE_RADIUS := BoardLayout.RADIUS * BOARD_SCALE
-const WINDOW := BoardChaos.WINDOW_RADIUS * SCORE_RADIUS
 const HALF_WIDTH := Pedestal.HALF_WIDTH
 const HEIGHT := Pedestal.TOP
-const FACE_Z := BoardChaos.INFILL_FRONT
 
 @export var arcade_skin := false
 @onready var board: BoardView = get_node_or_null("Board")

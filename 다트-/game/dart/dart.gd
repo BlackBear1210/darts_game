@@ -300,13 +300,6 @@ func redirect(target: Vector3, remaining: float) -> void:
 	_duration = landing
 
 
-## 고무 다트: fly 의 도착점에 닿으면 꽂히지 않고 바깥(via)으로 튕겨 나왔다가 seconds 뒤 target 에 꽂힌다.
-## fly 다음에 부른다. 판정은 방장이 이미 끝냈다 — 겉모습만 두 구간 포물선으로 잇는다.
-func bounce_via(via: Vector3, target: Vector3, seconds: float) -> void:
-	var half: float = maxf(seconds * 0.5, 0.05)
-	_hops = [[via, half], [target, half]]
-
-
 func queue_hops(hops: Array) -> void:
 	_hops = hops.duplicate(true)
 

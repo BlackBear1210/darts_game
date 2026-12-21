@@ -61,7 +61,8 @@ const OLD_MODES := {"personal": "sound", "room": "rules", "developer": "dev"}
 const RETICLE_COLORS: Array[String] = ["ffe6ae", "ffffff", "ff5a4e", "ffd23f", "6fe3a6", "5ec8ff"]
 var session: NetworkSession
 ## 경기 화면(개발자 탭의 카드 시험대·경기 조작이 쓴다). 로비에서 열면 null 이다.
-var game: GameView
+## 경기 화면(game/game.gd GameView). 첫 화면에서 경기 스크립트까지 읽지 않도록 바탕 형으로 적는다(app/main.gd).
+var game: Node3D
 var developer: bool = false
 ## 카드 시험대가 고른 대상(0 = 지금 던지는 사람, 그 뒤는 플레이어 순서).
 var _bench_target: int = 0

@@ -7,6 +7,7 @@
 
 | 영역 | 현재 책임 |
 | --- | --- |
+| `app/boot.tscn`, `boot.gd` | 켜면 가장 먼저 뜨는 가벼운 장면(2026-12-21). 로딩창을 띄우고 `main.tscn` 을 뒤에서 읽어 `/root/Main` 으로 붙인 뒤 사라진다. 전용 서버·헤드리스는 바로 읽는다. 여기에 `preload` 를 더하지 않는다 |
 | `app/main.tscn`, `main.gd` | 지속 연결과 로비/3D 대기실/경기/HUD 조립, 명시적 개발 실행 |
 | `network/network_session.gd` | ENet 방 생성·참가·거부 사유·로딩 장벽, 실제 발신자 ID가 붙은 메시지 전달 |
 | `lobby/room_state.gd`, `room_player.gd` | 최대 4인 자리/준비/로딩, 사람·봇 공개 신원 |
@@ -20,6 +21,8 @@
 | `game/dart/` | 설정 Resource, 공통 운동식, 확정된 포물선 재생 |
 | `game/match/` | 방장 턴·시계·투척 요청 검증·점수·이탈·경기 종료·재경기, 라운드 전 카드 나눠 주기 |
 | `ui/game_hud.gd` | 점수·차례·상태·조작·공동 순위, 같은 월드를 보는 봇 SubViewport와 F1~F4 |
+| `game/match/finale/` | 경기 마무리(벌칙 8 · 축하 5, 2026-12-21). `finale_rules`(순수 규칙) → `finale_host`(방장 진행) → `MatchState.finale`(동기화) → `finale_stage`(각 화면의 무대) → `acts/*`(막 하나 = 파일 하나). 파이 던지기는 `pie_rules`(순수 규칙) · `pie_game`(방장 심판)이 더 있다. 소품은 `art/props/carved_models.gd` → `art/props/finale/*.res` |
+| `art/audio/` | 효과음. `sfx_table`(규칙 표 · 새 소리는 여기) · `sfx`(틀기) · `sfx_synth`(합성) · `sfx_mixer`(음악 줄이기 · 크기 제한) · `pack/`(녹음) |
 | `game/cards/card_hand_rules.gd` | 손패 7장 채우기·카드 5분류(연산/다트/과녁/피지컬/특수) 손패·가중치 규칙. F5/F6 공용 |
 | `art/` | 디자인 담당의 펍·캐릭터·다트판 그림·몸짓과 F6 아트 쇼케이스. 2026-10-26부터 F5 경기의 외형을 그린다(충돌·채점은 안 함) |
 | `ui/pub_theme.gd` | HUD·대기실 공용 색·테두리(PubTheme) |
@@ -40,7 +43,7 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 
 - `lobby/front_door.gd`, `ui/lounge_style.gd`, `ui/dart_cursor.gd`: 새 로비와 공용 UI, 다트 커서. 연결은 NetworkSession으로 위임한다.
 - 글꼴(2026-11-29): 제목·본문 = 주아(`art/fonts/`, SIL OFL). `Style.font("heading"|"body"|"logo")` 한 곳에서 만든다. `app/main.gd` 가 시작할 때 `Style.use_everywhere()` 로 엔진 기본 테마 글꼴을 바꿔, 글꼴을 따로 안 정한 HUD·Label3D 도 주아로 보인다. 카드 앞면(`card_faces.bold_font`)·카드 라운드 HUD(`regular_font`)도 같은 글꼴.
-- `ui/darty_shapes.gd`(2026-11-29, preload): 버튼·판 모양 `ShapeBox`(StyleBox 를 스크립트로 그림 — 다트·팔각·입장권·둥근 판, 카드 체크무늬·경고 띠·안쪽 선)와 `Octagon`(카드 팔각 배지)·`RingStripe`(다트판 링 띠). 어느 버튼이 어떤 모양인지는 `Style.theme()` 한 곳에서 정한다(AccentButton = 다트 · SecondaryButton = 팔각 · DangerButton = 경고 띠 · ChoiceButton = 고르는 카드).
+- `ui/darty_shapes.gd`(2026-11-29, preload): 버튼·판 모양 `ShapeBox`(StyleBox 를 스크립트로 그림 — 다트·팔각·입장권·둥근 판, 카드 체크무늬·경고 띠·안쪽 선)와 `Octagon`(카드 팔각 배지). 어느 버튼이 어떤 모양인지는 `Style.theme()` 한 곳에서 정한다(AccentButton = 다트 · SecondaryButton = 팔각 · DangerButton = 경고 띠 · ChoiceButton = 고르는 카드).
 - `lobby/card_fan.gd`(2026-11-29): 로비 왼쪽 "오늘의 방해 카드" 부채 — 실제 카드 그림 3장, 다트로 맞히면 뒤집혀 다른 카드가 된다. 장식(기록·경기와 무관).
 - `game/board/board_victim.gd`: 경기 끝 벌칙으로 과녁판에 묶인 꼴찌의 몸 치수와 명중 판정(정규화 과녁 좌표). 방장의 판정과 각 화면의 그림이 같이 쓴다.
 - `app/player_wallet.gd`: 토큰 지갑(순위 보상·꾸미기 물건 값·산 물건). `user://player_wallet.cfg` 에 이 기계만의 값으로 저장한다.

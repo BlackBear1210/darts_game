@@ -129,6 +129,11 @@ var gesture_time: float = 0.0
 var stretch: float = 0.0
 var goal := Vector3.INF
 
+## 경기 마무리 무대(game/match/finale/finale_actor.gd)가 넣는다: 자세를 통째로 정하는 함수 func(Pose) 와,
+## 맨 끝에 뼈 배율을 만지는 함수 func(Skeleton3D). 경기 중인 몸은 둘 다 비어 있다.
+var director := Callable()
+var finisher := Callable()
+
 var _rig: Skeleton3D
 var _bones: Dictionary = {}
 ## 상태 이름 → 지금 세기(0~1) · 걸린 뒤 지난 시간.
@@ -335,6 +340,9 @@ func advance(delta: float) -> void:
 		var amount: float = smoothstep(0.0, 0.14, gesture_time) * (1.0 - smoothstep(total - 0.24, total, gesture_time))
 		weight = maxf(weight, amount)
 		call("_act_" + gesture, _pose, amount, gesture_time)
+	if director.is_valid():
+		weight = 1.0
+		director.call(_pose)
 	hop = _pose.hop if not airborne else 0.0
 	# 키가 바뀌는 순간: 위아래로 늘었다 눌리며 출렁인다(1초에 잦아든다).
 	squash = sin(_pop * 17.0) * exp(-_pop * 4.5) * (0.05 if calm else 0.16) if _pop < 1.2 else 0.0
@@ -748,6 +756,8 @@ func _act_snatch(p: Pose, w: float, t: float) -> void:
 ## 늘어난 팔: 어깨와 손 사이를 팔꿈치 하나로 이어 활처럼 처지게 뻗는다. 뼈 길이만 늘려 팔 굵기와 손 크기는 그대로다.
 ## CharacterPoseLayer 가 팔 자세를 다 정한 뒤(자세 잇기 뒤)에 부른다.
 func stretch_arm(layer: SkeletonModifier3D) -> void:
+	if finisher.is_valid():
+		finisher.call(_rig)
 	var reach: float = stretch * _free.x
 	if reach < 0.001 or layer.prop_grip == null:
 		return

@@ -78,6 +78,24 @@ func _run() -> void:
 	await process_frame
 	assert(not mine.position.is_equal_approx(kept), "예측이 아니면 평소대로 보간한다")
 
+	# 6) 한참 가만히 서 있었고 방장 쪽 나도 멈췄는데 어긋나 있다 → 스르르 방장 자리로. 막 멈췄거나 방장 쪽이 아직 걷는 중이면 그대로 둔다.
+	mine.position = kept
+	game._still_for = 0.1
+	game._settle_drift(mine, pose(mine, behind))
+	assert(mine.position.is_equal_approx(kept), "막 멈췄을 때는 당기지 않는다")
+	game._still_for = 1.0
+	var walking := pose(mine, behind)
+	walking.velocity = Vector3(0, 0, -2)
+	game._settle_drift(mine, walking)
+	assert(mine.position.is_equal_approx(kept), "방장 쪽이 아직 걷는 중이면 당기지 않는다")
+	for i in range(20):
+		game._settle_drift(mine, pose(mine, behind))
+	assert(mine.position.distance_to(behind) < 0.01, "멈춘 채 어긋났으면 방장 자리로 모인다: %s" % mine.position)
+	mine.fallen = true
+	game._predict_local(0.1)
+	assert(game._still_for == 0.0, "쓰러져 있던 시간은 가만히 선 시간으로 세지 않는다")
+	mine.fallen = false
+
 	main.queue_free()
 	await process_frame
 	print("PASS: client keeps its own predicted position through normal lag and on stopping, defers to the host on large drift/seating/falling, and is excluded from snapshot easing")

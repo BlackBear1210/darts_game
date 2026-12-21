@@ -9,7 +9,7 @@ rem Usage: darty_launch.cmd showcase ^| flow ^| cards ^| game ^| editor ^| where
 rem   showcase = art showcase  (art/showcase/showcase.tscn, Astra design)
 rem   flow     = flow preview  (game/flow_preview/flow_preview.tscn, cards)
 rem   cards    = card round    (game/card_round/card_round.tscn, 2026-10-28 plan)
-rem   game     = main game F5  (app/main.tscn, developer mode + 3 bots)
+rem   game     = main game F5  (app/boot.tscn then main.tscn, developer mode + 3 bots)
 rem   editor   = open the project in the Godot editor
 rem   where    = print which Godot and project folder will be used
 rem Godot path: set the GODOT environment variable to override the search.

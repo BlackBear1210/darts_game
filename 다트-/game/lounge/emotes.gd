@@ -179,6 +179,9 @@ func show_emote(peer: int, index: int) -> void:
 	var actor: PlayerView = game.actors.get(peer)
 	if actor == null or index < 0 or index >= EmoteArt.COUNT + MotionEmotes.COUNT:
 		return
+	# 벌칙 · 축하 무대에서는 말풍선이 주인공을 가린다.
+	if game.finale_stage != null and game.finale_stage.live:
+		return
 	if index >= EmoteArt.COUNT:
 		var motion_index: int = index - EmoteArt.COUNT
 		actor.play_emote(motion_index)
@@ -203,7 +206,7 @@ func show_emote(peer: int, index: int) -> void:
 	bubble.side = BUBBLE_SIDE
 	# 캐릭터와 같은 레이어 → 그 사람 본인 화면에서는 안 보인다(본인 것은 화면 아래에 크게 보인다).
 	bubble.layer_mask = 1 << (actor.identity.seat + 1)
-	actor.add_child(bubble)
+	actor.bubble_holder().add_child(bubble)
 	# 시연(F6) 높이 2.78 m·머리 위 2.4 m 는 F5 화면에서 위 가운데 라운드 표시에 가려졌다 → 머리 옆으로 내린다.
 	bubble.position.y = BUBBLE_HEIGHT
 

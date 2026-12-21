@@ -1,5 +1,6 @@
 extends RefCounted
 ## 개인 표시 설정은 방 규칙과 분리한다. 화면 효과를 꺼도 점수·스턴 판정은 바뀌지 않는다.
+const Mixer = preload("res://art/audio/sfx_mixer.gd")
 static var master: float = 0.8
 static var music: float = 0.5
 ## 소품·장난 효과음(병 깨짐·통통 튐·음식 철퍽 — 라운지 소품). 예전 이름 "상호작용 효과음"이라 저장 키는 sfx 그대로다.
@@ -188,6 +189,8 @@ static func apply_audio() -> void:
 		var index: int = ensure_bus(pair[0])
 		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(float(pair[1]), 0.0001)))
 		AudioServer.set_bus_mute(index, float(pair[1]) <= 0.0)
+	ensure_bus(Mixer.VOICE_BUS)
+	Mixer.apply(ensure_bus(BUS_MUSIC), BUS_GAME, game_sfx > 0.0)
 
 
 ## 재생기에 걸 버스 이름. 아직 없으면(설정을 읽기 전 · 시험 도구) Master 로 낸다 — 없는 이름을 걸면 Godot 가 경고를 찍는다.

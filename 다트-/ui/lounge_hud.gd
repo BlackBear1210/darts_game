@@ -537,6 +537,9 @@ func _build_result() -> void:
 
 func _process(delta: float) -> void:
 	if game == null or game.session == null: return
+	# 마무리 무대(벌칙 · 축하)가 도는 동안에는 무대 글자만 보인다.
+	_root.visible = game.controller.state.phase != MatchState.Phase.FINALE
+	if not _root.visible: return
 	_time += delta
 	var extent := get_viewport().get_visible_rect().size
 	var ratio: float = Preferences.ui_scale
@@ -920,6 +923,8 @@ func _update_prompt() -> void:
 	# 벌칙으로 과녁판에 묶인 동안에는 A·D 가 판을 돌리는 방향이다(2026-11-23).
 	if game.strapped_id == game.controller.local_peer_id:
 		pairs = [["A / D", "판 돌리는 방향 바꾸기"], ["✦", "머리 −%d · 몸통 −%d 토큰" % [PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]]]
+	# 마무리 무대의 마지막 장면이 결과 창 뒤에 남아 있는 동안에는 내 몸으로 할 수 있는 일이 없다.
+	if game.finale_stage != null and game.finale_stage.live: pairs = []
 	# 행동 후보는 실행 가능한 순서다. 충전 중에는 고정 문구와 충전 막대만 갱신한다.
 	if game.throw_input.charging and not stunned:
 		pairs = [["놓기", "다트 발사"], ["우클릭", "취소"]]
@@ -992,27 +997,25 @@ func _update_ready(room: RoomState, waiting: bool) -> void:
 
 func _update_result() -> void:
 	var state: MatchState = game.controller.state
-	var players: Array[MatchPlayer] = state.players.duplicate()
-	var countdown: bool = game.controller.room_settings.win_mode == 2
-	players.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.score < b.score if countdown else a.score > b.score)
+	var rows: Array[Dictionary] = state.ranking()
 	var key := PackedStringArray()
-	for player in players: key.append("%s|%.1f|%d|%d" % [player.display_name, player.score, player.punish_hits, player.punish_tokens])
+	for row: Dictionary in rows:
+		var each: MatchPlayer = row.player
+		key.append("%s|%.1f|%d|%d" % [each.display_name, each.score, each.punish_hits, each.punish_tokens])
 	key.append("%d|%d" % [PlayerWallet.tokens, game.token_change])
 	var joined := ",".join(key)
 	if joined == _result_key: return
 	_result_key = joined
 	for child in _result_rows.get_children():
 		child.queue_free()
-	var rank: int = 1
-	for index in range(players.size()):
-		if index > 0 and players[index].score != players[index - 1].score: rank = index + 1
-		var player: MatchPlayer = players[index]
+	for row: Dictionary in rows:
+		var rank: int = row.rank
+		var player: MatchPlayer = row.player
 		var line: HBoxContainer = ScoreList.row(player, rank == 1, player.peer_id == game.controller.local_peer_id, "%d위" % rank, 44.0)
 		# 토큰(2026-11-23): 점수 오른쪽에 이번 판 변화. 벌칙에 묶였던 사람은 맞은 횟수도 같이 적는다.
-		var punished: bool = player.peer_id == state.punish_target
-		var change: int = PlayerWallet.match_reward(rank, punished, player.punish_tokens)
+		var change: int = PlayerWallet.match_reward(rank, player.peer_id == state.punished_id(), player.punish_tokens)
 		var text: String = "%+d토큰" % change
-		if punished:
+		if player.peer_id == state.punish_target:
 			text = "벌칙 %d대(머리 %d)  %+d토큰" % [player.punish_hits, player.punish_heads, change]
 		var tag := Style.hud_label(line, text, 19, Style.PINK if change < 0 else Style.MINT)
 		tag.custom_minimum_size.x = 150

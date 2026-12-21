@@ -283,7 +283,7 @@ func land() -> void:
 	if _dynamite != null:
 		# 제때 던진 다이너마이트는 과녁에서 작게 터지고 사라진다(점수는 그대로).
 		BurstFx.spawn(get_tree().current_scene if get_tree().current_scene != null else get_tree().root, "sparks", _dynamite.global_position, Vector3.UP)
-		Sfx.play_at(get_tree().root, "pop", _dynamite.global_position, -4.0, 0.8)
+		Sfx.play_at(get_tree().root, "boom", _dynamite.global_position, -8.0, 1.5)
 		_dynamite.hide()
 		_dynamite = null
 	set_process(_spinner != null or not _fire.is_empty())

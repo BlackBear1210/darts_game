@@ -7,8 +7,6 @@ extends RefCounted
 
 ## 더블 링 바깥 반지름(표준 규격 170mm). 판정 좌표 반지름 1 에 해당한다.
 const SCORING_RADIUS: float = 0.170
-## 숫자 띠·검은 뒤판까지 포함한 판 전체 반지름.
-const BACKING_RADIUS: float = 0.2255
 ## 바닥에서 불(정중앙)까지 높이 — 표준 1.73m.
 const CENTER_HEIGHT: float = 1.73
 ## 다트판 앞면에서 투척선(Oche)까지 거리 — 표준 2.37m.

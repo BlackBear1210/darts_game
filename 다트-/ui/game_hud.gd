@@ -252,7 +252,7 @@ func ranking_text() -> String:
 	for row: Dictionary in state.ranking():
 		var player: MatchPlayer = row.player
 		var punished: bool = player.peer_id == state.punish_target
-		var tokens: int = PlayerWallet.match_reward(int(row.rank), punished, player.punish_tokens)
+		var tokens: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punished_id(), player.punish_tokens)
 		var tail: String = "벌칙 %d대(머리 %d) · 토큰 %+d" % [player.punish_hits, player.punish_heads, tokens] if punished else "토큰 %+d" % tokens
 		lines.append("%d위  %s  %.1f점  ·  %s" % [int(row.rank), player.display_name, player.score, tail])
 	lines.append("")

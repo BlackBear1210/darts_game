@@ -67,7 +67,6 @@ const SEATS: Array[Vector3] = [Vector3(-1.75, 0, 4.4), Vector3(0, 0, 6.15), Vect
 const SEAT_START_YAW := {1: -90.0, 2: -90.0, 3: -120.0, 4: -90.0}
 ## 2026-11-30 사용자 요청: 1m 는 의자에 거의 붙어야 해서 잘 안 앉아졌다 → 2m.
 const SEAT_DISTANCE: float = 2.0
-const RAISED_HEIGHT: float = 1.6
 
 ## 도면의 럼주통. 큰 통 4개는 다트 홀 네 귀퉁이(둘은 투척 구역 안), 작은 통은 그 곁이다.
 ## 2026-10-31 늦은 밤: 다트 홀이 양옆으로 0.6m 넓어져 벽과의 거리를 유지하려고 통도 0.6m 바깥으로 옮겼다.
@@ -173,8 +172,6 @@ const PubColors = preload("res://art/pub/pub_colors.gd")
 ## 앞면은 과녁 면보다 0.12m 뒤라서 다트 판정(과녁 평면 통과)을 가로막지 않는다 — 판 밖으로 빗나간 다트만 몸체에 박힌다.
 ## 뒤는 과녁 벽까지 막는다(머신 뒤 틈으로 들어가 끼이지 않게).
 const MACHINE_WIDTH: float = DartMachine.HALF_WIDTH * 2.0
-const MACHINE_HEIGHT: float = DartMachine.HEIGHT
-const MACHINE_FACE_GAP: float = -DartMachine.FACE_Z
 ## 사람(PlayerView 충돌 마스크 1|4)만 부딪히는 충돌 층 값. 다트·소품·이름표 광선(층 1·2)은 지나간다.
 const PLAYER_ONLY_LAYER: int = 4
 ## 머신 위에 올라서지 못하게 하는 사람 전용 벽의 노드 이름(머신이 선 바닥 칸 + 앞 MACHINE_KEEP_OUT 만 덮는다 — 레인·투척선은 막지 않는다).
@@ -516,6 +513,7 @@ func _prepare_pub() -> void:
 	if shelf != null:
 		shelf.get_parent().remove_child(shelf)
 		shelf.free()
+	_mark_stage_lamp(pub)
 	# 점수는 사람별 점수판(ScoreWall)이 맡는다 → 생성기가 써 둔 분필 글씨를 지워 같은 자리에 둘이 겹치지 않게 한다.
 	set_chalk_scores("")
 	# 화면 없는 시험(--headless)에서는 그리지 않으므로 묶는 시간만 아낀다.
@@ -526,6 +524,15 @@ func _prepare_pub() -> void:
 		else: StaticBatch.optimize(pub)
 		# 다트머신·방 소품까지 한 번에 본다(그림자 조명은 Pub/Lights 아래에 있다).
 		trim_shadow_casters(self)
+
+
+## 다트 홀 가운데에 매달린 등을 묶기에서 뺀다 → 경기 마무리 무대가 숨길 수 있다(StaticBatch.STAGE_LAMP).
+func _mark_stage_lamp(pub: Node3D) -> void:
+	var lights := pub.get_node_or_null("Lights")
+	for lamp: Node in lights.get_children() if lights != null else []:
+		var bulb := lamp.get_node_or_null("PendantLight") as Node3D
+		if str(lamp.name).begins_with("Pendant") and bulb != null and is_zero_approx(bulb.position.x) and bulb.position.z < 0.0:
+			lamp.add_to_group(StaticBatch.STAGE_LAMP)
 
 
 ## 그림자를 만들지 않는 메시는 그림자 패스에서 뺀다(2026-11-24 저사양 최적화).

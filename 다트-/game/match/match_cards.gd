@@ -253,13 +253,18 @@ func _use(seat: int, type: int, value: int) -> Dictionary:
 	if not duplicate_reason(type, modifiers(peers[target]), peers[seat]).is_empty():
 		return {}
 	# 몸에 닿아야 하는 카드(속박 · 끌어당기기 · 태클 · 카드 던지기)는 닿지 않으면 손에 남는다.
-	if bool(Catalog.card(type).get("aim", false)) and controller.card_world.is_valid() \
-			and not bool(controller.card_world.call("can_hit", {"peer_id": peers[seat], "target": peers[target], "kind": str(Catalog.card(type).effect)})):
+	if not _in_reach(type, peers[seat], peers[target]):
 		return {}
 	# 지뢰는 앞에 심을 빈 바닥이 없으면 손에 남는다.
 	if str(Catalog.card(type).effect) == "mine" and controller.card_world.is_valid() and not bool(controller.card_world.call("can_plant", {"peer_id": peers[seat]})):
 		return {}
 	return rules.use(seat, target, controller._now())
+
+
+## 몸에 닿아야 하는 카드가 지금 그 사람에게 닿는가(거리 · 벽). 다른 카드와 화면 없는 규칙 시험은 언제나 참.
+func _in_reach(type: int, caster: int, target: int) -> bool:
+	return not bool(Catalog.card(type).get("aim", false)) or not controller.card_world.is_valid() \
+		or bool(controller.card_world.call("can_hit", {"peer_id": caster, "target": target, "kind": str(Catalog.card(type).effect)}))
 
 
 ## 화면 안내와 방장 검증이 같은 중복 조건을 쓴다. 거절해도 손패는 소모하지 않는다.
@@ -405,12 +410,14 @@ func _bot_card(player: MatchPlayer, targets: Array) -> int:
 	for index in range(player.hand.size()):
 		var type: int = player.hand[index]
 		if int(Catalog.card(type).target) not in targets: continue
-		# 봇이 고르지 않는 것: 몸에 닿아야 하는 카드(봇은 사람을 겨누지 않는다), 지금 쓸 수 없는 카드, 남의 차례의 재도전(이미 던졌으면 헛되다).
+		# 봇이 고르지 않는 것: 지금 쓸 수 없는 카드, 남의 차례의 재도전(이미 던졌으면 헛되다), 몸에 닿아야 하는데 닿지 않는 카드.
+		# 2026-12-21: 전에는 겨누는 카드(카드 던지기 · 속박 · 끌어당기기 · 태클)를 아예 고르지 않아 혼자 하면 그 카드가 쓰이는 모습을 볼 수 없었다.
 		# 무효는 따로 고른다(_bot_nullify — 나에게 남이 건 효과가 있을 때만).
-		if bool(Catalog.card(type).get("aim", false)) or str(Catalog.card(type).effect) == "nullify": continue
+		if str(Catalog.card(type).effect) == "nullify": continue
 		if str(Catalog.card(type).effect) == "retry" and player != controller.state.active_player(): continue
 		var target: int = default_target(type, player.peer_id)
 		if not Actions.context_problem(type, player.peer_id, controller.state, target).is_empty(): continue
+		if not _in_reach(type, player.peer_id, target): continue
 		if duplicate_reason(type, modifiers(target), player.peer_id).is_empty():
 			found.append(index)
 	return found[_random.randi_range(0, found.size() - 1)] if not found.is_empty() else -1

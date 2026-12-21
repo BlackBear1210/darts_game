@@ -393,15 +393,6 @@ func clear_pins() -> void:
 	_pins.clear()
 
 
-func sight_center() -> Vector3:
-	return _spin.global_position
-
-
-func sight_radius() -> float:
-	var travel := BoardChaos.split_travel(_shape)
-	return (BoardChaos.PRINT_RADIUS + travel) * _spin.global_basis.x.length() * BoardLayout.RADIUS
-
-
 func _build_bulls() -> void:
 	for name in ["OuterBull", "InnerBull"]:
 		var old: Node = _spin.get_node_or_null(name)

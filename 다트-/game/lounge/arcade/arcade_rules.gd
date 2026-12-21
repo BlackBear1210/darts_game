@@ -55,7 +55,6 @@ const CAPSULE_EFFECTS: Array = [["bighead", 3], ["ink", 3], ["dizzy", 2], ["conf
 const EFFECT_TEXT := {"bighead": "왕머리!", "ink": "먹물 뿜!", "dizzy": "빙글빙글", "confetti": "축하 폭죽", "blank": "꽝!"}
 
 # ───── 농구 오락기(당구대 자리, 앞 = -Z · 골대는 안쪽 +Z) ─────
-const HOOP_AT := Vector3(11.15, 0.0, 4.07)
 const HOOP_RING := Vector3(11.15, 2.05, 4.92)
 const HOOP_RADIUS: float = 0.21
 const HOOP_BUTTON := Vector3(11.15, 1.0, 2.76)

@@ -1,3 +1,19 @@
+# 2026-12-21 · 벌칙 · 축하 막, 효과음, 첫 화면 속도, 정리 (dev_1)
+
+- **편집기가 열려 있었다면 프로젝트를 닫았다가 다시 연다.** 첫 장면이 `app/boot.tscn` 으로 바뀌었다. `boot.gd` 에 `preload` 를 더하면 그만큼 첫 화면이 늦어진다.
+- **경기 끝은 `MatchController.finale`(`finale_host.gd`)이 맡는다.** `FINISHED` 로 바로 가지 않고 `FINALE` 을 거친다. 새 코드에서 "경기가 끝났나"를 볼 때 두 단계를 다 생각할 것. 과녁 묶기만 예전처럼 `punish_target` + 다트 단계다(아래 2026-11-23 항목은 그 벌칙 이야기).
+- **벌칙을 더하려면** `finale_rules.gd PENALTIES` 한 줄 + `acts/이름.gd` 한 파일. 빼려면 표에서 한 줄만 지운다. 움직임은 `play(t, delta)` 의 t(막이 시작되고 흐른 초)만 보고 정한다 → 프레임 수가 달라도 같은 순간에 같은 장면.
+- **누가 도중에 나가면** 무대가 남은 사람으로 막을 다시 차린다(`finale_stage.gd _drop_missing` → `_raise`). 결과 화면 뒤에서 마지막 장면이 이어지는 동안에도 확인한다. 파이 던지기만 `leave()` 에서 그 사람만 뺀다.
+- **소품을 바꾸려면** `art/props/finale/<이름>.res` 를 같은 이름으로 바꿔 넣는다. 원점 · 방향은 `docs/ASSET_REGISTER.md` "마무리 소품 모델" 표. 메시 표면 이름이 마감 번호(0 무광 ~ 4 쇠)다.
+- **천장 등을 옮기면** `game/table/table.gd _mark_stage_lamp`(x = 0, z < 0 인 등을 무대 등으로 본다)가 여전히 맞는지 본다.
+- 무대 배우는 `PlayerView.lend_body` 로 빌린 경기 몸이다. 막이 끝나면 `return_body` 가 되돌린다. 몸을 직접 옮기는 새 기능은 `phase == FINALE` 에서 쉬어야 한다.
+- 꼴찌 한 명 = `state.punished_id()`(예전 `punish_target` 을 직접 보던 곳). 단체 벌칙이면 0 이고 토큰은 순위대로 받는다.
+- **효과음을 더하려면** `sfx_table.gd` 한 줄. 짧은 소리는 wav, 1초가 넘으면 ogg. `art/audio/<이름>.ogg` 를 넣으면 그 소리만 쓴다(들어 보며 바꾸기 쉽다).
+- 트윈은 움직일 노드에 붙인다(`card.create_tween()`). `docs/개발_주의사항_렉과_핑.md` 10~13번이 이번에 더한 규칙이다.
+- 이름을 글자로 이어 부르는 함수(`_build_*` · `_move_*` · `_act_*`)는 검색에 안 걸려도 쓰인다. 지우지 말 것. 음료 캔 메시 `soda_can_0~3` 도 `"soda_can_%d"` 로 부른다.
+
+---
+
 # 2026-12-20 · 바닥 지뢰 (dev_1)
 
 - **지뢰는 다트판이 아니라 바닥에 있다.** 깔린 것은 `MatchState.mines`(`{"id", "at", "by"}`) 하나가 기준이고 스냅샷에 실린다. 그림은 `game/match/floor_mines.gd _reconcile` 이 그 목록에 맞춰 만들고 지운다 → 지우려면 목록에서만 빼면 된다(무효 · 경기 끝이 그렇게 한다).

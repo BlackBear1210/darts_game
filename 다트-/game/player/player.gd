@@ -472,6 +472,55 @@ func get_up() -> void:
 	if _speaker != null: _speaker.position = Vector3(0, SPEAKER_HEIGHT, 0)
 
 
+## [2026-12-21] 경기 마무리 무대(game/match/finale/finale_actor.gd)가 보이는 몸을 빌려 간다. 복사본을 새로 만들지 않으므로
+## 옷 입히기로 화면이 멈추지 않는다. 빌려준 동안 이 노드는 몸을 움직이지 않는다 — 자리 · 충돌 · 판정은 그대로 방장 계산이다.
+func lend_body() -> void:
+	get_up()
+	_rig.tackle.stop()
+	_place_tackle_body()
+	_rig.card.stop()
+	_rig.stop_emote()
+	_muscle.stop()
+	_rig.charge = 0.0
+	_rig.drinking = 0.0
+	_rig.lean = 0.0
+	_rig.head_tilt = 0.0
+	_rig.head_scale = 1.0
+	_rig.carrying_dart = false
+	_rig.cheering = false
+	_rig.standing_at_attention = false
+	_rig.move_direction = Vector2(0.0, -1.0)
+	_model.top_level = true
+	set_process(false)
+
+
+## 감정 말풍선을 붙일 곳. 몸이 무대에 나가 있으면 그 몸을 따라간다.
+func bubble_holder() -> Node3D:
+	return _model if _model.top_level else self
+
+
+## 빌려준 몸을 한 프레임 움직인다. 걸려 있던 카드 효과의 소품도 여기서 스르르 걷힌다.
+func drive_lent_body(delta: float, pace: float) -> void:
+	if fallen:
+		return
+	_rig.card.effects = identity.card_effects
+	_rig.animate(delta, pace, CharacterMotion.Posture.STAND, false, 0.0, false)
+	if _props != null:
+		_props.advance(delta)
+
+
+func return_body() -> void:
+	get_up()
+	_rig.card.director = Callable()
+	_rig.card.finisher = Callable()
+	_rig.stop_emote()
+	_model.top_level = false
+	_model.transform = Transform3D(Basis.from_scale(Vector3.ONE * body_scale), Vector3.ZERO)
+	_body_yaw = INF
+	_shown_at = Vector3.INF
+	set_process(true)
+
+
 ## 쓰러진 몸 가운데(골반). 안 쓰러졌으면 허리 높이. 1인칭 카메라가 쓰러진 동안 이곳을 내려다본다.
 func fallen_center() -> Vector3:
 	if fallen and _ragdoll != null and is_instance_valid(_ragdoll):

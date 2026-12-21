@@ -195,21 +195,6 @@ func clear_used() -> void:
 	used.clear()
 
 
-## 방해 성공 보상 카드: 예약 칸에 금빛으로 떨어진다(이번 라운드 한정).
-func give_reward(seat: int, reserve_index: int, card_type: int) -> void:
-	var slot: int = CardHandRules.HAND_LIMIT + reserve_index
-	var card := CardView.new()
-	add_child(card)
-	card.set_type(card_type)
-	card.show_face(true)
-	var rest: Transform3D = slot_transform(seat, slot)
-	card.transform = Transform3D(rest.basis, rest.origin + Vector3.UP * 0.45)
-	card.set_glow(0.8, Color("ffcf4a"))
-	slots[seat][slot] = card
-	var tween := create_tween()
-	tween.tween_property(card, "position", rest.origin, 0.45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-
-
 ## 라운드 끝: 예약 칸의 라운드 한정 카드가 사라진다. 다른 보상 카드는 앞 칸으로 당긴다.
 func clear_rewards() -> void:
 	for seat in range(slots.size()):

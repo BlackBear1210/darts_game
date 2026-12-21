@@ -176,7 +176,9 @@ static func _speed(host: Node) -> float:
 
 ## 카드를 to 로 옮긴다. arc 만큼 위로 포물선을 그리고 가는 동안 방향이 따라 돈다.
 static func move(host: Node, card: Node3D, to: Transform3D, duration: float, delay: float = 0.0, arc: float = 0.0) -> Tween:
-	var tween := host.create_tween()
+	# 카드에 묶는다: 연출 도중 카드가 지워지면(다음 단계로 넘어감) 트윈도 함께 사라진다.
+	# host 에 묶으면 지워진 카드마다 엔진이 오류를 찍고, 그 줄들을 쓰느라 화면이 0.15초 멈췄다(2026-12-21).
+	var tween := card.create_tween()
 	tween.set_speed_scale(_speed(host))
 	if delay > 0.0:
 		tween.tween_interval(delay)
@@ -201,7 +203,9 @@ static func move(host: Node, card: Node3D, to: Transform3D, duration: float, del
 
 ## 카드를 제자리에서 뒤집는다(Body 만 돈다). 도는 동안 살짝 떠오른다.
 static func flip(host: Node, card: Node3D, up: bool, duration: float, delay: float = 0.0) -> Tween:
-	var tween := host.create_tween()
+	# 카드에 묶는다: 연출 도중 카드가 지워지면(다음 단계로 넘어감) 트윈도 함께 사라진다.
+	# host 에 묶으면 지워진 카드마다 엔진이 오류를 찍고, 그 줄들을 쓰느라 화면이 0.15초 멈췄다(2026-12-21).
+	var tween := card.create_tween()
 	tween.set_speed_scale(_speed(host))
 	if delay > 0.0:
 		tween.tween_interval(delay)

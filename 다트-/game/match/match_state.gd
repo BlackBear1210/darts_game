@@ -3,7 +3,8 @@ extends RefCounted
 ## 방장이 확정해 모든 화면에 보내는 경기 상태 스냅샷(단계·라운드·차례·남은 발수·참가자).
 
 ## TABLE(라운드 사이 테이블 집합)은 기존 숫자 값이 바뀌지 않게 맨 뒤에 둔다. 시험과 저장 결과가 2=AIMING, 6=FINISHED 를 쓴다.
-enum Phase { WAITING, PREPARING, AIMING, FLIGHT, SETTLING, CARDS, FINISHED, TABLE }
+## FINALE(2026-12-21) = 경기 끝 벌칙 · 축하 막(game/match/finale). 끝나면 FINISHED(결과 화면)로 간다.
+enum Phase { WAITING, PREPARING, AIMING, FLIGHT, SETTLING, CARDS, FINISHED, TABLE, FINALE }
 
 var match_id: int = 0
 var revision: int = 0
@@ -32,6 +33,25 @@ var lower_wins: bool = false
 ## [2026-12-20] 바닥에 깔린 지뢰: {"id": 번호, "at": 바닥 자리(월드), "by": 심은 사람 peer ID}. 밟을 때까지 라운드가 바뀌어도 남는다.
 ## 심기 · 밟기 · 그림은 game/match/floor_mines.gd, 지우는 때는 무효(MatchCards._wipe_board)와 경기 끝(MatchController).
 var mines: Array[Dictionary] = []
+## [2026-12-21] 경기 마무리: {stage, act, cheer, losers, winners, seed, skips}. 비어 있으면 마무리가 없는 경기다.
+## 방장이 단계가 바뀔 때만 보낸다(FinaleHost). 흐른 시간은 남은 시간(remaining_seconds)으로 센다.
+var finale: Dictionary = {}
+
+
+## 순위 보상을 못 받고 벌칙 토큰만 정산하는 사람 = 혼자 꼴찌로 뽑힌 사람. 단체 벌칙이나 벌칙 없는 경기는 0.
+func punished_id() -> int:
+	if punish_target != 0:
+		return punish_target
+	var losers: Array = finale.get("losers", [])
+	return int(losers[0]) if losers.size() == 1 else 0
+
+
+func names_of(ids: Array) -> Array[String]:
+	var names: Array[String] = []
+	for id: int in ids:
+		var player: MatchPlayer = find_player(id)
+		if player != null: names.append(player.display_name)
+	return names
 
 
 func active_player() -> MatchPlayer:
@@ -74,6 +94,7 @@ func to_snapshot() -> Dictionary:
 		"punish_spin": punish_spin, "punish_dir": punish_dir, "lower_wins": lower_wins}
 	# 깔린 지뢰가 있을 때만 싣는다(docs/개발_주의사항_렉과_핑.md — 기본값은 빼고 보낸다).
 	if not mines.is_empty(): data["mines"] = mines
+	if not finale.is_empty(): data["finale"] = finale
 	return data
 
 
@@ -94,5 +115,6 @@ static func from_snapshot(data: Dictionary) -> MatchState:
 	state.lower_wins = bool(data.get("lower_wins", false))
 	state.feed.assign(data.get("feed", []))
 	state.mines.assign(data.get("mines", []))
+	state.finale = data.get("finale", {})
 	for player: Dictionary in data.players: state.players.append(MatchPlayer.from_snapshot(player))
 	return state

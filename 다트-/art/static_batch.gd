@@ -26,6 +26,9 @@ const NO_BATCH_NAMES: Array[String] = ["Bell", "WallPoster", "Service", "SmokeFx
 ## "Seat" = 자리 매트·바닥 자리 표시·스툴·자리 글자(2026-11-07): 방 인원수에 따라 TableView.show_seats 가 숨기므로
 ## 묶여 버리면 원본을 숨겨도 묶음 메시에 그대로 남는다.
 const NO_BATCH_PREFIXES: Array[String] = ["Seat"]
+## 이 그룹에 든 묶음(아래 전부)도 묶지 않는다. 이름에 번호가 붙어 이름으로 고르기 어려운 것에 쓴다.
+## "stage_lamp"(2026-12-21) = 다트 홀 가운데 매달린 등. 경기 마무리 무대(game/match/finale/finale_stage.gd)가 카메라를 가리지 않게 잠깐 숨긴다.
+const STAGE_LAMP := &"stage_lamp"
 ## 라운드하우스 GLB(2026-11-08 Codex 묶음 1 v2·2·3) 아래는 통째로 묶지 않는다.
 ## 이 묶기는 정점·법선만 옮기고 UV·탄젠트·면별 재질을 버려서, 텍스처·노멀맵이 사라진다. 오락기 화면(Screen)처럼
 ## 대마다 다른 재질을 덮는 부품, 투명 유리·캡슐도 있어 따로 둔다. 묶기를 지원하려면 UV·탄젠트·면 재질·투명도 보존 검증이 먼저다.
@@ -160,7 +163,7 @@ static func _batch_group(root: Node3D, group: Dictionary, container: Node3D, bat
 static func collect(node: Node, root: Node3D, groups: Dictionary) -> void:
 	if node != root and (node.name == "Dartboard" or node.scene_file_path.contains("/characters/") or node.scene_file_path.begins_with(ROUNDHOUSE_DIR)):
 		return
-	if str(node.name) in NO_BATCH_NAMES:
+	if str(node.name) in NO_BATCH_NAMES or node.is_in_group(STAGE_LAMP):
 		return
 	for prefix in NO_BATCH_PREFIXES:
 		if str(node.name).begins_with(prefix):

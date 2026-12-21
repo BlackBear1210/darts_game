@@ -98,7 +98,7 @@ static func _box(edge: Color, width: float, glow: Color, glow_size: int) -> Styl
 func _process(delta: float) -> void:
 	_time += delta
 	# 정전 동안에는 누가 누구인지 모르게 이름표를 모두 감춘다(2026-12-19, GameView.lights_out).
-	visible = game != null and game.is_visible_in_tree() and not game.lights_out
+	visible = game != null and game.is_visible_in_tree() and not game.lights_out and not (game.finale_stage != null and game.finale_stage.live)
 	if not visible:
 		return
 	var camera: Camera3D = get_viewport().get_camera_3d()

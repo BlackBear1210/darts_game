@@ -17,7 +17,6 @@ const SUIT_RED := Color("9a2f24")
 const SUIT_GREEN := Color("17604b")
 const SUIT_PLUM := Color("7c4260")
 const SUIT_NAVY := Color("2d4a72")
-const PARCHMENT := Color("efe8d8")
 
 
 ## 그리기용 StyleBox. 테마(Style.theme)와 버튼별 덮어쓰기에 그대로 넣는다.
@@ -212,30 +211,3 @@ class Octagon extends Control:
 		var outer := points.duplicate()
 		outer.append(points[0])
 		draw_polyline(outer, fill.darkened(0.35), 1.0, true)
-
-
-## 다트판 겹링 띠(빨강·초록이 번갈아 · 가운데 불스아이). 페이지 제목 아래 밑줄로 쓴다.
-class RingStripe extends Control:
-	var segments: int = 20
-
-	func _init(width: float = 380.0) -> void:
-		custom_minimum_size = Vector2(width, 16)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var red := Color("9a2f24")
-		var green := Color("17604b")
-		var middle := size.x * 0.5
-		var band_top := size.y * 0.5 - 3.0
-		var each := (size.x - 40.0) / segments
-		for index in range(segments):
-			var x := index * each + (40.0 if index * 2 >= segments else 0.0)
-			# 가운데에서 멀어질수록 옅어진다(띠가 양 끝에서 사라지듯).
-			var fade := 1.0 - absf((x + each * 0.5) - middle) / middle
-			var color := red if index % 2 == 0 else green
-			draw_rect(Rect2(x + 1.0, band_top, each - 2.0, 6.0), Color(color, 0.3 + 0.7 * fade))
-		# 불스아이: 초록 고리 + 크림 선 + 빨간 점.
-		var center := Vector2(middle, size.y * 0.5)
-		draw_circle(center, 7.5, green)
-		draw_circle(center, 6.0, Color("efe8d8"), false, 1.0, true)
-		draw_circle(center, 3.2, red)

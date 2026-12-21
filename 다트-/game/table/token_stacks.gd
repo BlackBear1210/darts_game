@@ -116,12 +116,6 @@ func set_pile_owner(seat: int, display_name: String) -> void:
 		pile.owner_tag.text = text
 
 
-## 이름표 글(시험·촬영용).
-func owner_tag_text(seat: int) -> String:
-	var pile: Pile = _piles.get(seat)
-	return pile.owner_tag.text if pile != null else ""
-
-
 ## 나간 사람 자리의 더미를 치운다.
 func remove_seat(seat: int) -> void:
 	var pile: Pile = _piles.get(seat)
@@ -129,12 +123,6 @@ func remove_seat(seat: int) -> void:
 		return
 	pile.root.queue_free()
 	_piles.erase(seat)
-
-
-## 화면에 보이는 개수(시험·촬영용).
-func shown_count(seat: int) -> int:
-	var pile: Pile = _piles.get(seat)
-	return pile.count if pile != null else 0
 
 
 func _process(delta: float) -> void:

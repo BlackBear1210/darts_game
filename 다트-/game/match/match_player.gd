@@ -32,22 +32,10 @@ var pending_slot: int = -1
 var card_effects: Dictionary = {}
 
 
-func score_hit(base_score: float) -> float:
-	return base_score * multiplier + bonus if base_score > 0 else 0
-
-
 func clear_effects() -> void:
 	layout.reset()
 	bonus = 0
 	multiplier = 1
-
-
-func effects_text() -> String:
-	var effects := PackedStringArray()
-	if multiplier != 1: effects.append("×%d" % multiplier)
-	if bonus != 0: effects.append("+%d" % bonus)
-	if layout.numbers != BoardLayout.DEFAULT_NUMBERS: effects.append("점수 섞임")
-	return " · ".join(effects) if not effects.is_empty() else "기본 과녁"
 
 
 ## [2026-12-04 렉·핑 규칙 3·4] 숫자 배치는 board_values 안에도 그대로 들어 있어 따로 보내지 않고(사람당 −172바이트),

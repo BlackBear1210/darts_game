@@ -336,15 +336,6 @@ static func panel_box(fill: Color, radius: int = 18, margin: int = 30) -> StyleB
 	return style
 
 
-## 설정 묶음 카드: 파치먼트 면 + 아주 옅은 브론즈 선. 안의 글자는 CARD_INK.
-static func section_box() -> StyleBoxFlat:
-	var style := flat(CREAM, Color(BRONZE, 0.45), 1, 10, 16, 10)
-	style.shadow_color = Color(Color.BLACK, 0.18)
-	style.shadow_size = 4
-	style.shadow_offset = Vector2(0, 2)
-	return style
-
-
 ## 그림자 없는 평평한 상자(입력칸·목록·막대).
 static func flat(fill: Color, edge: Color, border: int = 1, radius: int = 8, margin: int = 8,
 		vertical_margin: int = -1) -> StyleBoxFlat:

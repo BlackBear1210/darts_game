@@ -106,7 +106,6 @@ static var _meshes: Dictionary = {}
 ## 재질(키 → Material). 같은 캐릭터·같은 면은 모든 선수가 한 재질을 같이 쓴다(같은 것끼리 한 번에 그려진다).
 static var _materials: Dictionary = {}
 static var _parts_material: StandardMaterial3D
-static var _head_material: StandardMaterial3D
 ## 미리 만들기 줄(prewarm_step). [캐릭터, 파츠] 순서.
 static var _prewarm_queue: Array = []
 static var _prewarm_base: Dictionary = {}
@@ -253,6 +252,13 @@ static func _mesh_key(id: String, part_name: String, base: ArrayMesh) -> String:
 ## (2026-11-28 실측: 모델을 모두 지운 뒤 다시 만들면 옷 메시·스킨이 새 객체라 객체 번호 키로는 입힐 때마다 메시를 또 만들었다.)
 static func _resource_key(resource: Resource) -> String:
 	return resource.resource_path if resource.resource_path != "" else str(resource.get_instance_id())
+
+
+## 게임을 끌 때 일꾼 스레드가 하던 일을 마저 기다린다(app/asset_warmup.gd finish).
+static func finish_prewarm() -> void:
+	if _prewarm_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_prewarm_task)
+		_prewarm_task = -1
 
 
 ## 타이틀 화면에서 매 프레임 부른다(app/asset_warmup.gd). 남은 일이 있으면 true.

@@ -214,16 +214,6 @@ func mark_used(style: int) -> Tween:
 	return tween
 
 
-## 사용 표시를 지우고 원래 앞면으로(시험·재사용용).
-func clear_mark() -> void:
-	mark_style = -1
-	for child in body.get_children():
-		if child not in [_face, _back, _glow, _edge, _contact_shadow]:
-			child.queue_free()
-	if type >= 0:
-		set_type(type)
-
-
 ## 손에서 쓴 카드: 살짝 커졌다가 사라진다.
 func vanish(duration: float = 0.35) -> void:
 	var tween := create_tween().set_parallel(true)

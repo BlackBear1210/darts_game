@@ -10,6 +10,8 @@ signal dart_redirected(data: Dictionary)
 ## [2026-12-17 고친 뒤] 누가 카드를 썼다(모든 화면). {caster, target, type, text} — target 0 = 사람이 아님(모두 · 판 초기화).
 ## 화면이 카드가 대상에게 날아가 꽂히는 연출과 "하린 → 지우 · 딸꾹질!" 알림을 띄운다(ui/turn_hud.gd).
 signal card_played(data: Dictionary)
+## [2026-12-21] 마무리 막에서 누가 파이를 던졌거나 몸을 피했다(모든 화면). {what, by, value} — FinaleStage 가 그린다.
+signal finale_event(data: Dictionary)
 
 ## [2026-12-17 고친 뒤 — 플레이테스트 설문 · 바탕화면 고칠것_12가지] 예전 결정을 바꾼 것들. 팀 결정 전까지 여기 한 곳에서 되돌린다.
 ## 남의 차례에 다트 던지기(2026-11-15 "라운드당 다트"). false = 던지는 사람만 좌클릭으로 다트를 던진다
@@ -58,6 +60,8 @@ var knock_down: Callable
 var card_world: Callable
 var developer_enabled: bool = false
 var card_test_active: bool = false
+## 경기 끝 벌칙 · 축하 진행(방장만 쓴다).
+var finale := FinaleHost.new(self)
 var notice: String = ""
 var _turn_end: float = 0.0
 var _phase_end: float = 0.0
@@ -107,6 +111,7 @@ const PUNISH_TOTAL_DARTS: int = 6
 const PUNISH_SPIN_SPEED: float = 2.0
 const PUNISH_SPIN_ACCEL: float = 4.0
 const BoardVictim = preload("res://game/board/board_victim.gd")
+const FinaleHost = preload("res://game/match/finale/finale_host.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 ## 다트에 이만큼 맞으면 쓰러진다(줄 끊긴 인형). 횟수는 라운드마다 0 으로 돌아간다(2026-11-15 사용자 요청 "2번 맞으면").
 const DART_HITS_TO_FALL: int = 2
@@ -207,6 +212,28 @@ func announce_card(data: Dictionary) -> void:
 	card_played.emit(data)
 
 
+## [방장] 마무리 막의 사건을 모든 화면에 알린다(FinaleHost).
+func announce_finale(data: Dictionary) -> void:
+	data["match_id"] = state.match_id
+	if session != null:
+		session.receive_game_event.rpc("finale", data)
+	finale_event.emit(data)
+
+
+## [방장] 마무리 단계의 남은 시간을 줄인다(파이가 일찍 떨어졌을 때). 각 화면은 남은 시간으로 시계를 맞추므로 저절로 따라온다.
+func hurry_finale(seconds: float) -> void:
+	_phase_end = _now() + seconds
+	_publish()
+
+
+## 마무리 막에 끼어들기: "skip" · "throw"(노리는 자리) · "dodge"(x = −1 · 0 · 1). 손님은 방장에게 부탁한다.
+func request_finale(what: String, value: Vector2 = Vector2.ZERO) -> void:
+	if multiplayer.is_server() or session == null:
+		finale.request(local_peer_id, what, value)
+	else:
+		session.request_game_action.rpc_id(1, "finale", [state.match_id, what, value])
+
+
 func remaining_seconds() -> float:
 	if multiplayer.is_server():
 		return maxf(0, (_turn_end if state.phase == MatchState.Phase.AIMING else _phase_end) - _now())
@@ -239,6 +266,8 @@ func _receive_action(sender: int, action: String, payload: Array) -> void:
 		restart()
 	if action == "punish_spin" and payload.size() == 2 and payload[0] == state.match_id and payload[1] is int:
 		_accept_punish_spin(sender, payload[1])
+	if action == "finale" and payload.size() == 3 and payload[0] == state.match_id and payload[1] is String and payload[2] is Vector2:
+		finale.request(sender, payload[1], payload[2])
 	if action == "throw" and payload.size() == 5:
 		if payload[0] is int and payload[1] is int and payload[2] is int and payload[3] is Vector2 and (payload[4] is float or payload[4] is int):
 			_accept_throw(sender, payload[0], payload[1], payload[2], payload[3], payload[4])
@@ -253,6 +282,8 @@ func _receive_event(kind: String, data: Dictionary) -> void:
 		_play_redirect(data)
 	elif kind == "card" and int(data.get("match_id", -1)) == state.match_id:
 		card_played.emit(data)
+	elif kind == "finale" and int(data.get("match_id", -1)) == state.match_id:
+		finale_event.emit(data)
 
 
 func _accept_throw(sender: int, match_id: int, turn_id: int, request_id: int, aim: Vector2, charge: float) -> void:
@@ -561,6 +592,10 @@ func _process(delta: float) -> void:
 		MatchState.Phase.CARDS:
 			if _now() >= _phase_end:
 				_begin_turn()
+		MatchState.Phase.FINALE:
+			finale.tick()
+			if _now() >= _phase_end:
+				finale.advance()
 
 
 ## 라운드의 다트가 시작되기 전 카드 나눠 주기(2026-10-28 사용자 요청).
@@ -736,7 +771,7 @@ func _land_dart() -> void:
 	# 몸으로 받기 보상(RoundRules.disrupt → give_points)으로 막은 사람이 목표 점수에 닿거나 카운트다운 0 을 맞혔다.
 	if cards != null and bool(cards.rules.finished): won = true
 	if won:
-		_begin_punish()
+		finale.begin(true)
 		return
 	if state.darts_left > 0 and _now() < _turn_end:
 		_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
@@ -776,7 +811,7 @@ func _advance_turn() -> void:
 		# 차례 바꾸기 카드로 섞인 순서는 라운드가 끝나면 자리 순서로 돌아간다.
 		state.players.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.seat < b.seat)
 		if state.round_number >= config.rounds:
-			_begin_punish()
+			finale.begin(false)
 			return
 		state.round_number += 1
 		_begin_table()
@@ -784,20 +819,33 @@ func _advance_turn() -> void:
 	_begin_turn()
 
 
-## 경기 끝 벌칙 시작(2026-11-23 사용자 요청). 꼴찌를 점수 과녁판에 묶고 판을 돌린다 → 나머지가 거기에 던진다.
+## 과녁 묶기 벌칙 시작(2026-11-23 사용자 요청). 꼴찌를 점수 과녁판에 묶고 판을 돌린다 → 나머지가 거기에 던진다.
 ## 벌칙을 끈 방·혼자 하는 방은 그냥 끝낸다. 다트 단계를 그대로 쓰므로 차례·시간 제한·봇 투척이 평소와 같다.
-func _begin_punish() -> void:
-	var loser: MatchPlayer = _punish_loser()
+## [2026-12-21] 경기 끝에는 FinaleHost 가 벌칙을 뽑고, 과녁 묶기가 나왔을 때만 loser 를 넣어 부른다.
+func _begin_punish(loser: MatchPlayer = _punish_loser()) -> void:
 	if not room_settings.punishment or loser == null or state.players.size() < 2:
 		_set_phase(MatchState.Phase.FINISHED, 0)
 		return
+	clear_for_finale()
 	state.punish_target = loser.peer_id
-	state.mines.clear()
 	state.punish_angle = 0.0
 	state.punish_spin = 0.0
 	state.punish_dir = 1
 	var throwers: int = state.players.size() - 1
 	var each: int = maxi(2, ceili(float(PUNISH_TOTAL_DARTS) / float(throwers)))
+	for player in state.players:
+		player.darts = 0 if player.peer_id == loser.peer_id else each
+	notice = "벌칙 · 꼴찌 %s 과녁판에 묶였다 — 한 사람 %d발 · 머리 +%d · 몸통 +%d 토큰을 가져온다 (꼴찌는 A·D 로 판을 돌린다)" % [
+		loser.display_name, each, PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]
+	add_feed(feed_entry("dizzy", loser, "꼴찌 · 과녁판에 묶였다"))
+	state.turn_index = -1
+	_advance_punish()
+
+
+## 경기에서 쓰던 것(손패 · 걸린 효과 · 지뢰 · 남은 다트)을 치우고 벌칙 기록을 비운다.
+func clear_for_finale() -> void:
+	state.mines.clear()
+	state.darts_left = 0
 	for player in state.players:
 		player.clear_effects()
 		player.hand.clear()
@@ -807,12 +855,7 @@ func _begin_punish() -> void:
 		player.punish_heads = 0
 		player.punish_tokens = 0
 		player.speed_scale = 1.0
-		player.darts = 0 if player.peer_id == loser.peer_id else each
-	notice = "벌칙 · 꼴찌 %s 과녁판에 묶였다 — 한 사람 %d발 · 머리 +%d · 몸통 +%d 토큰을 가져온다 (꼴찌는 A·D 로 판을 돌린다)" % [
-		loser.display_name, each, PlayerWallet.PUNISH_HEAD, PlayerWallet.PUNISH_BODY]
-	add_feed(feed_entry("dizzy", loser, "꼴찌 · 과녁판에 묶였다"))
-	state.turn_index = -1
-	_advance_punish()
+		player.darts = 0
 
 
 ## 벌칙 회전을 한 프레임 굴린다. 방장과 손님이 같은 식으로 굴리고, 방장이 보내는 스냅샷이 틈틈이 다시 맞춘다.
@@ -858,7 +901,10 @@ func _advance_punish() -> void:
 		if victim != null:
 			notice = "벌칙 끝 · %s 가 %d대 맞았다(머리 %d) · 토큰 %+d" % [victim.display_name, victim.punish_hits,
 				victim.punish_heads, PlayerWallet.match_reward(0, true, victim.punish_tokens)]
-		_set_phase(MatchState.Phase.FINISHED, 0)
+		if state.finale.is_empty():
+			_set_phase(MatchState.Phase.FINISHED, 0)
+		else:
+			finale.after_act()
 		return
 	_begin_turn()
 
@@ -983,6 +1029,10 @@ func sync_roster(room: RoomState) -> void:
 	if state.phase == MatchState.Phase.FINISHED:
 		state.turn_index = mini(state.turn_index, state.players.size() - 1)
 		_publish()
+		return
+	if state.phase == MatchState.Phase.FINALE:
+		state.turn_index = 0
+		finale.drop_missing()
 		return
 	if cards != null:
 		cards.drop_missing()
@@ -1132,6 +1182,7 @@ func restart() -> void:
 	state.punish_angle = 0.0
 	state.punish_spin = 0.0
 	state.punish_dir = 1
+	state.finale = {}
 	state.round_number = 1
 	state.turn_index = 0
 	state.last_hit = {}

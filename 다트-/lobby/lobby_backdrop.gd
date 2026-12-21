@@ -190,6 +190,12 @@ func _try_build() -> bool:
 	return true
 
 
+## 펍을 읽는 도중에 창을 닫으면 마저 읽고 끈다(app/boot.gd _exit_tree 와 같은 까닭).
+func _exit_tree() -> void:
+	if ResourceLoader.load_threaded_get_status(TABLE_PATH) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_get(TABLE_PATH)
+
+
 func _process(delta: float) -> void:
 	# 타이틀이 가려진 동안(경기 중)에는 짓지 않는다 — 짓는 순간의 멈춤이 경기 중에 오지 않게.
 	if not is_visible_in_tree():

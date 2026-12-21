@@ -48,11 +48,6 @@ static func row_card_size(viewport_size: Vector2) -> Vector2:
 	return Vector2(width, width * CardView.SIZE.y / CardView.SIZE.x)
 
 
-## 1인칭 손패 줄의 윗가장자리(화면 y, px). ROW_ARC_RAISE 로 올린 것까지 넣는다. 꺼내 든 카드는 이보다 더 올라온다.
-static func row_top(viewport_size: Vector2) -> float:
-	return HAND_RECT.end.y * viewport_size.y - row_card_size(viewport_size).y * (1.0 + ROW_ARC_RAISE)
-
-
 func configure_screen_row(camera: Camera3D) -> void:
 	row_camera = camera
 	transform = Transform3D.IDENTITY

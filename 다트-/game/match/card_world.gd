@@ -527,8 +527,7 @@ func _play_blast(holder: PlayerView) -> void:
 	var at: Vector3 = game.camera.global_position - game.camera.global_basis.z * 0.75 - game.camera.global_basis.y * 0.10 if mine else holder.hand_at(true)
 	BurstFx.spawn(self, "explosion", at, Vector3.UP * 1.4)
 	BurstFx.spawn(self, "sparks", at, Vector3.UP)
-	Sfx.play_at(self, "crack", at, 5.0, 0.45)
-	Sfx.play_at(self, "pop", at, 3.0, 0.5)
+	Sfx.play_at(self, "boom", at, 0.0, 1.15)
 	holder.hold_card_state("soot", SOOT_SECONDS)
 	holder.play_card_gesture("blasted")
 	if mine: game.show_blast()
@@ -600,14 +599,14 @@ func _tackle_dust(tackler: PlayerView, landing: bool) -> void:
 	var at: Vector3 = tackler.global_position + Vector3.UP * 0.05
 	BurstFx.spawn(self, "cork", at, Vector3.UP * (0.6 if landing else 0.25))
 	if landing:
-		Sfx.play_at(self, "thunk", at, -6.0, 0.5)
+		Sfx.play_at(self, "body", at, -7.0, 0.85)
 
 
 func _tackle_impact(at: Vector3) -> void:
 	BurstFx.spawn(self, "sparks", at, Vector3.UP, TACKLE_COLOR)
 	# 기절 별이 튄다(맞은 사람이 쓰러지는 래그돌은 "player_fall" 이 그린다).
 	BurstFx.spawn(self, "stars", at + Vector3.UP * 0.3, Vector3.UP)
-	Sfx.play_at(self, "thunk", at, 0.0, 0.62)
+	Sfx.play_at(self, "body", at, 1.0, 0.9)
 
 
 func _arrive(kind: String, at: Vector3, victim_id: int, thrower: PlayerView = null) -> void:

@@ -4,7 +4,8 @@ extends Node
 ## 경기 장면(game.tscn)·소품·오락기 모델은 타이틀 화면에서 뒤에서 미리 읽어 붙잡아 둔다(2026-11-17 밤 "실행·나갈 때 렉").
 ## 예전 preload 는 첫 화면이 뜨기 전에 1.2초를 더 기다리게 했다.
 const AssetWarmup = preload("res://app/asset_warmup.gd")
-const HUD_SCENE: PackedScene = preload("res://ui/game_hud.tscn")
+## 경기 화면(GameView) · 경기 HUD(GameHUD)는 여기서 이름을 쓰거나 preload 하지 않는다(2026-12-21 "F5 가 오래 걸린다"):
+## 클래스 이름을 적기만 해도 그 스크립트와 딸린 스크립트 2만 4천 줄을 첫 화면 전에 읽는다. 뒤에서 읽는 AssetWarmup 장면으로만 만든다.
 ## 로딩창(2026-12-03 "렉을 로딩창으로 대체"). 화면이 멈추는 일(펍 짓기 · 경기 장면 만들기 · 첫 그리기)을 덮는다.
 ## 실측(이 PC): 켤 때 펍을 짓는 순간 1.2초 · 방 만들기 0.75초 멈춤. 경기 모델 파일은 펍을 지은 직후 다 읽히고,
 ## 그 뒤 캐릭터 · 효과음 미리 만들기(약 7초)는 멈춤 없이 뒤에서 이어지므로 켤 때 로딩창은 그것까지 기다리지 않는다.
@@ -26,11 +27,14 @@ var front: Control
 var settings_panel: CanvasLayer
 var _account_open: bool = false
 var _lounge_memory: Dictionary = {}
-var _game: GameView
-var _hud: GameHUD
+## 경기 화면(game/game.gd GameView)과 경기 HUD(ui/game_hud.gd GameHUD) — 위 설명 때문에 바탕 형으로 적는다.
+var _game: Node3D
+var _hud: CanvasLayer
 var _loaded_match_id: int = 0
 var _dedicated: bool = false
 var _backend: BackendConnection
+## 켤 때 app/boot.gd 가 먼저 띄워 둔 로딩창 — 붙이기 전에 넘겨받는다. main.tscn 을 바로 열면(시험 · F6) null.
+var boot_screen: LoadingScreen
 ## 지금 덮고 있는 로딩창(없으면 null)과, 방 입장 로딩창이 다 덮여 경기 장면을 만들어도 되는지.
 var _loading: LoadingScreen
 var _loading_covered: bool = false
@@ -144,7 +148,7 @@ func _refresh_screen() -> void:
 		# 경기 장면을 만드는 동안 화면이 멈춘다 → 먼저 로딩창을 덮고, 덮인 화면이 그려진 뒤 다시 이 함수로 온다(_cover_room).
 		if not _covered_for_game():
 			return
-		_game = AssetWarmup.scene(AssetWarmup.GAME_SCENE).instantiate() as GameView
+		_game = AssetWarmup.scene(AssetWarmup.GAME_SCENE).instantiate()
 		_game.name = "Game"
 		add_child(_game)
 		_game.developer_enabled = developer_mode
@@ -166,7 +170,7 @@ func _refresh_screen() -> void:
 			_game.set_process_unhandled_input(false)
 			_game.camera.current = false
 		else:
-			_hud = HUD_SCENE.instantiate() as GameHUD
+			_hud = AssetWarmup.scene(AssetWarmup.HUD_SCENE).instantiate()
 			_hud.name = "GameHUD"
 			add_child(_hud)
 			_hud.leave_requested.connect(session.leave_room)
@@ -296,23 +300,29 @@ func _show_loading(mode: String) -> LoadingScreen:
 	return screen
 
 
-## 켤 때 로딩창: 펍 파일 읽기(0발) → 1발 "펍 짓는 중" → 펍 짓기 · 첫 그리기(멈춤) → 2발 "모델 읽는 중"
-## → 경기 모델 파일 읽기 → 3발 · 걷기. 펍은 1발이 꽂힌 모습이 그려진 다음에 짓는다(lobby_backdrop.gd build_allowed).
+## 켤 때 로딩창: 게임 스크립트 읽기 → 1발 "펍 여는 중"(app/boot.gd) → 펍 파일 읽기 → 2발 "펍 짓는 중" → 펍 짓기 · 첫 그리기(멈춤)
+## → 3발(그동안 경기 파일을 마저 읽는다) → 걷기. 펍은 2발이 꽂힌 모습이 그려진 다음에 짓는다(lobby_backdrop.gd build_allowed).
 ## 개발자 --quick-test 처럼 경기가 먼저 열리면 펍(타이틀 배경)은 안 기다린다. 늦어도 BOOT_LOADING_LIMIT 에 걷는다.
 func _boot_loading(backdrop: Node) -> void:
-	var screen := _show_loading("boot")
+	var screen := boot_screen
+	if screen == null:
+		screen = _show_loading("boot")
+	else:
+		screen.reparent(self)
 	_loading = screen
 	var deadline: int = Time.get_ticks_msec() + roundi(BOOT_LOADING_LIMIT * 1000.0)
+	screen.reach(1)
 	if backdrop != null and not backdrop.call("is_built"):
 		backdrop.set("build_allowed", false)
 		await _wait_until(func() -> bool: return backdrop.call("is_loaded") or _game != null, deadline)
-		await _landed_on_screen(screen, 1)
+		await _landed_on_screen(screen, 2)
 		backdrop.set("build_allowed", true)
 		await _wait_until(func() -> bool: return backdrop.call("is_built") or _game != null, deadline)
-		# 지은 프레임과 다음 첫 그리기가 멈춤이다 — 지나간 뒤 2발을 던진다(간격은 로딩창이 보이는 시간으로 센다).
+		# 지은 프레임과 다음 첫 그리기가 멈춤이다 — 지나간 뒤 3발을 던진다(간격은 로딩창이 보이는 시간으로 센다).
 		await get_tree().process_frame
 		await get_tree().process_frame
-	screen.reach(2)
+	# 마지막 발이 날아가 꽂히는 1.3초 동안 경기 파일 읽기가 뒤에서 끝난다 — 다 읽은 뒤에 던지면 그만큼 더 기다린다.
+	screen.reach(3)
 	await _wait_until(func() -> bool: return (_warmup_started and AssetWarmup.files_left() == 0) or _game != null, deadline)
 	if _loading == screen:
 		_lift_loading()
@@ -381,6 +391,10 @@ func _drop_room_loading() -> void:
 ## 뒤에서 읽던 모델이 다 오면 붙잡아 두고, 남은 게 없으면 이 프레임 처리를 끈다.
 func _process(_delta: float) -> void:
 	set_process(AssetWarmup.poll(self))
+
+
+func _exit_tree() -> void:
+	AssetWarmup.finish()
 
 
 func _input(event: InputEvent) -> void:

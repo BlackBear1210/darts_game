@@ -38,8 +38,6 @@ static func trim() -> StandardMaterial3D:
 static func green() -> StandardMaterial3D:
 	return MeshKit.material("ForestPanel", "24483e")
 
-static func inset_green() -> StandardMaterial3D:
-	return MeshKit.material("InsetGreen", "1d3b34")
 
 static func brass() -> StandardMaterial3D:
 	return MeshKit.material("AgedBrass", "c4a566", 0.65)
@@ -119,37 +117,6 @@ static func pendant(parent: Node3D, pos: Vector3, ceiling_y: float, energy := 0.
 	return light
 
 
-## 벽등(벽에 붙은 작은 등). facing = 벽에서 방 쪽으로 향하는 방향(예: Vector3.BACK).
-static func sconce(parent: Node3D, pos: Vector3, facing: Vector3, energy := 0.35) -> void:
-	MeshKit.box(parent, "SconcePlate", Vector3(0.14, 0.24, 0.14) * (Vector3.ONE - facing.abs() * 0.8), pos, brass())
-	MeshKit.cylinder(parent, "SconceShade", 0.11, 0.16, pos + facing * 0.13 + Vector3(0, 0.05, 0), green(), 8, 0.06)
-	MeshKit.sphere(parent, "SconceBulb", 0.05, pos + facing * 0.13 - Vector3(0, 0.02, 0), warm_glow())
-	var light := OmniLight3D.new()
-	light.name = "SconceLight"
-	light.position = pos + facing * 0.3
-	light.light_color = Color("ffc98c")
-	light.light_energy = energy
-	light.omni_range = 3.2
-	parent.add_child(light, true)
-
-
-## 놋쇠 기둥 하나(받침·기둥·꼭지). 높이 약 0.95m.
-static func stanchion(parent: Node3D, pos: Vector3) -> void:
-	MeshKit.cylinder(parent, "StanchionBase", 0.14, 0.04, pos + Vector3(0, 0.02, 0), brass())
-	MeshKit.cylinder(parent, "Stanchion", 0.025, 0.87, pos + Vector3(0, 0.455, 0), brass())
-	MeshKit.sphere(parent, "Finial", 0.055, pos + Vector3(0, 0.92, 0), brass())
-
-
-## 두 기둥 사이에 처진 빨간 로프. a·b 는 기둥 바닥 위치. sag = 가운데가 처지는 정도(m).
-static func rope_between(parent: Node3D, a: Vector3, b: Vector3, sag := 0.17) -> void:
-	for j in range(8):
-		var t := float(j) / 8
-		var u := float(j + 1) / 8
-		var p := a.lerp(b, t) + Vector3(0, 0.89 - sin(t * PI) * sag, 0)
-		var q := a.lerp(b, u) + Vector3(0, 0.89 - sin(u * PI) * sag, 0)
-		MeshKit.rod(parent, "VelvetRope", p, q, 0.022, rope())
-
-
 ## 밤 창문(사진 없이 도형만). 벽에 붙일 때 rot_y 로 방향을 돌린다(뒷벽 = 0).
 static func window(parent: Node3D, pos: Vector3, rot_y := 0.0) -> Node3D:
 	var w := Node3D.new()
@@ -174,38 +141,3 @@ static func plant(parent: Node3D, pos: Vector3) -> void:
 		MeshKit.rod(parent, "PlantStem", pos + Vector3(0, 0.4, 0), pos + Vector3(cos(a) * 0.4, 1.1 + (i % 3) * 0.17, sin(a) * 0.4), 0.025, green())
 		var leaf := MeshKit.sphere(parent, "PlantLeaf", 0.2, pos + Vector3(cos(a) * 0.38, 1.15 + (i % 3) * 0.17, sin(a) * 0.38), MeshKit.material("Leaf", "456f4e"), Vector3(0.5, 1.7, 0.25))
 		leaf.rotation = Vector3(0.3, a, 0.45)
-
-
-## 병 선반(라벨 없는 병 3단). 벽에 붙일 때 rot_y 로 돌린다. width = 선반 길이(m).
-static func bottle_shelf(parent: Node3D, pos: Vector3, rot_y: float, width := 4.2) -> Node3D:
-	var shelf := Node3D.new()
-	shelf.name = "BottleLibrary"
-	parent.add_child(shelf, true)
-	shelf.position = pos
-	shelf.rotation.y = rot_y
-	MeshKit.box(shelf, "ShelfBack", Vector3(width, 2.2, 0.12), Vector3(0, 2.2, 0), trim())
-	for y: float in [1.25, 1.93, 2.61, 3.29]:
-		MeshKit.box(shelf, "Shelf", Vector3(width + 0.2, 0.07, 0.34), Vector3(0, y, 0.12), wood())
-		MeshKit.box(shelf, "ShelfLight", Vector3(width - 0.2, 0.018, 0.02), Vector3(0, y - 0.045, 0.24), warm_glow())
-	var count := int(width / 0.365) - 1
-	for row in range(3):
-		for j in range(count):
-			var x := -0.365 * (count - 1) / 2.0 + j * 0.365
-			var y := 1.30 + row * 0.68
-			# 2026-10-31 밤: RG Poly 병(코르크 마개·라벨 모양 2종 × 4색)을 먼저 쓴다. 0.21m → 1.5배 = 원래 병 높이(약 0.32m).
-			# 몇 칸은 비우거나 병조림 단지를 섞어 "줄 맞춘 도형" 느낌을 줄인다.
-			var pick: int = (j * 7 + row * 3) % 11
-			if pick == 4:
-				continue
-			# 선반 판 윗면 = y - 0.015 (판 가운데 y - 0.05, 두께 0.07).
-			var spot := Vector3(x + (0.04 if pick % 3 == 0 else -0.03), y - 0.015, 0.14)
-			var bottle := asset(shelf, "jar" if pick == 7 else "shelf_bottle_%d" % ((j + row) % 4), spot,
-				0.4 * (pick % 5) - 0.8, Vector3.ONE * (0.85 if pick == 7 else 1.5))
-			if bottle != null:
-				continue
-			var col: String = ["3c695b", "af7948", "516a77", "7b4641"][(j + row) % 4]
-			var mat := MeshKit.material("Bottle_" + str((j + row) % 4), col, 0.15)
-			MeshKit.cylinder(shelf, "Bottle", 0.067, 0.26, Vector3(x, y + 0.13, 0.14), mat, 8, 0.052)
-			MeshKit.cylinder(shelf, "BottleNeck", 0.028, 0.12, Vector3(x, y + 0.32, 0.14), mat, 8)
-			MeshKit.box(shelf, "BlankLabel", Vector3(0.075, 0.09, 0.008), Vector3(x, y + 0.15, 0.202), cream())
-	return shelf

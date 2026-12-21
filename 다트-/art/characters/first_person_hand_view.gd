@@ -229,13 +229,6 @@ func _move_shoulder(at: Vector3) -> void:
 	model.position = at - model.basis * _joint_model
 
 
-## 조정값을 바꾼 뒤 부른다.
-func retune() -> void:
-	if _rig == null: return
-	_place_model()
-	_last_key = []
-
-
 func _resize() -> void:
 	var screen_size: Vector2 = get_viewport().get_visible_rect().size
 	var pixels: Vector2 = get_viewport().get_texture().get_size()

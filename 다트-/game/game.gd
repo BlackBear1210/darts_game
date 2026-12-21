@@ -57,6 +57,8 @@ const DartMachine = preload("res://art/dart_machine/dart_machine.gd")
 ## 테이블 위 토큰 코인 더미(2026-11-28 사용자 요청 "자기 원형 테이블에 황금 코인이 쌓여 가게 · 서로 얼마나 있는지 보이게").
 ## 지갑(PlayerWallet)은 각자 기계에 있어서, 각 화면이 자기 개수를 방장에게 알리고 방장이 모두의 개수를 다시 보낸다(_send_tokens).
 const TokenStacks = preload("res://game/table/token_stacks.gd")
+## 경기 끝 벌칙 · 축하를 보여 주는 무대(2026-12-21). 화면이 있을 때만 만든다.
+const FinaleStage = preload("res://game/match/finale/finale_stage.gd")
 ## 남에게 보이는 토큰 개수의 범위(이 밖의 값은 잘라서 보인다 — 잘못된 값이 와도 코인을 수만 개 만들지 않는다).
 const TOKEN_SHOW_LIMIT: int = 9999
 ## 벌칙으로 묶였을 때 보는 자리(2026-11-25). 레인 왼쪽 옆, 과녁보다 조금 앞·위에서 판을 본다 —
@@ -82,6 +84,9 @@ const BOT_WINDUP: float = 0.7
 ## 손님이 자기 예측을 믿을 최대 어긋남(m). 걷는 동안 스냅샷은 왕복 지연만큼 과거라 늘 뒤처져 온다
 ## (걷기 PlayerView.SPEED 3.8m/s × 왕복 0.2초 ≈ 0.76m). 이보다 벌어지면 예측이 틀린 것이다.
 const PREDICT_TRUST: float = 0.9
+## 가만히 선 지 이만큼(초) 지났으면 방장의 지난 스냅샷도 다 왔다. 그래도 자리가 다르면 스냅샷마다 이 비율로 다가간다(_settle_drift).
+const SETTLE_AFTER: float = 0.5
+const SETTLE_STEP: float = 0.25
 const INPUT_TIMEOUT: float = 0.35
 const MOUSE_SENSITIVITY: float = 0.0025
 ## 수전증 카드: 조준점이 흔들린 만큼 1인칭 손이 따라 떨리는 크기(px, 화면 높이 923 기준).
@@ -162,6 +167,7 @@ var turn_toast: CanvasLayer
 ## 화면이 없는 서버·검사에서는 만들지 않는다(null). 판정은 예전 그대로 can_throw_from 이 한다.
 const OcheWarning = preload("res://game/throwing/oche_warning.gd")
 var oche_warning: Node3D
+var finale_stage: FinaleStage
 ## 이번 프레임에 "내 차례인데 내가 선을 넘었다"인가(HUD 충전 막대를 회색으로 — ui/lounge_hud.gd 가 읽는다).
 var _oche_over_me: bool = false
 ## [2026-11-29 요청 ②] 머리 위 화면 이름표(알약 판 + 자리 모양 + 차례 다트) · NPC 말풍선. 화면이 있을 때만 만든다.
@@ -186,6 +192,8 @@ var _score_popups_ready: bool = false
 var _sequence: int = 0
 var _motion_sequence: int = 0
 var _last_motion_sequence: int = -1
+## [손님] 걷는 조작을 놓은 뒤 지난 시간(초).
+var _still_for: float = 0.0
 var _send_elapsed: float = 0
 var _yaw: float = 0
 var _pitch: float = 0
@@ -322,6 +330,11 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		light_panel.name = "LightPanel"
 		light_panel.dial = light_dial
 		add_child(light_panel)
+		finale_stage = FinaleStage.new()
+		finale_stage.name = "FinaleStage"
+		finale_stage.game = self
+		add_child(finale_stage)
+		controller.finale_event.connect(finale_stage.receive)
 	for player in controller.state.players:
 		var view := PLAYER_SCENE.instantiate() as PlayerView
 		view.name = "Player_%d" % player.peer_id
@@ -595,6 +608,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 꾸미기 방이 열려 있으면 펍 조작(F·T·Tab·Enter·클릭)은 모두 쉰다 — 방 화면이 자기 입력을 받는다.
 	if wardrobe_open():
 		return
+	# 경기 마무리(벌칙 · 축하) 중에는 건너뛰기 · 던지기만 받는다.
+	if finale_stage != null and finale_stage.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	# T 감정표현 피자판이 먼저 받는다(열려 있으면 마우스 클릭·Esc 도 피자판 것).
 	if emotes != null and emotes.handle(event):
 		get_viewport().set_input_as_handled()
@@ -760,6 +777,8 @@ func _predict_local(delta: float) -> void:
 		return
 	mine.predicted = true
 	var controls: Dictionary = {} if _frozen(controller.local_peer_id) else _controls.get(controller.local_peer_id, {})
+	# 쓰러져 있던 시간은 세지 않는다 — 막 일어났을 때 늦게 온 방장의 옛 자리로 끌려가지 않게.
+	_still_for = _still_for + delta if (controls.get("move", Vector2.ZERO) as Vector2).is_zero_approx() and not mine.fallen else 0.0
 	mine.simulate(delta, controls)
 	if _controls.has(controller.local_peer_id):
 		_controls[controller.local_peer_id]["jump"] = false
@@ -866,6 +885,7 @@ func _receive_motion(match_id: int, sequence: int, poses: Array) -> void:
 		var actor := actors[id] as PlayerView
 		if id == controller.local_peer_id and not multiplayer.is_server() and _trusts_prediction(actor, pose):
 			actor.keep_predicted_motion(pose)
+			_settle_drift(actor, pose)
 		else:
 			actor.apply_motion(pose)
 
@@ -878,6 +898,16 @@ func _trusts_prediction(actor: PlayerView, pose: Dictionary) -> bool:
 		return false
 	# 이속 증가 카드로 빨라진 만큼 스냅샷도 더 뒤처져 온다.
 	return actor.position.distance_to(pose.position as Vector3) <= PREDICT_TRUST * maxf(1.0, float(actor.identity.card_effects.get("move_scale", 1.0)))
+
+
+## 나도 방장 쪽 나도 멈춰 섰는데 자리가 다르면(걷는 사이 어느 한쪽이 끊겼다) 방장 자리로 스르르 다가간다.
+## 2026-12-21 전용 서버 시험에서 0.8m 어긋난 채 그대로 남았다 — 다트와 투척선 판정은 방장이 아는 자리로 하므로
+## 내 눈에는 선 뒤인데 못 던지거나 다트가 옆에서 나간다. 위아래는 건드리지 않는다(제자리 점프를 끌어내리지 않게).
+func _settle_drift(actor: PlayerView, pose: Dictionary) -> void:
+	if _still_for < SETTLE_AFTER or (pose.velocity as Vector3).length() > 0.05:
+		return
+	var gap: Vector3 = (pose.position as Vector3) - actor.position
+	actor.position += Vector3(gap.x, 0.0, gap.z) * SETTLE_STEP
 
 
 func request_seat() -> void:
@@ -903,7 +933,7 @@ func _receive_action(sender: int, action: String, payload: Array) -> void:
 func _wardrobe_blocked(local: PlayerView) -> bool:
 	var state := controller.state
 	var own_turn: bool = state.active_player() != null and state.active_player().peer_id == controller.local_peer_id
-	return local.fallen or local.seated or state.phase in [MatchState.Phase.TABLE, MatchState.Phase.FINISHED] \
+	return local.fallen or local.seated or state.phase in [MatchState.Phase.TABLE, MatchState.Phase.FINISHED, MatchState.Phase.FINALE] \
 		or (own_turn and state.phase == MatchState.Phase.AIMING)
 
 
@@ -1351,6 +1381,12 @@ func _process(delta: float) -> void:
 		if current != null:
 			table.board.show_layout(current.layout)
 	_show_chaos(delta)
+	# 마무리 무대가 켜져 있으면 화면은 무대 카메라가 맡는다 → 조준과 1인칭 손을 쉬게 하고 나머지는 하지 않는다.
+	if finale_stage != null and finale_stage.live:
+		throw_input.enabled = false
+		_animate_hand(delta, false)
+		_free_mouse_at_result(state)
+		return
 	# 구역 카드를 든 동안: 조준한 칸 → 직접 고른 칸(LoungeHud.shown_sector, 2026-11-28 조준해서 고르기).
 	var marked_sector: int = lounge_hud.shown_sector(local.identity) if lounge_hud != null else -1
 	# 이미 쓴 지목 카드(구역 지목 = 무작위 · 더블 오어 낫싱)가 노리는 칸 — 모두의 화면에 보인다.
@@ -1406,6 +1442,11 @@ func _process(delta: float) -> void:
 		actor.on_turn = active != null and actor.identity.peer_id == active.peer_id
 	if throw_input.enabled:
 		throw_input.aim = throw_input.aim_at(throw_input.aim_screen())
+	_free_mouse_at_result(state)
+
+
+## 경기 결과가 뜨면 버튼을 누를 수 있게 마우스를 푼다(한 번만).
+func _free_mouse_at_result(state: MatchState) -> void:
 	if state.phase == MatchState.Phase.FINISHED and not _was_finished:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_was_finished = state.phase == MatchState.Phase.FINISHED
@@ -1456,6 +1497,8 @@ func _apply_state() -> void:
 		_shown_turn = controller.state.turn_id
 		_clear_darts()
 	_sync_punishment()
+	if finale_stage != null:
+		finale_stage.sync(controller.state)
 	_claim_tokens()
 	# 몸으로 막힌 한 발: 모든 화면이 같은 스냅샷을 보고 맞은 사람 머리 위에 별을 띄운다.
 	var hit: Dictionary = controller.state.last_hit
@@ -1468,7 +1511,7 @@ func _apply_state() -> void:
 
 
 ## 다트 머신 표시창 두 개(2026-11-28 사용자 요청). 모든 화면이 같은 스냅샷을 보고 같은 글을 만든다.
-## 윗머리 LED 전광판: 차례 = 던지는 사람 이름만 · 카드 라운드 = 라운드 안내 · 벌칙 = 꼴찌 이름 · 경기 끝 = 1위와 꼴찌.
+## 윗머리 LED 전광판: 차례 = 던지는 사람 이름만 · 카드 라운드 = 라운드 안내 · 과녁 묶기 = 꼴찌 이름 · 다른 벌칙과 축하 = 꺼짐 · 경기 끝 = 1위와 꼴찌.
 ## 아래 창: 차례 = 남은 다트(던질 때마다 하나씩 사라진다) · 그 밖 = 짧은 안내 글.
 func _sync_machine(machine: DartMachine, state: MatchState, shooter: MatchPlayer) -> void:
 	var amber: Color = DartMachine.Pedestal.Marquee.AMBER
@@ -1489,6 +1532,10 @@ func _sync_machine(machine: DartMachine, state: MatchState, shooter: MatchPlayer
 			var gather: String = "테이블로 모여요!" if state.phase == MatchState.Phase.TABLE else "ROUND %d / %d" % [state.round_number, controller.config.rounds]
 			machine.show_banner([{"text": "카드 충전 라운드", "color": amber}, {"text": gather, "color": amber}])
 			machine.show_counter_caption("카드 고르는 중")
+		MatchState.Phase.FINALE:
+			# 이름과 막 제목은 화면 글자(FinaleOverlay)가 전광판 바로 앞에 띄운다 → 뒤에서 같은 말을 하면 글자가 겹쳐 읽기 어렵다.
+			machine.show_banner([])
+			machine.show_counter_caption("축하" if state.finale.get("stage") == "cheer" else "벌칙")
 		MatchState.Phase.FINISHED:
 			var ranking: Array[Dictionary] = state.ranking()
 			var lines: Array[Dictionary] = []
@@ -1585,7 +1632,7 @@ func _claim_tokens() -> void:
 		var player: MatchPlayer = row.player
 		if player.peer_id != controller.local_peer_id:
 			continue
-		token_change = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_tokens)
+		token_change = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punished_id(), player.punish_tokens)
 		PlayerWallet.grant(token_change)
 		_send_tokens("match")
 		return
@@ -1629,7 +1676,7 @@ func _settle_bot_tokens(state: MatchState) -> void:
 		if actor == null or not actor.identity.is_bot:
 			continue
 		var before: int = int(token_counts.get(player.peer_id, _bot_start_tokens(player.peer_id)))
-		var change: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punish_target, player.punish_tokens)
+		var change: int = PlayerWallet.match_reward(int(row.rank), player.peer_id == state.punished_id(), player.punish_tokens)
 		token_counts[player.peer_id] = clampi(before + change, -TOKEN_SHOW_LIMIT, TOKEN_SHOW_LIMIT)
 		reasons[player.peer_id] = "match"
 	if not reasons.is_empty():
@@ -1698,6 +1745,7 @@ func _show_score_popup(hit: Dictionary) -> void:
 		var head: bool = punish_part == "head"
 		ScorePopup.spawn(self, hit.target, float(PlayerWallet.punish_tokens(punish_part)), table.board.global_basis.z, false,
 			"HEADSHOT!" if head else "HIT!", TableView.CEILING_HEIGHT, Color("ff4d6d") if head else Color("ff9a3d"), head)
+		Sfx.play_at(self, "fin_bonk" if head else "fin_squeak", hit.target, 0.0)
 		return
 	var bust: bool = str(hit.get("reason", "")).begins_with("버스트")
 	# 점수를 뺏겼으면(가로채기·반띵) 한마디를 바꿔 "MISS"로 보이지 않게 한다(2026-11-21).
@@ -1706,6 +1754,9 @@ func _show_score_popup(hit: Dictionary) -> void:
 	# 갈라진 과녁의 틈(보조판)에 꽂혔다 → "MISS" 대신 "GAP!"(2026-11-28 사용자 요청 "피자 분리 판정을 확실하게").
 	elif (hit.get("flights", [hit]) as Array).all(func(flight: Dictionary) -> bool: return bool(flight.get("infill_hit", false))): note = "GAP!"
 	ScorePopup.spawn(self, hit.target, float(hit.get("points", 0)), table.board.global_basis.z, bust, note, TableView.CEILING_HEIGHT)
+	# 결과를 눈으로 읽기 전에 귀로 먼저 안다: 버스트 · 큰 점수(별이 튀는 점수와 같은 기준).
+	if bust: Sfx.play(self, "bust", -8.0, 1.0, Preferences.BUS_GAME)
+	elif float(hit.get("points", 0)) >= ScorePopup.BIG_POINTS: Sfx.play(self, "high_score", -8.0, 1.0, Preferences.BUS_GAME)
 
 
 ## [개발자 모드] 나를 투척선 뒤로 옮긴다. 방장이 자리를 소유하므로 방장 화면에서만 뜻이 있다.
@@ -1836,7 +1887,7 @@ func unfreeze_player(peer_id: int) -> void:
 
 func _frozen(peer_id: int) -> bool:
 	# 벌칙으로 과녁판에 묶인 사람은 움직일 수 없다(2026-11-23).
-	if peer_id == strapped_id:
+	if peer_id == strapped_id or controller.state.phase == MatchState.Phase.FINALE:
 		return true
 	if controller._now() < float(_stun_until.get(peer_id, 0.0)):
 		return true
@@ -2072,7 +2123,7 @@ func _play_fall(data: Dictionary) -> void:
 	var launch: bool = bool(data.get("launch", false))
 	actor.fall(data.get("push", Vector3.ZERO), float(data.get("height", 0.0)), launch)
 	if DisplayServer.get_name() != "headless" and not launch:
-		Sfx.play_at(self, "thunk", actor.global_position + Vector3.UP * 0.8, 0.0, 0.7)
+		Sfx.play_at(self, "body", actor.global_position + Vector3.UP * 0.8, 0.0, randf_range(0.9, 1.05))
 
 
 ## 방장이 모두에게 보낸 GameView 이벤트(그냥 던진 다트 · 쓰러짐). 다른 판의 이벤트는 버린다.
@@ -2095,7 +2146,7 @@ func _show_body_hit(victim_id: int, at: Vector3) -> void:
 	var stars := StunStars.new()
 	stars.seconds = MatchController.BODY_STUN_SECONDS
 	actor.add_child(stars)
-	Sfx.play_at(self, "thunk", at, -2.0, 0.82)
+	Sfx.play_at(self, "body", at, -2.0, 1.15)
 
 
 func _local_throw_start(actor: PlayerView, starts: Array[Vector3]) -> Vector3:

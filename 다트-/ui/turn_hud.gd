@@ -19,6 +19,8 @@ const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const EffectIcons = preload("res://ui/effect_icons.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
+const Sfx = preload("res://art/audio/sfx.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 
 const SHOW_SCORES: bool = true
 const FLY_CARDS: bool = true
@@ -274,6 +276,7 @@ func _update_banner(state: MatchState, me_id: int) -> void:
 		_banner_title = "내 차례!" if _banner_mine else "%s 차례" % active.display_name
 		_banner_from = _time
 		_banner_until = _time + BANNER_SECONDS
+		if _banner_mine: Sfx.play(self, "my_turn", -6.0, 1.0, Preferences.BUS_GAME)
 	if _disrupt > 0.0:
 		_banner_until = maxf(_banner_until, _time + 0.45)
 
@@ -288,6 +291,7 @@ func _age(delta: float) -> void:
 	_flights = _flights.filter(func(flight: Dictionary) -> bool: return flight.age < FLY_SECONDS + BURST_SECONDS)
 	for toast: Dictionary in landed:
 		_toasts.append(toast)
+		if toast.mine: Sfx.play(self, "card_hit", -5.0, 1.0, Preferences.BUS_GAME)
 	for toast: Dictionary in _toasts:
 		toast.age += delta
 	_toasts = _toasts.filter(func(toast: Dictionary) -> bool: return toast.age < TOAST_SECONDS)

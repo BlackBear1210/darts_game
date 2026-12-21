@@ -1,8 +1,6 @@
 extends RefCounted
 ## 승인 오른손은 손목에 강체로 스킨되어 있다. 1인칭 복사 메시만 이 쥐기 자세와 원래 펴진 자세 사이를 보간한다.
 
-const SHAPE := &"ThreeFingerGrip"
-const LARGE_SHAPE := &"ThreeFingerGripLarge"
 ## 손바닥 좌표의 엄지·검지·중지 끝마디 보정. 자루 둘레의 서로 다른 세 면에 맞춘다.
 const PAD_OFFSETS: Array[Vector3] = [
 	Vector3(-0.0209, -0.0167, 0.0162), Vector3(0.021865, -0.018622, -0.000214), Vector3(0.013144, 0.005941, 0.006699)]

@@ -256,11 +256,6 @@ func set_card_voice(peer: int, pitch: float, muted: bool) -> void:
 	_card_muted[peer] = muted
 
 
-## 카드로 마이크가 꺼진 사람인가(이름표 마이크 그림이 쓴다).
-func card_muted(peer: int) -> bool:
-	return bool(_card_muted.get(peer, false))
-
-
 func _speaker(peer: int) -> Dictionary:
 	if _speakers.has(peer):
 		return _speakers[peer]

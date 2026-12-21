@@ -668,13 +668,3 @@ func close(_save: bool = true) -> void:
 		return
 	_closing = true
 	_fade_to = 1.0
-
-
-## 화면 없이 바로 닫는다(경기 화면이 사라질 때·시험). closed 를 곧바로 보낸다.
-func close_now() -> void:
-	if not is_inside_tree():
-		return
-	_closing = true
-	set_process(false)
-	closed.emit(look.duplicate())
-	queue_free()

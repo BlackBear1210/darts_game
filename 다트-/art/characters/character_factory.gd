@@ -57,30 +57,6 @@ static func create_bartender() -> Node3D:
 	return root
 
 
-## 1인칭 손(투척 화면 오른쪽 아래). 카메라 자식(Camera/Hand)으로 붙는다: -Z 가 화면 안쪽, 원점 = 손에 든 다트 촉.
-## 주먹(피부색)이 다트 몸통을 아래에서 쥐고, 소매(자리 색)는 오른쪽 아래 화면 밖으로 빠진다.
-## 소매를 카메라 쪽(+Z)으로 곧게 두면 화면을 크게 가리므로 비스듬히(아래·오른쪽) 뺀다. 그림자는 끈다.
-static func create_hand(index: int) -> Node3D:
-	var hand := Node3D.new()
-	hand.name = "FirstPersonHand"
-	var skin := MeshKit.material("M_Skin_" + str(index), SKIN_COLORS[index % SKIN_COLORS.size()])
-	var top := MeshKit.material("M_Top_" + str(index), PlayerLook.hex(index))
-	var parts: Array[MeshInstance3D] = []
-	parts.append(MeshKit.sphere(hand, "Mitten", 0.038, Vector3(0, -0.028, 0.075), skin, Vector3(1.0, 0.9, 1.3)))
-	var thumb := MeshKit.sphere(hand, "Thumb", 0.016, Vector3(-0.03, -0.006, 0.05), skin, Vector3(1, 1, 1.6))
-	thumb.rotation.y = 0.5
-	parts.append(thumb)
-	# 손목 → 팔꿈치 방향: 아래(-Y)·오른쪽(+X)·뒤(+Z). 끝이 카메라 화면 아래 모서리 밖에 있다.
-	var wrist := Vector3(0.012, -0.045, 0.115)
-	var cuff_end := Vector3(0.04, -0.085, 0.17)
-	var elbow := Vector3(0.16, -0.30, 0.40)
-	parts.append(MeshKit.rod(hand, "Cuff", wrist, cuff_end, 0.042, top))
-	parts.append(MeshKit.rod(hand, "Sleeve", cuff_end, elbow, 0.055, top))
-	for part in parts:
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return hand
-
-
 ## 몸 전체를 관절 구조로 조립한다. hair_style: 0 삐죽이 · 1 바가지 · 2 반짝이 · 3 뽀글이 · 4 바텐더(콧수염).
 static func _build(root_name: String, key: int, skin_hex: String, top_hex: String, eye_scale: float, brow_y: float, brow_tilt: float, hair_style: int) -> Node3D:
 	var root := Node3D.new()

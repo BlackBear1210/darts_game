@@ -168,35 +168,51 @@ func _limit_wrist(fore:int,hand:int) -> bool:
 		return true
 	return false
 
+## 이 뼈를 따라 움직이는 면을 감싸는 상자의 점 12개(뼈 좌표).
+## [2026-12-21] 손가락 모양을 붙인 몸(character_prop_grip.gd)은 원래 메시와 점 위치가 같다 → 서 있을 때 잰 원래 메시 값을 쓴다
+## (엄지 쪽 점 몇 개가 다른 뼈에 붙어서 왼팔 상자가 1.5cm 안에서 다를 뿐이다).
+## 전에는 처음 쓰러질 때 새 메시로 여겨 뼈마다 몸 전체를 다시 훑느라 화면이 0.16초 멈췄다. 이제 한 번 훑을 때 모든 뼈를 함께 잰다.
 func _bounds(model:Node3D,bone:int,part:String="Body") -> Array:
-	var mesh:=model.find_child(part,true,false) as MeshInstance3D
-	var key:String=str(mesh.mesh.get_instance_id())+":"+str(bone)
-	if _bounds_cache.has(key):return _bounds_cache[key]
-	var inverse:Transform3D=_rig.get_bone_global_rest(bone).affine_inverse()
-	var lower:=Vector3.INF
-	var upper:=Vector3(-INF,-INF,-INF)
-	var matches := PackedByteArray()
-	for i in range(mesh.skin.get_bind_count()):
-		matches.append(int(_rig.find_bone(Joints.owner_of(str(mesh.skin.get_bind_name(i)))) == bone))
-	for surface in range(mesh.mesh.get_surface_count()):
-		var a:Array=mesh.mesh.surface_get_arrays(surface)
+	var body:=model.find_child(part,true,false) as MeshInstance3D
+	var mesh:Mesh=body.mesh.get_meta(&"grip_source",body.mesh)
+	var key:=mesh.get_instance_id()
+	if not _bounds_cache.has(key):_bounds_cache[key]=_measure(mesh,body.skin)
+	return _bounds_cache[key].get(bone,[])
+
+func _measure(mesh:Mesh,skin:Skin) -> Dictionary:
+	var owners:=PackedInt32Array()
+	var inverses:Dictionary={}
+	var lower:Dictionary={}
+	var upper:Dictionary={}
+	for i in range(skin.get_bind_count()):
+		var bone:int=_rig.find_bone(Joints.owner_of(str(skin.get_bind_name(i))))
+		owners.append(bone)
+		if bone>=0:inverses[bone]=_rig.get_bone_global_rest(bone).affine_inverse()
+	for surface in range(mesh.get_surface_count()):
+		var a:Array=mesh.surface_get_arrays(surface)
 		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var ids:PackedInt32Array=a[Mesh.ARRAY_BONES]
 		var weights:PackedFloat32Array=a[Mesh.ARRAY_WEIGHTS]
 		var influences:int=ids.size()/v.size()
 		for i in range(v.size()):
-			for j in range(influences):
-				var o:int=i*influences+j
-				if weights[o]>0.5 and matches[ids[o]]:
-					var p:Vector3=inverse*v[i]
-					lower=lower.min(p)
-					upper=upper.max(p)
-	var points:Array=[]
-	for x:float in [lower.x,upper.x]:
-		for y:float in [lower.y,(lower.y+upper.y)*0.5,upper.y]:
-			for z:float in [lower.z,upper.z]:points.append(Vector3(x,y,z))
-	_bounds_cache[key]=points
-	return points
+			for o in range(i*influences,(i+1)*influences):
+				if weights[o]<=0.5:continue
+				var bone:int=owners[ids[o]]
+				if bone<0:break
+				var p:Vector3=inverses[bone]*v[i]
+				lower[bone]=p.min(lower.get(bone,p))
+				upper[bone]=p.max(upper.get(bone,p))
+				break
+	var boxes:Dictionary={}
+	for bone:int in lower:
+		var low:Vector3=lower[bone]
+		var high:Vector3=upper[bone]
+		var points:Array=[]
+		for x:float in [low.x,high.x]:
+			for y:float in [low.y,(low.y+high.y)*0.5,high.y]:
+				for z:float in [low.z,high.z]:points.append(Vector3(x,y,z))
+		boxes[bone]=points
+	return boxes
 
 ## 신발에서 이 뼈를 따라 움직이는 점들 가운데 바깥쪽 점(사방 26방향으로 가장 먼 점)만 추린다 — 어떻게 누워도 가장 낮은 점이 이 안에 있다.
 func _outline(model:Node3D,bone:int) -> PackedVector3Array:

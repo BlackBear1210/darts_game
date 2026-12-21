@@ -1,0 +1,108 @@
+extends "res://game/match/finale/finale_act.gd"
+## 샴페인 세례: 나머지가 병을 흔들다 한꺼번에 터뜨린다. 거품에 파묻힌 1등은 거품 수염을 단 할아버지가 되어 나온다.
+
+const PROPS: Array[String] = ["rug", "champagne", "foam", "crown", "foam_beard", "foam_mound"]
+const POP_AT: float = 2.0
+const STOP_AT: float = 4.7
+const WIPE_AT: float = 5.4
+const DROPS: int = 150
+const DROP_LIFE: float = 0.62
+
+var _foam := MultiMeshInstance3D.new()
+var _bottles: Array[Node3D] = []
+var _seeds := PackedFloat32Array()
+var _mounds: Array[MeshInstance3D] = []
+
+
+func enter() -> void:
+	prop("rug", CENTER)
+	for index in range(stars.size()):
+		stars[index].stand(CENTER + Vector3(line_x(index, stars.size(), 0.8), 0.0, 0.0), FACE_CAMERA)
+		stars[index].take_off(["hat"])
+		stars[index].wear("head", Props.make("crown"), Transform3D(Basis(Vector3.BACK, 0.08), Vector3(-0.02, 1.71, -0.01)))
+		_mounds.append(prop("foam_mound", stars[index].position, false))
+	for index in range(crowd.size()):
+		var side: float = -1.0 if index % 2 == 0 else 1.0
+		var at: Vector3 = CENTER + Vector3(side * (1.35 + 0.1 * index), 0.0, 0.45 - 0.75 * floorf(index / 2.0))
+		crowd[index].stand(at, side * PI / 2.0 + side * 0.25)
+		var bottle: MeshInstance3D = Props.make("champagne")
+		# 오른손에 쥐여 준다(손 뼈의 쉬는 자세 좌표).
+		crowd[index].wear("hand.R", bottle, _grip(crowd[index]))
+		_bottles.append(bottle)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = Props.mesh("foam")
+	multi.instance_count = DROPS
+	multi.visible_instance_count = 0
+	_foam.multimesh = multi
+	_foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_foam)
+	for index in range(DROPS * 4):
+		_seeds.append(rng.randf())
+
+
+func _grip(actor: Actor) -> Transform3D:
+	var hand: Transform3D = actor.rig.get_bone_global_rest(actor.rig.find_bone("hand.R"))
+	return Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), hand.origin + Vector3(0.06, -0.03, -0.02))
+
+
+func play(t: float, _delta: float) -> void:
+	var soaked: float = ramp(t, POP_AT + 0.2, STOP_AT)
+	for index in range(stars.size()):
+		stars[index].pose = func(p: RefCounted) -> void:
+			var spray: float = ramp(t, POP_AT, POP_AT + 0.2) * (1.0 - ramp(t, STOP_AT, STOP_AT + 0.3))
+			Poses.cheer(p, t, 0.05, (1.0 - ramp(t, POP_AT - 0.1, POP_AT + 0.1)) + ramp(t, WIPE_AT + 0.7, WIPE_AT + 1.0))
+			# 두 손으로 막아 보지만 소용없다.
+			Poses.hands(p, Vector3(0.20 + 0.05 * sin(t * 19.0), 1.55, -0.42), Vector3(0.20 - 0.05 * sin(t * 19.0), 1.48, -0.42), spray, Poses.OUT)
+			p.head += Vector3(0.22, 0.22 * sin(t * 11.0), 0.0) * spray
+			p.shrug += 0.2 * spray
+			# 얼굴을 훑는다.
+			var wipe: float = bump(t, STOP_AT + 0.2, WIPE_AT + 0.5)
+			p.move_hand(0, Vector3(0.04, 1.56 - 0.24 * ramp(t, WIPE_AT - 0.2, WIPE_AT + 0.2), -0.27), wipe, Poses.OUT)
+		_mounds[index].visible = soaked > 0.02
+		_mounds[index].scale = Vector3(1.0, 1.15, 1.0) * lerpf(0.1, 1.0, soaked) * (1.0 + 0.03 * sin(t * 7.0))
+	for index in range(crowd.size()):
+		var shake_it: float = sin(t * 24.0 + index) * (1.0 - ramp(t, POP_AT - 0.1, POP_AT))
+		crowd[index].pose = func(p: RefCounted) -> void:
+			var over: float = ramp(t, STOP_AT + 0.4, STOP_AT + 0.8)
+			var at := Vector3(0.20, 1.22 + 0.09 * shake_it, -0.42)
+			Poses.hands(p, at, at + Vector3(-0.09, -0.02, 0.04), 1.0 - over, Poses.OUT)
+			p.spine += Vector3(-0.05, 0.0, 0.0)
+			Poses.laugh(p, t + index * 0.5, over)
+	_spray(t)
+	if cue("shake", t, 0.4): sound("fin_shake", CENTER, -7.0)
+	if cue("pop", t, POP_AT):
+		for index in range(maxi(1, crowd.size())):
+			sound("fin_cork", CENTER + Vector3(1.0 - index, 1.2, 0.0), -1.0, 0.95 + 0.08 * index)
+		sound("fin_spray", CENTER, -5.0)
+		sound("fin_cheer", CENTER, -7.0)
+		for bottle: Node3D in _bottles: burst("cork", bottle.global_position)
+		burst("confetti", CENTER + Vector3.UP * 2.2)
+	if cue("beard", t, WIPE_AT):
+		for star: Actor in stars: star.wear("head", Props.make("foam_beard"))
+		sound("fin_pick", CENTER, -7.0, 0.8)
+	if cue("laugh", t, WIPE_AT + 0.3): sound("fin_laugh", CENTER, -7.0)
+	var close: float = ramp(t, STOP_AT, WIPE_AT + 0.2)
+	eye = Vector3(0.5 * sin(t * 0.4), lerpf(1.45, 1.55, close), lerpf(1.9, 0.75, close))
+	look = CENTER + Vector3(0.0, lerpf(1.05, 1.28, close), 0.0)
+	fov = 48.0
+
+
+## 병 주둥이에서 얼굴까지 포물선으로 뿜는 거품. 알갱이 하나는 DROP_LIFE 초마다 다시 나온다.
+func _spray(t: float) -> void:
+	var on: bool = t > POP_AT and t < STOP_AT + DROP_LIFE and not _bottles.is_empty()
+	_foam.multimesh.visible_instance_count = DROPS if on else 0
+	if not on:
+		return
+	for index in range(DROPS):
+		var bottle: Node3D = _bottles[index % _bottles.size()]
+		var phase: float = t / DROP_LIFE + _seeds[index]
+		var gone: float = fposmod(phase, 1.0)
+		var born: float = t - gone * DROP_LIFE
+		var from: Vector3 = bottle.global_transform * Vector3(0.0, 0.24, 0.0)
+		var star: Actor = stars[index % stars.size()]
+		var spread := Vector3(_seeds[index + DROPS] - 0.5, _seeds[index + DROPS * 2] - 0.5, _seeds[index + DROPS * 3] - 0.5)
+		var to: Vector3 = star.global_position + Vector3(0.0, 1.35, 0.0) + spread * Vector3(0.7, 1.1, 0.7)
+		var at: Vector3 = from.lerp(to, gone) + Vector3.UP * (0.34 * sin(PI * gone)) + spread * 0.25 * gone
+		var size: float = lerpf(0.35, 1.5, gone) * (0.6 + 0.8 * _seeds[index]) if born > POP_AT and born < STOP_AT else 0.0
+		_foam.multimesh.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * maxf(size, 0.001)), at))

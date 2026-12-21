@@ -20,6 +20,8 @@ const BurstFx = preload("res://art/fx/burst_fx.gd")
 const LoungeStyle = preload("res://ui/lounge_style.gd")
 
 const LIFE: float = 1.3
+## 별이 튀고 축하 소리가 나는 점수(game.gd _show_score_popup 도 쓴다).
+const BIG_POINTS: float = 40.0
 const POP_TIME: float = 0.28
 const RISE: float = 0.55
 const FADE_TIME: float = 0.35
@@ -62,7 +64,7 @@ static func spawn(parent: Node, at: Vector3, points: float, normal: Vector3, bus
 	if popup.global_position.y + RISE + 0.48 > ceiling:
 		popup.global_position.y = minf(popup.global_position.y, ceiling - 0.48)
 		popup.set("_travel", -RISE)
-	if (points >= 40 or stars) and not bust and DisplayServer.get_name() != "headless":
+	if (points >= BIG_POINTS or stars) and not bust and DisplayServer.get_name() != "headless":
 		BurstFx.spawn(parent, "stars", at + normal.normalized() * 0.05, normal)
 	return popup
 
@@ -84,6 +86,8 @@ func _build(points: float, bust: bool, note: String = "", tint := Color(0, 0, 0,
 	var text: String = number_text(points)
 	if not note.is_empty():
 		word = note
+		# 점수 없이 말만 띄울 때("얼굴 명중!")는 0 을 쓰지 않는다.
+		if is_zero_approx(points): text = ""
 	if tint.a > 0.0:
 		color = tint
 	if bust:

@@ -12,8 +12,6 @@ func _ready() -> void:
 			port = candidate
 			break
 
-func open_player() -> void:
-	if port != 0: OS.shell_open("http://127.0.0.1:%d/player" % port)
 
 func _process(_delta: float) -> void:
 	while server.is_connection_available() and _clients.size() < 8:

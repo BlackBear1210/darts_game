@@ -62,10 +62,6 @@ func show_not_your_turn(who: String, color: Color = Style.CREAM) -> void:
 	_card.visible = true
 
 
-func is_showing() -> bool:
-	return _age >= 0.0
-
-
 func _process(delta: float) -> void:
 	if _age < 0.0:
 		return

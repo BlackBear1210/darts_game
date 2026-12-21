@@ -260,7 +260,7 @@ func _reconcile() -> void:
 		# 심었다는 소식이 상태보다 먼저 올 수 있다 → 한 번이라도 상태에서 본 뒤에 없어져야 걷는다.
 		if there.has(id) or (not bool(entry.seen) and float(entry.age) < 2.0):
 			continue
-		if state.phase != MatchState.Phase.FINISHED and state.punish_target == 0:
+		if not state.phase in [MatchState.Phase.FINISHED, MatchState.Phase.FINALE] and state.punish_target == 0:
 			_puff(entry.at, 6, 0.45, DUST)
 			Sfx.play_at(self, "pop", entry.at, -6.0, 1.3)
 		(entry.node as Node).queue_free()
@@ -378,9 +378,7 @@ func boom(data: Dictionary) -> void:
 	_puff(at, 14, 1.0, SMOKE)
 	_flash(at)
 	_scorch_floor(at)
-	Sfx.play_at(self, "crack", at, 8.0, 0.42)
-	Sfx.play_at(self, "pop", at, 6.0, 0.45)
-	Sfx.play_at(self, "thunk", at, 6.0, 0.5)
+	Sfx.play_at(self, "boom", at, 4.0, 0.95)
 	var peer: int = int(data.get("victim", 0))
 	var victim := game.actors.get(peer) as PlayerView
 	if victim == null:
@@ -407,12 +405,12 @@ func _follow_flights() -> void:
 			BurstFx.spawn(self, "cork", above, Vector3.DOWN * 0.8)
 			BurstFx.spawn(self, "wood", above, Vector3.DOWN * 0.5)
 			BurstFx.spawn(self, "stars", body, Vector3.DOWN)
-			Sfx.play_at(self, "thunk", above, 8.0, 0.55)
+			Sfx.play_at(self, "body", above, 5.0, 0.85)
 			Sfx.play_at(self, "crack", above, 0.0, 0.8)
 		elif stage == Ragdoll.Flight.LANDED:
 			_puff(Vector3(body.x, 0.0, body.z), 10, 0.7, DUST)
 			BurstFx.spawn(self, "stars", body + Vector3.UP * 0.3, Vector3.UP)
-			Sfx.play_at(self, "thunk", body, 5.0, 0.6)
+			Sfx.play_at(self, "body", body, 3.0, 0.8)
 			_flights.erase(peer)
 
 

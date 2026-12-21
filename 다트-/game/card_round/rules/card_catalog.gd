@@ -138,8 +138,8 @@ const CARDS: Array[Dictionary] = [
 	{"id": "random_card", "name": "랜덤 카드", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "random_card", "live": true, "weight": 1.0, "art": "res://art/cards/card_random_card.webp", "big": "?!", "text": "게임 안의 카드 중 지금 쓸 수 있는 무작위 한 장이 바로 발동해요."},
 	# [2026-12-04 요청 ⑦] 태클: 조준 방향으로 몸을 날려 처음 부딪힌 사람을 넘어뜨린다(쓰러짐 = 래그돌 + 기절 PlayerView.FALL_SECONDS).
 	# 던지는 사람도 쓸 수 있다(차례 제한 없음 — 투척선 앞을 몸으로 막는 사람을 치울 수 있다). 앉아 있으면 일어나며 몸을 날린다.
-	# 카드 그림은 아직 없어 코드로 그린 앞면(card_faces._draw_face: 보라 바탕 + "태클")이 보인다 — 그림 주문은 작업 문서에.
-	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "", "big": "태클", "text": "겨눈 사람에게 몸을 날려 태클해요(4.5m 안). 부딪힌 사람은 넘어져 3초 동안 기절해요."},
+	# 카드 그림은 2026-12-21 에 게임 속 캐릭터 두 명으로 만들었다(그 전에는 글자만 있는 앞면이라 무슨 카드인지 알기 어려웠다).
+	{"id": "tackle", "name": "태클", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "tackle", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_tackle.webp", "big": "태클", "text": "겨눈 사람에게 몸을 날려 태클해요(4.5m 안). 부딪힌 사람은 넘어져 3초 동안 기절해요."},
 	# [2026-12-19 사용자 "추가할 카드" 4장] 받은 사람의 차례 동안 간다.
 	#   수전증 = 조준점이 매 프레임 흔들린다(CardScreenEffects.aim_shake) · 민감도 = 마우스 5배(GameView) ·
 	#   강제 발사 = 다트마다 3초 안에 안 던지면 손에서 터져 0점(MatchController._tick_fuse) · 전단지 = 닫아야 사라지는 창(ui/flyer_popups.gd).

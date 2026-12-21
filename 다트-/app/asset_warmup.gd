@@ -18,16 +18,22 @@ extends RefCounted
 ##  - 카드 그림 59장(art/cards/*.webp)은 방에 들어가는 순간 CardFaces.bake 가 한 프레임에 다 읽어 0.8초 멈췄다
 ##    → 여기서 다른 모델과 함께 뒤에서 읽는다(bake 의 load 는 붙잡아 둔 것을 바로 받는다).
 ##  - 효과음은 처음 울릴 때 GDScript 로 합성해서 카드 섞기("riffle"·"deal") 등 첫 소리마다 끊겼다
-##    → 파일 읽기가 끝나면 한 프레임에 하나씩 미리 합성한다(art/audio/sfx.gd SECONDS).
+##    → 파일 읽기가 끝나면 미리 합성한다(art/audio/sfx_synth.gd SECONDS). 녹음 파일은 다른 모델과 함께 뒤에서 읽는다.
 
 const GAME_SCENE := "res://game/game.tscn"
+const HUD_SCENE := "res://ui/game_hud.tscn"
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
+const SfxTable = preload("res://art/audio/sfx_table.gd")
+const SfxSynth = preload("res://art/audio/sfx_synth.gd")
 const GlassShards = preload("res://art/fx/glass_shards.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
+const FinaleProps = preload("res://game/match/finale/finale_props.gd")
 ## 손에 드는 소품(prop_looks.gd make → "res://art/props/%s.tscn"). 펍·오락실 모두 경기 방에 처음부터 놓인다.
 const PROP_DIR := "res://art/props/%s.tscn"
+## 한 프레임에 미리 준비하는 데 쓰는 시간(마이크로초). 넘기면 다음 프레임으로 미룬다.
+const STEP_BUDGET: int = 3000
 const PROP_KINDS: Array[String] = ["bottle", "mug", "ball", "cue", "hoop_ball", "plush", "capsule"]
 ## 오락실 디자이너 모델(arcade_room.gd ROUNDHOUSE_ARCADE · CABINET_MODELS · DECO_PLUSHES · 벤치 · 경품 진열장).
 const ARCADE_DIR := "res://art/environments/roundhouse/arcade/%s/%s.glb"
@@ -36,13 +42,13 @@ const ARCADE_MODELS: Array[String] = ["arcade_cabinet_a", "arcade_cabinet_b", "p
 ## 읽기 끝나 붙잡아 둔 것(경로 → 자원)과 아직 읽는 중인 경로.
 static var _held: Dictionary = {}
 static var _loading: Array[String] = []
-## 다음에 미리 합성할 효과음 번호(Sfx.SECONDS 순서).
+## 다음에 미리 합성할 효과음 번호(SfxSynth.SECONDS 순서). 합성이 끝나면 녹음도 한 번에 물려 둔다.
 static var _sound_index: int = 0
 
 
 ## 미리 읽을 경로 전부.
 static func paths() -> Array[String]:
-	var result: Array[String] = [GAME_SCENE]
+	var result: Array[String] = [GAME_SCENE, HUD_SCENE]
 	for kind in PROP_KINDS:
 		result.append(PROP_DIR % kind)
 	for key in ARCADE_MODELS:
@@ -55,6 +61,7 @@ static func paths() -> Array[String]:
 		var art: String = CardCatalog.card(type).art
 		if not art.is_empty():
 			result.append(art)
+	result.append_array(SfxTable.all_files())
 	return result
 
 
@@ -74,8 +81,10 @@ static func start() -> void:
 
 
 ## 다 읽은 것을 붙잡는다. 아직 할 일이 남았으면 true(매 프레임 부른다 — 다 끝나면 그만 불러도 된다).
-## 파일 읽기가 다 끝나면 캐릭터 3안(준·솜·온) 메시를 한 프레임에 하나씩 미리 만든다(character_looks.gd prewarm_step)
+## 파일 읽기가 다 끝나면 캐릭터 3안(준·솜·온) 메시를 미리 만든다(character_looks.gd prewarm_step)
 ## → 경기 시작·꾸미기 방에서 처음 고를 때 멈추지 않는다. 화면 없는 실행(시험·전용 서버)은 필요할 때 만든다.
+## 캐릭터는 일꾼 스레드의 계산을 기다리는 프레임이 많다 → 그사이에 나머지(_prepare_rest)를 STEP_BUDGET 만큼씩 한다.
+## 차례로 하나씩 하면 5.6초가 걸려, 방에 바로 들어간 사람은 경기 첫 1초에 33ms 짜리 프레임을 5장쯤 봤다(2026-12-21 실측).
 ## host = 미리 만들 효과를 잠깐 붙일 곳(app/main.gd 가 자기를 넘긴다). 없으면 효과 미리 만들기만 건너뛴다.
 static func poll(host: Node = null) -> bool:
 	for path in _loading.duplicate():
@@ -89,19 +98,26 @@ static func poll(host: Node = null) -> bool:
 		return true
 	if DisplayServer.get_name() == "headless":
 		return false
-	if CharacterLooks.prewarm_step():
-		return true
-	# 유리 파편 묶음도 미리 깎아 둔다 — 안 하면 처음 병이 깨질 때 그 프레임이 41ms 멈춘다(2026-12-19 실측).
-	if GlassShards.prewarm_step():
-		return true
-	# 터지는 효과(불꽃·폭발·색종이·별·나무 조각 …)도 종류별로 한 번씩 미리 만든다.
-	if BurstFx.prewarm_step(host):
-		return true
-	if _sound_index < Sfx.SECONDS.size():
-		Sfx.stream(Sfx.SECONDS.keys()[_sound_index])
+	var until: int = Time.get_ticks_usec() + STEP_BUDGET
+	var looks_left: bool = CharacterLooks.prewarm_step()
+	var rest_left: bool = true
+	while rest_left and Time.get_ticks_usec() < until:
+		rest_left = _prepare_rest(host)
+	return looks_left or rest_left
+
+
+## 캐릭터 말고 미리 만들 것 하나를 만든다. 더 없으면 false. 소리가 가장 무거워(하나에 5~20ms) 먼저 끝낸다.
+static func _prepare_rest(host: Node) -> bool:
+	if _sound_index < SfxSynth.SECONDS.size():
+		Sfx.streams(SfxSynth.SECONDS.keys()[_sound_index])
 		_sound_index += 1
+		if _sound_index == SfxSynth.SECONDS.size():
+			for kind: String in SfxTable.RULES: Sfx.streams(kind)
 		return true
-	return false
+	# 유리 파편 묶음 — 안 하면 처음 병이 깨질 때 그 프레임이 41ms 멈춘다(2026-12-19 실측).
+	# 터지는 효과(불꽃·폭발·색종이·별·나무 조각 …) — 종류별로 한 번씩.
+	# 경기 마무리(벌칙 · 축하) 소품 — 안 하면 벌칙 뽑기 첫 0.5초 동안 5~30ms 씩 여러 번 끊긴다(2026-12-21 실측).
+	return GlassShards.prewarm_step() or BurstFx.prewarm_step(host) or FinaleProps.prewarm_step()
 
 
 ## path 의 장면. 붙잡아 둔 게 있으면 바로, 읽는 중이면 끝날 때까지 기다려(이 프레임만 멈춤), 아니면 지금 읽는다.
@@ -115,9 +131,12 @@ static func scene(path: String) -> PackedScene:
 	return _held[path] as PackedScene
 
 
-## 다 읽어 붙잡아 둔 경로 수(시험·진단용).
-static func held_count() -> int:
-	return _held.size()
+## 미리 읽는 도중에 게임을 끌 때 부른다. 읽던 것을 마저 읽어 놓아준다(app/boot.gd _exit_tree 와 같은 까닭).
+static func finish() -> void:
+	for path in _loading:
+		ResourceLoader.load_threaded_get(path)
+	_loading.clear()
+	CharacterLooks.finish_prewarm()
 
 
 ## 아직 뒤에서 읽는 중인 파일 수. 0 이 되면 남은 일은 캐릭터 · 효과음 미리 만들기다(app/main.gd 로딩창 2단계).
