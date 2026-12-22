@@ -1,0 +1,9 @@
+.godot/
+build/
+# 윈도우 64비트만 쓴다. 다른 운영체제용 파일은 용량이 커서 올리지 않는다(공식 압축파일에 있다).
+addons/godotsteam/androidarm64/
+addons/godotsteam/linux32/
+addons/godotsteam/linux64/
+addons/godotsteam/linuxarm64/
+addons/godotsteam/osx/
+addons/godotsteam/win32/
