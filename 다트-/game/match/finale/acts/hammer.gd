@@ -86,7 +86,6 @@ func _star(index: int, t: float) -> void:
 	var x: float = line_x(index, stars.size(), _wide) + _sneak_x(t)
 	star.head_size = Vector3.ONE
 	star.head_back = 0.0
-	star.pace = 0.0
 	if t < SLAP_AT:
 		_flat_star(star, index, t, x)
 	elif t < PUFF_AT:
@@ -104,7 +103,6 @@ func _flat_star(star: Actor, index: int, t: float, x: float) -> void:
 	star.squash(lerpf(1.0 + 0.34 * spring, 0.09 + 0.03 * jelly, flat), lerpf(1.0 - 0.16 * spring, 1.75 + 0.10 * jelly, flat))
 	star.head_back = 1.25 * flat
 	var sneaking: float = ramp(t, SNEAK_AT, SNEAK_AT + 0.15) * (1.0 - ramp(t, SLAP_AT - 0.12, SLAP_AT))
-	star.pace = 0.30 * sneaking
 	star.pose = func(p: RefCounted) -> void:
 		var calm: float = 1.0 - ramp(t, SMASH_AT - 0.02, SMASH_AT)
 		Poses.scared(p, t + index, calm)
@@ -162,7 +160,6 @@ func _folded_star(star: Actor, index: int, t: float, x: float) -> void:
 	star.stand(CENTER + Vector3(x + 0.10 * sin(t * 3.5) * dizzy, 0.42 * bump(t, PUFF_AT, PUFF_AT + 0.38), 0.55 * pop), FACE_CAMERA + 0.35 * sin(t * 2.6) * dizzy)
 	var wide: float = 1.0 - 0.13 * spring + 0.42 * pleat
 	star.squash(tall + 0.26 * spring, wide)
-	star.pace = 0.16 * dizzy
 	# 몸만 눌리고 얼굴은 제 크기로 남는다.
 	star.head_size = Vector3(1.0 / wide, 0.88 / tall, 1.0 / wide).lerp(Vector3.ONE, 1.0 - pleat)
 	var bruise: MeshInstance3D = _bumps[index]
@@ -174,7 +171,11 @@ func _folded_star(star: Actor, index: int, t: float, x: float) -> void:
 		Poses.look_up(p, ready)
 		p.shrug += 0.3 * ready
 		p.head += Vector3(0.0, 0.25 * sin(t * 3.4), 0.24 * cos(t * 3.4)) * dizzy
-		Poses.hands(p, Vector3(0.52, 1.00 + 0.10 * sin(t * 7.0), -0.10), Vector3(0.52, 1.00 - 0.10 * sin(t * 7.0), -0.10), pleat)
+		# 납작해진 몸은 옆으로 1.4배 넓어진다 → 손을 몸 가까이 두고 팔꿈치를 굽혀 풀무처럼 안팎으로 펌프질한다(예전에는 팔이 일자로 뻗어 허수아비 같았다).
+		var pump: float = sin(t * 7.0)
+		Poses.hands(p, Vector3(0.30 + 0.07 * pump, 1.04 + 0.03 * pump, -0.22), Vector3(0.30 - 0.07 * pump, 1.04 - 0.03 * pump, -0.22), pleat)
+		p.fingers(0, 0.55, pleat)
+		p.fingers(1, 0.55, pleat)
 
 
 ## 뿅망치와 팔. 위에서 칠 때는 자루가 눕고, 뒤에서 칠 때는 자루가 서서 시계추처럼 돈다.

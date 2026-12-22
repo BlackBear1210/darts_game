@@ -24,6 +24,12 @@ const NECK_LIMIT: float = 0.18
 const SEEN_CENTER := Vector3(0, 1.0, 0)
 const SEEN_RADIUS: float = 2.0
 var wrist_limit: float = 1.13
+## 두 신발 안쪽과 무릎이 몸 가운데에서 떨어질 거리(m).
+const APART := Vector2(0.045, 0.09)
+## 걸음 부품(뛰기 = living_motion.gd · 딛는 발 = step_feet.gd)이 발 자리를 정해 준 정도(0~1). 그만큼 발을 옆으로 밀지 않고 무릎도 이만큼까지 모인다 —
+## 서 있는 값으로 밀면 걸을 때도 다리를 벌려 뒤뚱거리고, 바닥에 딛은 발이 옆으로 미끄러졌다(2026-12-22).
+var stepping: float = 0.0
+const KNEE_STEP: float = 0.050
 
 func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 	_rig=rig
@@ -40,7 +46,7 @@ func _init(rig: Skeleton3D,model:Node3D,physical_fall:bool=false) -> void:
 		for bone:int in bones:
 			points.append(_bounds(model,bone))
 			boxes.append(_box(points[-1]))
-		_arms.append({"bones":bones,"points":points,"boxes":boxes})
+		_arms.append({"bones":bones,"points":points,"boxes":boxes,"push":1.0})
 	var limits:Array=[["hips","spine",0.145],["spine","chest",0.17],["chest","neck",0.17],["thigh.L","shin.L",0.115],["thigh.R","shin.R",0.115]]
 	if physical_fall:
 		for c:Array in limits:c[2]=float(c[2])+0.03
@@ -69,7 +75,9 @@ func seen() -> bool:
 func guarded() -> bool:
 	return not (_model.get_meta(&"outfit_guards",[]) as Array).is_empty()
 
-func apply() -> void:
+## resting = 자세가 일부러 몸에 댄 손 [오른손, 왼손](body_flow.gd). 그만큼 그 팔을 밀지 않는다 — 몸통 기둥은 둥글어서 납작한 등 · 배보다 두껍고,
+## 뒷짐 진 손을 등에서 20cm 넘게 밀어내 팔이 등 뒤로 뻗쳐 보였다(2026-12-22).
+func apply(resting: Vector2 = Vector2.ZERO) -> void:
 	# 다른 체형에서 옮겨온 70도 쇄골 회전을 그대로 쓰면 소매가 귀까지 올라간다.
 	for arm:Dictionary in _arms:
 		var upper:int=arm.bones[0]
@@ -102,10 +110,13 @@ func apply() -> void:
 			_limit_local_turn(leg.bones[0], 0.82)
 			_limit_local_turn(leg.bones[1], 1.48)
 			_limit_local_turn(leg.bones[2], 0.55)
-	for side in range(_legs.size()):
-		for pass_index in range(6 if _physical_fall else 4):
-			if not _protect_foot(_legs[side], _legs[1 - side]):
-				break
+	# 쓰러진 몸의 다리는 물리가 서로 부딪히며 정한다. 옆으로 누우면 "골반의 자기 쪽"이 바로 바닥 밑이라, 발을 그리로 밀면 신발이 파묻히고
+	# 그 신발을 꺼내느라 온몸이 최대 27cm 떠올랐다(2026-12-22).
+	if not _physical_fall:
+		for side in range(_legs.size()):
+			for pass_index in range(4):
+				if not _protect_foot(_legs[side], _legs[1 - side]):
+					break
 	if _physical_fall:
 		lift_shoes_to_floor()
 	_cap_from.clear()
@@ -123,7 +134,9 @@ func apply() -> void:
 		var a:Vector3=place*(guard[1] as Vector3)
 		var axis:Vector3=place*(guard[2] as Vector3)-a
 		_add_capsule(a,axis,guard[3])
-	for arm:Dictionary in _arms:
+	for side in range(_arms.size()):
+		var arm:Dictionary=_arms[side]
+		arm.push=1.0-resting[1-side]
 		_limit_wrist(arm.bones[1],arm.bones[2])
 		for i in range(10 if _physical_fall else 6):
 			var moved:bool=_protect_arm(arm)
@@ -264,8 +277,9 @@ func _protect_foot(leg:Dictionary,other:Dictionary) -> bool:
 	var minimum_side:float=INF
 	for p:Vector3 in leg.points:minimum_side=minf(minimum_side,(foot_pose*p-middle).dot(outward))
 	# 각 발을 골반의 자기 쪽에 유지한다. 밀어내는 방향이 반전되어 발이 순간 이동하는 현상을 막는다.
-	if minimum_side<0.045:target+=outward*(0.045-minimum_side)
-	if target.distance_to(ankle)<0.0001 and (knee-middle).dot(outward)>=0.09:return false
+	var apart:=Vector2(APART.x,lerpf(APART.y,KNEE_STEP,stepping))
+	if minimum_side<apart.x:target+=outward*(apart.x-minimum_side)*(1.0-stepping)
+	if target.distance_to(ankle)<0.0001 and (knee-middle).dot(outward)>=apart.y:return false
 	var upper:float=hip.distance_to(knee)
 	var lower:float=knee.distance_to(ankle)
 	var axis:Vector3=(target-hip).normalized()
@@ -280,7 +294,7 @@ func _protect_foot(leg:Dictionary,other:Dictionary) -> bool:
 	var direction:Vector3=bend.normalized()
 	if lateral.length()>0.00001 and height>0.00001:
 		var e:Vector3=lateral.normalized()
-		var need:float=clampf((0.09-(center-middle).dot(outward))/(height*lateral.length()),-0.99,0.99)
+		var need:float=clampf((apart.y-(center-middle).dot(outward))/(height*lateral.length()),-0.99,0.99)
 		if direction.dot(e)<need:
 			var remainder:Vector3=direction-e*direction.dot(e)
 			if remainder.length_squared()<0.000001:remainder=axis.cross(e)
@@ -367,21 +381,30 @@ func _protect_arm(arm:Dictionary) -> bool:
 	var elbow_target:Vector3=_outside(elbow,0.04)
 	near=_near_capsules(upper_pose,arm.boxes[0],0.006)
 	if not near.is_empty():
+		# 겨드랑이 점은 몸통에 닿아 있는 것이 당연하다 → 팔꿈치에 가까운 점일수록 세게 본다. 여러 점이 닿아도 가장 큰 것 하나만 민다
+		# (모두 더하면 늘어뜨린 팔이 늘 A 자로 벌어졌다 — 2026-12-22).
+		var length:float=maxf(_rig.get_bone_rest(fore).origin.length(),0.001)
+		var most:=Vector3.ZERO
 		for p:Vector3 in arm.points[0]:
-			var push:Vector3=_push(upper_pose*p,0.006,near)
-			elbow_target+=push
-			target+=push*0.5
+			var push:Vector3=_push(upper_pose*p,0.006,near)*smoothstep(0.30,0.85,p.length()/length)
+			if push.length_squared()>most.length_squared(): most=push
+		elbow_target+=most
+		target+=most*0.5
 	near=_near_capsules(fore_pose,arm.boxes[1],0.012)
 	if not near.is_empty():
+		var most:=Vector3.ZERO
 		for p:Vector3 in arm.points[1]:
 			var push:Vector3=_push(fore_pose*p,0.012,near)
-			elbow_target+=push*0.6
-			target+=push*0.8
+			if push.length_squared()>most.length_squared(): most=push
+		elbow_target+=most*0.6
+		target+=most*0.8
 	for along:float in [0.25,0.5,0.75]:
 		var sample:Vector3=elbow_target.lerp(target,along)
 		var push:Vector3=_outside(sample,0.038)-sample
 		elbow_target+=push*(1.0-along)
 		target+=push*along
+	target=wrist.lerp(target,arm.push)
+	elbow_target=elbow.lerp(elbow_target,arm.push)
 	if target.distance_to(wrist)<0.0001 and elbow_target.distance_to(elbow)<0.0001:return false
 	var length_a:float=shoulder.distance_to(elbow)
 	var length_b:float=elbow.distance_to(wrist)

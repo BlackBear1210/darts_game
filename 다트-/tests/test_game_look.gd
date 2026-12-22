@@ -11,6 +11,7 @@ const PUB_GAME_SCENE := "res://art/pub/pub_game.tscn"
 ## 승인 기본 차림: 머리·눈을 포함한 피부와 별도 상의·하의·신발.
 const WORN_PART_COUNT := 4
 const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
+const EmotePoses = preload("res://art/characters/emote_poses.gd")
 const Outfit = preload("res://art/characters/player_outfit.gd")
 
 
@@ -262,10 +263,17 @@ func _check_motion_emotes() -> void:
 	assert(foot_probe.global_position.distance_to(seated_foot) < 0.035, "앉은 감정표현에서 승인 다리 자세가 풀렸습니다")
 	rig.stop_emote()
 	await _animate(rig, 2.3, 0.0, CharacterMotion.Posture.STAND, false, false)
-	# 짧은 프리셋은 끝나면 자동으로 기본 동작으로 복귀한다.
-	assert(rig.play_emote(5))
-	await _animate(rig, 1.2, 0.0, CharacterMotion.Posture.STAND, false, false)
-	assert(rig.emote_clip.is_empty() and rig.clip == CharacterMotion.IDLE)
+	# 몸짓(손 흔들기 · 박수 …)은 클립 없이 자세로 한다 → 걷거나 앉은 채로 이어지고, 길이가 지나면 저절로 끝난다.
+	for index in range(MotionEmotes.FIRST_POSE, MotionEmotes.STOP):
+		var gesture: String = MotionEmotes.POSES[index - MotionEmotes.FIRST_POSE]
+		var posture: CharacterMotion.Posture = CharacterMotion.Posture.SEAT if index % 3 == 0 else CharacterMotion.Posture.STAND
+		assert(rig.play_emote(index))
+		await _animate(rig, 0.4, 0.6 if posture == CharacterMotion.Posture.STAND and index % 2 == 0 else 0.0, posture, false, false)
+		assert(rig.emoting() and rig.emote_name() == gesture and rig.emote_clip.is_empty(), "몸짓 %s 이 이어지지 않았습니다" % gesture)
+	await _animate(rig, 2.3, 0.0, CharacterMotion.Posture.STAND, false, false)
+	assert(rig.play_emote(MotionEmotes.FIRST_POSE))
+	await _animate(rig, EmotePoses.LIST[MotionEmotes.POSES[0]] + 0.2, 0.0, CharacterMotion.Posture.STAND, false, false)
+	assert(not rig.emoting() and rig.emote_name().is_empty() and rig.clip == CharacterMotion.IDLE, "몸짓이 저절로 끝나지 않았습니다")
 	# 앉은 춤은 엉덩이·다리를 고정하고 계속된다. 점프·조준·투척은 중단한다.
 	assert(rig.play_emote(0))
 	await _animate(rig, 0.1, 0.0, CharacterMotion.Posture.SEAT, false, false)
@@ -277,10 +285,17 @@ func _check_motion_emotes() -> void:
 		if reason == 2:
 			rig.play_throw()
 		assert(rig.emote_clip.is_empty(), "점프/조준/투척 시 모션 취소")
+		await _animate(rig, 1.2, 0.0, CharacterMotion.Posture.STAND, false, false)
+		assert(rig.play_emote(MotionEmotes.FIRST_POSE + 1))
+		await _animate(rig, 0.02, 0.0, CharacterMotion.Posture.STAND, reason == 0, reason == 1)
+		if reason == 2:
+			rig.play_throw()
+		assert(not rig.emoting(), "점프/조준/투척 시 몸짓 취소")
+		await _animate(rig, 1.2, 0.0, CharacterMotion.Posture.STAND, false, false)
 	await _check_pointing(rig, model)
 	model.queue_free()
 	await process_frame
-	print("PASS: 7 motion emotes while moving, left-hand cards, stop, natural completion, gameplay interruption")
+	print("PASS: 5 dance clips + 10 body gestures while moving, left-hand cards, stop, natural completion, gameplay interruption")
 
 
 ## 가리키기: 온몸 클립 없이(= 1인칭 유지) 검지가 목표를 향하고, 시간이 지나거나 조준하면 저절로 내려온다.

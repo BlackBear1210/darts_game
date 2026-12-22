@@ -43,9 +43,9 @@ const CARD_SHOTS := {"praise": [Vector3(1.1, 1.50, -3.2), 2.45], "conjure": [Vec
 const SHOT_TURNS: Array[Vector3] = [Vector3.ONE, Vector3(-1, 1, 1), Vector3(0.8, 1.0, 0.68), Vector3(-0.8, 1.0, 0.68)]
 ## 이보다 빨리 걸으면 카드 카메라를 끈다(m/s).
 const CARD_SHOT_PACE: float = 0.6
-## 싱글: 사람이 춤추면 봇 한 명이 따라 출 확률과, 따라 출 때 고르는 모션 수(MotionEmotes.CLIPS 앞쪽 = 댄스 3·환호·겁먹기·코믹).
+## 싱글: 사람이 춤추면 봇 한 명이 따라 출 확률과, 따라 출 때 고르는 모션 수(MotionEmotes.CLIPS 앞쪽 = 댄스 3·환호).
 const BOT_DANCE_CHANCE: float = 0.6
-const BOT_DANCE_CLIPS: int = 6
+const BOT_DANCE_CLIPS: int = 4
 
 var game: GameView
 var wheel: EmoteWheel
@@ -147,11 +147,11 @@ func _accept(sender: int, index: int) -> void:
 	if not motion and game.bot_social != null and not actor.identity.is_bot:
 		game.bot_social.heard(sender, index)
 	# 싱글 플레이: 사람이 춤을 추면 봇도 몇 명 따라 춘다(2026-11-08 사용자 지적 "춤이 싱글에서 안 보인다").
-	if motion and not stop and not point and game.bot_social != null and not actor.identity.is_bot:
+	if motion and MotionEmotes.is_dance(index - EmoteArt.COUNT) and game.bot_social != null and not actor.identity.is_bot:
 		_bots_join_dance()
 
 
-## 싱글 방장: 봇마다 BOT_DANCE_CHANCE 확률로 잠깐 뒤에 아무 춤(중지·제자리 걷기 빼고)을 따라 춘다.
+## 싱글 방장: 봇마다 BOT_DANCE_CHANCE 확률로 잠깐 뒤에 아무 춤을 따라 춘다.
 ## 조준 중인 봇·소품 든 봇은 _accept 의 _can_motion 이 거른다.
 func _bots_join_dance() -> void:
 	for actor: PlayerView in game.actors.values():

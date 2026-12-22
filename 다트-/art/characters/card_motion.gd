@@ -12,16 +12,18 @@ extends RefCounted
 ## 소품과 떠다니는 표시는 card_props.gd, 손에 든 다트 모양은 game/dart/dart_dress.gd 가 맡는다.
 ##
 ## [면이 안 접히게] 여기서 정한 자세는 CharacterPoseLayer 가 자세 안전장치(character_pose_safety.gd) 앞에서 얹는다 →
-##   목 · 고개 · 어깨 · 손목 한계와 "팔은 몸통 밖으로" 가 그대로 걸린다. 허리와 가슴은 BEND_LIMIT 에서 자른다.
+##   목 · 고개 · 어깨 · 손목 한계와 "팔은 몸통 밖으로" 가 그대로 걸린다. 허리와 가슴은 body_flow.gd BEND_LIMIT 에서 자른다.
+## [부드러움] 여기서는 "어디로 가고 싶은가"만 적는다. 마디 시간차 · 팔이 도는 길 · 팔꿈치 · 손목은 body_flow.gd 가 붙인다.
 ## [좌표] 쉬는 자세 뼈대 공간(m) · 정면 −Z · 오른쪽 +X · 키 1.8. 손 자리는 가슴을 따라 움직인다.
 ## [각도] Vector3(앞으로 숙임, 왼쪽으로 돌기, 오른쪽으로 기울기) 라디안.
 
 const TackleMotion = preload("res://art/characters/tackle_motion.gd")
+## 자세 그릇 · 뼈에 얹는 곳(2026-12-22 부터 모든 몸짓이 같은 곳을 지난다).
+const Pose = preload("res://art/characters/body_pose.gd")
+const BodyFlow = preload("res://art/characters/body_flow.gd")
 const ArmTwist = preload("res://art/characters/arm_twist.gd")
 const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 
-## 허리 · 가슴 한 마디가 굽는 한계(라디안). 넘으면 셔츠 배 쪽 면이 접혀 들어간다.
-const BEND_LIMIT: float = 0.34
 ## 효과가 걸리고 풀릴 때 몸짓이 바뀌는 시간(초).
 const ENTER_SECONDS: float = 0.3
 ## 남이 쓴 카드가 날아와 몸에 꽂히는 때(카드를 쓴 뒤 초, card_world.gd VICTIM_DELAY). 그 전에는 소품도 몸짓도 나오지 않는다.
@@ -44,7 +46,6 @@ const HICCUP_BEAT: float = 1.7
 ## 자주 쓰는 손목 자리와 팔꿈치가 향하는 쪽(오른손 기준, 왼손은 x 를 뒤집는다).
 const HAND_WIDE := Vector3(0.60, 1.06, -0.10)
 const HAND_CHEST := Vector3(0.20, 1.12, -0.34)
-const ELBOW_OUT := Vector3(1.0, -0.6, 0.35)
 const ELBOW_DOWN := Vector3(0.35, -1.0, 0.25)
 
 ## 카드를 쓴 사람의 손짓(카드 id → 손짓). 없으면 대상이 나면 "absorb", 남이면 "cast". 빈 글자 = 다른 몸짓이 이미 있다.
@@ -78,57 +79,22 @@ const PLANT_LET_GO: float = 0.36
 const HAND_FREE: Array[String] = ["snatch", "sneak"]
 
 
-## 이번 프레임 자세. 여러 몸짓이 여기에 더해진다.
-class Pose:
-	var shift := Vector3.ZERO
-	var hips := Vector3.ZERO
-	var spine := Vector3.ZERO
-	var chest := Vector3.ZERO
-	var neck := Vector3.ZERO
-	var head := Vector3.ZERO
-	## 어깨 으쓱(+ 위).
-	var shrug: float = 0.0
-	## 발을 드는 높이(m) — 오른발 · 왼발.
-	var lift := Vector2.ZERO
-	## 팔을 힘 빼고 늘어뜨리는 정도 — 오른팔 · 왼팔.
-	var hang := Vector2.ZERO
-	## 손 자리의 합 · 팔꿈치 쪽의 합 [오른손, 왼손]과 무게의 합.
-	var hand: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	var elbow: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	var reach := Vector2.ZERO
-	## 엄지가 향할 쪽의 합 [오른손, 왼손]과 무게의 합(손바닥은 엄지를 따라온다). 정하지 않으면 비틀림은 앞 동작 것이 남는다.
-	var thumb: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	var roll := Vector2.ZERO
-	var hop: float = 0.0
-	## 발이 바닥 위에서 밀리는 양(m, 끌려갈 때 뒤에 처진다)과 두 발을 모으는 정도(0~1).
-	var drag := Vector3.ZERO
-	var narrow: float = 0.0
-
-	## 손을 쓰지 않은 것으로 되돌린다.
-	func drop_hands() -> void:
-		hand = [Vector3.ZERO, Vector3.ZERO]
-		elbow = [Vector3.ZERO, Vector3.ZERO]
-		thumb = [Vector3.ZERO, Vector3.ZERO]
-		reach = Vector2.ZERO
-		roll = Vector2.ZERO
-		hang = Vector2.ZERO
-
-	## side = 0 오른손 · 1 왼손. at · pole 은 오른손 값(왼손이면 좌우를 뒤집는다).
-	func move_hand(side: int, at: Vector3, amount: float, pole: Vector3 = Vector3(1.0, -0.6, 0.35)) -> void:
-		if amount <= 0.0:
-			return
-		var mirror := Vector3(-1.0 if side == 1 else 1.0, 1.0, 1.0)
-		hand[side] += at * mirror * amount
-		elbow[side] += pole * mirror * amount
-		reach[side] += amount
-
-	## 손바닥 돌리기. to = 엄지가 향할 쪽(오른손 값): 뒤(+Z) = 손바닥이 머리 쪽 · 머리 쪽(−X) = 손바닥이 앞.
-	func turn_palm(side: int, to: Vector3, amount: float) -> void:
-		if amount <= 0.0:
-			return
-		thumb[side] += to * Vector3(-1.0 if side == 1 else 1.0, 1.0, 1.0) * amount
-		roll[side] += amount
-
+## 상태 · 손짓마다 짓는 표정: 이름 → [표정(body_pose.gd MOODS), 세기, 손 모양(-1 = 그대로, 0 편 손 ~ 1 주먹)].
+## 표정은 몸짓과 함께 바뀌어야 읽힌다(굳은 얼굴로 놀라면 인형이다).
+const FEELS := {
+	"drowsy": ["drowsy", 1.0, -1.0], "dizzy": ["pain", 0.6, -1.0], "drunk": ["drowsy", 0.5, -1.0], "hiccup": ["shock", 0.45, -1.0],
+	"confused": ["puzzled", 1.0, -1.0], "wind": ["effort", 0.7, -1.0], "heavy": ["effort", 1.0, 0.8], "strong": ["smug", 0.8, 1.0],
+	"slow": ["drowsy", 0.4, -1.0], "fast": ["joy", 0.5, -1.0], "scope": ["focus", 1.0, -1.0], "empty": ["shock", 0.5, -1.0],
+	"dark": ["scared", 0.8, -1.0], "guard": ["focus", 0.8, 1.0], "top_heavy": ["puzzled", 0.6, -1.0], "bind": ["angry", 0.6, 0.9],
+	"pulled": ["shock", 0.8, -1.0], "jitter": ["shock", 0.5, -1.0], "twitchy": ["focus", 0.5, -1.0], "fuse": ["scared", 1.0, 0.9],
+	"spark": ["shock", 1.0, -1.0], "swat": ["angry", 0.6, 0.1],
+	"cast": ["focus", 0.8, -1.0], "absorb": ["joy", 0.8, -1.0], "praise": ["laugh", 1.0, 0.05], "grab": ["focus", 0.7, -1.0],
+	"twirl": ["smug", 0.8, -1.0], "plant": ["smug", 0.7, -1.0], "conjure": ["focus", 0.9, 0.1], "toast": ["joy", 1.0, -1.0],
+	"blasted": ["shock", 1.0, 0.15], "fish": ["effort", 0.7, 0.95], "tug": ["effort", 1.0, 1.0], "flinch": ["scared", 1.0, -1.0],
+	"knocked": ["pain", 1.0, 0.2], "robbed": ["shock", 0.9, -1.0], "watch": ["calm", 0.8, -1.0], "pat": ["calm", 0.9, -1.0],
+	"slump": ["sad", 1.0, 0.35], "gulp": ["scared", 0.7, -1.0], "snatch": ["smug", 0.8, -1.0], "frisked": ["shy", 0.8, -1.0],
+	"sneak": ["smug", 0.6, -1.0], "skip": ["joy", 0.8, -1.0], "boing": ["shock", 0.8, 0.1],
+}
 
 ## 걸린 카드 효과(경기 상태 card_effects). PlayerView 가 매 프레임 넣는다.
 var effects: Dictionary = {}
@@ -304,9 +270,9 @@ func lead_bone() -> String:
 	return "hand.L" if _mirror else "hand.R"
 
 
-## 손짓에 올라가 있는 정도 [오른손, 왼손]. 앉은 손을 허벅지에 얹는 자세(character_seat_pose.gd)가 이만큼 비켜 준다.
-func lifted_hands() -> Vector2:
-	return Vector2(clampf(_pose.reach.x, 0.0, 1.0) * _free.x, clampf(_pose.reach.y, 0.0, 1.0) * maxf(_free.y, left_take))
+## 몸짓에 써도 되는 정도 [오른손, 왼손](0 = 다른 일로 바쁘다). body_flow.gd 가 읽는다.
+func free_hands() -> Vector2:
+	return Vector2(_free.x, maxf(_free.y, left_take))
 
 
 ## 걸려 있는가. 던질 차례를 기다리는 사람에게 쓴 카드는 값이 그 차례에야 켜진다 → 걸린 이름(active_mods)으로도 본다.
@@ -351,8 +317,11 @@ func _goals() -> Dictionary:
 	}
 
 
-## 매 프레임(CharacterMotion.animate). 세기 · 시각을 돌리고 이번 프레임 자세를 정한다.
-func advance(delta: float) -> void:
+## 매 프레임(CharacterMotion.animate). 세기 · 시각을 돌리고, 평소 움직임(living_motion.gd)이 담긴 pose 에 이번 프레임 몸짓을 더한다.
+## pose 를 주지 않으면(시험 · 혼자 쓰는 곳) 빈 자세에 더한다.
+func advance(delta: float, pose: Pose = null) -> void:
+	if pose == null:
+		pose = Pose.new()
 	for name: String in _held.keys():
 		_held[name] = float(_held[name]) - delta
 		if _held[name] <= 0.0:
@@ -369,7 +338,7 @@ func advance(delta: float) -> void:
 		gesture_time += delta
 		if gesture_time >= float(GESTURES[gesture]):
 			gesture = ""
-	_pose = Pose.new()
+	_pose = pose
 	weight = 0.0
 	sleep = 0.0
 	hiccup = 0.0
@@ -403,17 +372,33 @@ func advance(delta: float) -> void:
 	# 몸은 평소대로 서 있어도 눈꺼풀과 코 방울은 계속 존다.
 	if _power.has("drowsy"):
 		sleep = _sleep_depth(_clock.drowsy) * float(_power.drowsy)
+	for name: String in _power:
+		if FEELS.has(name):
+			_feel(FEELS[name], smoothstep(0.0, 1.0, _power[name]))
 	if gesture != "":
 		var total: float = GESTURES[gesture]
 		var amount: float = smoothstep(0.0, 0.14, gesture_time) * (1.0 - smoothstep(total - 0.24, total, gesture_time))
 		weight = maxf(weight, amount)
 		call("_act_" + gesture, _pose, amount, gesture_time)
+		if FEELS.has(gesture):
+			_feel(FEELS[gesture], amount)
 	if director.is_valid():
 		weight = 1.0
 		director.call(_pose)
 	hop = _pose.hop if not airborne else 0.0
 	# 키가 바뀌는 순간: 위아래로 늘었다 눌리며 출렁인다(1초에 잦아든다).
 	squash = sin(_pop * 17.0) * exp(-_pop * 4.5) * (0.05 if calm else 0.16) if _pop < 1.2 else 0.0
+
+
+## 표 한 줄(FEELS)을 얼굴과 손에 얹는다. 쥐는 손(다트 · 카드)은 소품 쪽이 정한다.
+func _feel(row: Array, w: float) -> void:
+	_pose.feel(row[0], float(row[1]) * w)
+	var closed: float = row[2]
+	if closed >= 0.0:
+		if not right_busy or HAND_FREE.has(gesture):
+			_pose.fingers(0, closed, w)
+		if not left_busy:
+			_pose.fingers(1, closed, w)
 
 
 ## 새로 걸린 카드는 몸에 꽂힐 때까지 기다렸다가 켜고, 그때 몸짓을 줄 세운다. 돌려주는 값 = 지금 보일 세기.
@@ -737,6 +722,7 @@ func _jitter(p: Pose, w: float, t: float) -> void:
 	p.shrug += (0.22 + 0.16 * jerk + 0.04 * a) * w
 	p.narrow += 0.35 * w
 	p.lift += Vector2(maxf(0.0, a), maxf(0.0, -a)) * 0.030 * w
+	p.tight = maxf(p.tight, 0.8 * w)
 	p.move_hand(1, Vector3(0.22 + b * 0.034, 1.16 + a * 0.040, -0.36), 0.9 * w)
 	p.move_hand(0, Vector3(0.24 + a * 0.034, 1.14 + b * 0.040, -0.36), 0.9 * w * (0.0 if carrying else 1.0))
 
@@ -773,6 +759,7 @@ func _fuse(p: Pose, w: float, t: float) -> void:
 	p.head += Vector3(0.04, 0.30, -0.14 + shake * 0.04) * w
 	p.shrug += 0.24 * w
 	p.lift += Vector2(maxf(0.0, sin(t * 16.0)), maxf(0.0, -sin(t * 16.0))) * 0.035 * panic * w
+	p.tight = maxf(p.tight, 0.45 * panic * w)
 	p.move_hand(1, Vector3(0.205, 1.60, -0.10), 0.9 * w, Vector3(1.0, -0.1, -0.1))
 
 
@@ -802,12 +789,12 @@ func _soot(_p: Pose, _w: float, _t: float) -> void:
 # w = 시작과 끝을 부드럽게 한 세기 · t = 시작한 뒤(초). 주로 쓰는 손은 _mirror 가 정한다.
 
 ## 주 손을 움직인다. 왼손이면 카드 부채를 든 채로 움직인다(left_take).
-func _lead(p: Pose, at: Vector3, w: float, pole: Vector3 = ELBOW_OUT) -> void:
+func _lead(p: Pose, at: Vector3, w: float, pole: Vector3 = Pose.AUTO) -> void:
 	p.move_hand(1 if _mirror else 0, at, w * 2.0, pole)
 	if _mirror: left_take = maxf(left_take, w)
 
 
-func _both(p: Pose, right: Vector3, left: Vector3, w: float, pole: Vector3 = ELBOW_OUT) -> void:
+func _both(p: Pose, right: Vector3, left: Vector3, w: float, pole: Vector3 = Pose.AUTO) -> void:
 	p.move_hand(0, right, w * 2.0, pole)
 	p.move_hand(1, left, w * 2.0, pole)
 	left_take = maxf(left_take, w)
@@ -964,7 +951,7 @@ func _act_sneak(p: Pose, w: float, t: float) -> void:
 	p.lift += Vector2(0.0, maxf(0.0, sin(t * 11.0)) * 0.035 * hide) * w
 	# 두 손을 가슴 앞에 고양이처럼 모았다가, 오른손만 휙 뻗어 받아서 등 뒤로 감춘다.
 	var paw := Vector3(0.17, 1.22 + 0.03 * step * creep, -0.36)
-	p.move_hand(0, paw.lerp(Vector3(0.20, 1.12, -0.54), swipe).lerp(Vector3(0.17, 0.93, 0.21), hide), w * 2.0, ELBOW_OUT.lerp(Vector3(1.0, 0.1, 0.6), hide))
+	p.move_hand(0, paw.lerp(Vector3(0.20, 1.12, -0.54), swipe).lerp(Vector3(0.17, 0.93, 0.21), hide), w * 2.0, Vector3(0.6, -1.0, 0.3).lerp(Vector3(1.0, 0.1, 0.6), hide))
 	p.move_hand(1, Vector3(0.17, 1.22 - 0.03 * step * creep, -0.36).lerp(Vector3(0.30, 0.92, 0.02), hide), w)
 
 
@@ -1213,32 +1200,7 @@ func _act_slump(p: Pose, w: float, _t: float) -> void:
 	p.hang += Vector2.ONE * w
 
 
-# ─────────────────────────── 뼈에 얹기 ───────────────────────────
-
-## CharacterPoseLayer._process_modification 이 자세 안전장치 전에 부른다. layer 의 _turn · _aim 을 빌려 쓴다.
-func apply_bones(layer: SkeletonModifier3D) -> void:
-	if weight < 0.001:
-		return
-	var p: Pose = _pose
-	var limit := Vector3.ONE * BEND_LIMIT
-	var spine: Vector3 = p.spine.clamp(-limit, limit)
-	var chest: Vector3 = p.chest.clamp(-limit, limit)
-	if seated:
-		# 앉아 있으면 엉덩이와 다리는 의자가 잡고 있다. 탁자에 부딪히지 않게 앞으로 숙이는 각도 줄인다.
-		spine.x = minf(spine.x, 0.22)
-		chest.x = minf(chest.x, 0.24)
-	elif not airborne:
-		_move_hips(layer, p)
-	_twist(layer, _bones.spine, spine)
-	_twist(layer, _bones.chest, chest)
-	_twist(layer, _bones.neck, p.neck)
-	_twist(layer, _bones.head, p.head)
-	if absf(p.shrug) > 0.001:
-		layer._turn(_rig, _bones["clavicle.R"], Vector3.BACK, p.shrug)
-		layer._turn(_rig, _bones["clavicle.L"], Vector3.BACK, -p.shrug)
-	_place_arm(layer, p, 0, "R")
-	_place_arm(layer, p, 1, "L")
-
+# ─────────────────────────── 자세 안전장치 뒤에 맞추는 팔 ───────────────────────────
 
 ## 묶인 두 팔을 몸 옆에 곧게 붙이고 손목을 편 채 손바닥을 허벅지에 댄다(엄지가 앞).
 ## CharacterPoseLayer 가 자세 안전장치 뒤에 부른다 — 안전장치는 손 크기를 넉넉히 잡아 내린 팔을 10cm 쯤 바깥으로 민다.
@@ -1251,7 +1213,7 @@ func settle_tied(layer: SkeletonModifier3D, tube: bool) -> void:
 	var turn: Basis = body.basis.orthonormalized()
 	for index in range(2):
 		var side: String = "R" if index == 0 else "L"
-		var amount: float = tied * (_free.x if index == 0 else maxf(_free.y, left_take))
+		var amount: float = tied * free_hands()[index]
 		if amount < 0.001:
 			continue
 		var fore: int = _bones["forearm." + side]
@@ -1268,13 +1230,15 @@ var _palms := ArmTwist.new()
 func settle_palms(on: bool) -> void:
 	var turn: Basis = (_rig.get_bone_global_pose(_bones.chest).basis * _rig.get_bone_global_rest(_bones.chest).basis.inverse()).orthonormalized()
 	for index in range(2):
-		if not on or weight <= 0.001 or _pose.roll[index] <= 0.0:
-			_palms.face(_rig, index, Vector3.ZERO, 0.0)
+		var used: float = maxf(_pose.reach[index], _pose.rest_w[index])
+		if not on or used <= 0.0:
 			continue
-		var free: float = _free[index] if index == 0 else maxf(_free.y, left_take)
-		# 같은 손을 쓰는 다른 몸짓이 섞이면 그만큼 덜 돌린다.
-		var share: float = _pose.roll[index] / maxf(_pose.reach[index], _pose.roll[index])
-		_palms.face(_rig, index, turn * _pose.thumb[index], clampf(_pose.reach[index], 0.0, 1.0) * share * free)
+		# 손바닥 쪽을 정하지 않은 몫은 손 자리에 맞는 쪽으로 돌린다(예전에는 앞 동작의 비틀림이 그대로 남아 손바닥이 아무 데나 봤다).
+		var side: String = "R" if index == 0 else "L"
+		var mirror := Vector3(1.0 if index == 0 else -1.0, 1.0, 1.0)
+		var rel: Vector3 = turn.inverse() * (_rig.get_bone_global_pose(_bones["hand." + side]).origin - _rig.get_bone_global_pose(_bones["upper_arm." + side]).origin)
+		var thumb: Vector3 = _pose.thumb[index] + BodyFlow.natural_thumb(rel * mirror) * mirror * maxf(used - _pose.roll[index], 0.0)
+		_palms.face(_rig, index, turn * thumb, clampf(used, 0.0, 1.0) * free_hands()[index])
 
 
 ## 힘없이 늘어진 손목 자리(어깨에서 잰 거리, 오른손 · 중력 쪽이라 몸이 숙어도 바로 아래) · 팔꿈치가 굽는 쪽 · 엄지가 향하는 쪽.
@@ -1286,7 +1250,7 @@ const HANG_THUMB := Vector3(-0.35, 0.0, -1.0)
 
 ## 이 팔이 힘없이 늘어진 정도(0~1). 손을 쓰는 다른 몸짓이 있으면 그만큼 줄어든다.
 func _slack(index: int) -> float:
-	var free: float = _free[index] if index == 0 else maxf(_free.y, left_take)
+	var free: float = free_hands()[index]
 	return 0.0 if seated else clampf(_pose.hang[index], 0.0, 1.0) * (1.0 - clampf(_pose.reach[index], 0.0, 1.0)) * free
 
 
@@ -1316,65 +1280,3 @@ func settle_hang(layer: SkeletonModifier3D, tube: bool) -> void:
 		var wrist: Vector3 = _rig.get_bone_global_pose(upper).origin + ((HANG_WRIST_TUBE if tube else HANG_WRIST) + sway) * mirror
 		TackleMotion.bend(layer, _rig, upper, fore, hand, wrist, HANG_ELBOW * mirror, amount)
 		layer.prop_grip._roll_palm(fore, hand, layer.prop_grip.Grip.PALM if index == 0 else layer.prop_grip.left_palm, HANG_THUMB * mirror, amount)
-
-
-func _twist(layer: SkeletonModifier3D, bone: int, angles: Vector3) -> void:
-	layer._turn(_rig, bone, Vector3.UP, angles.y)
-	layer._turn(_rig, bone, Vector3.BACK, -angles.z)
-	layer._turn(_rig, bone, Vector3.RIGHT, -angles.x)
-
-
-## 골반을 옮기고 기울인 뒤, 두 발은 원래 있던 바닥 자리에 다시 놓는다(무릎이 굽는 쪽은 지금 모션 그대로).
-func _move_hips(layer: SkeletonModifier3D, p: Pose) -> void:
-	if p.shift.is_zero_approx() and p.hips.is_zero_approx() and p.lift.is_zero_approx() and p.drag.is_zero_approx() and p.narrow <= 0.0:
-		return
-	var feet: Array = []
-	for side: String in ["R", "L"]:
-		var thigh: Vector3 = _rig.get_bone_global_pose(_bones["thigh." + side]).origin
-		var knee: Vector3 = _rig.get_bone_global_pose(_bones["shin." + side]).origin
-		var foot: Transform3D = _rig.get_bone_global_pose(_bones["foot." + side])
-		var pole: Vector3 = (knee - thigh).slide(thigh.direction_to(foot.origin))
-		# 거의 편 다리는 굽는 쪽이 분명하지 않다 → 앞(조금 바깥)으로 굽힌다.
-		var forward := Vector3(0.18 if side == "R" else -0.18, 0.0, -1.0)
-		feet.append([side, foot, forward.lerp(pole.normalized(), clampf((pole.length() - 0.02) / 0.06, 0.0, 1.0))])
-	var hips: int = _bones.hips
-	var parent: int = _rig.get_bone_parent(hips)
-	var turn: Basis = _rig.get_bone_global_pose(parent).basis.orthonormalized() if parent >= 0 else Basis.IDENTITY
-	_rig.set_bone_pose_position(hips, _rig.get_bone_pose_position(hips) + turn.inverse() * p.shift)
-	_twist(layer, hips, p.hips)
-	for index in range(2):
-		var side: String = feet[index][0]
-		var foot: Transform3D = feet[index][1]
-		var target: Vector3 = foot.origin + p.drag + Vector3.UP * p.lift[index]
-		target.x = lerpf(target.x, 0.075 * (1.0 if index == 0 else -1.0), p.narrow)
-		TackleMotion.bend(layer, _rig, _bones["thigh." + side], _bones["shin." + side], _bones["foot." + side], target, feet[index][2], 1.0)
-		var shin: Quaternion = _rig.get_bone_global_pose(_bones["shin." + side]).basis.get_rotation_quaternion()
-		_rig.set_bone_pose_rotation(_bones["foot." + side], shin.inverse() * foot.basis.get_rotation_quaternion())
-
-
-## 팔 하나: 늘어뜨리기 → 손 자리(가슴을 따라 움직이는 좌표)로 두 마디 IK. 바쁜 손은 건드리지 않는다.
-func _place_arm(layer: SkeletonModifier3D, p: Pose, index: int, side: String) -> void:
-	var free: float = _free[index]
-	if index == 1:
-		free = maxf(free, left_take)
-	if free < 0.001:
-		return
-	var upper: int = _bones["upper_arm." + side]
-	var fore: int = _bones["forearm." + side]
-	var hand: int = _bones["hand." + side]
-	var out: float = 1.0 if index == 0 else -1.0
-	var reach: float = clampf(p.reach[index], 0.0, 1.0) * free
-	# 늘어진 팔은 여기서 방향만 잡고, 손과 팔꿈치는 자세 안전장치 뒤의 settle_hang 이 맞춘다.
-	var hang: float = clampf(p.hang[index], 0.0, 1.0) * free * (0.0 if seated else 1.0)
-	if hang > 0.001:
-		layer._aim(_rig, upper, fore, Vector3(0.20 * out, -1.0, 0.0), hang)
-		layer._aim(_rig, fore, hand, Vector3(0.06 * out, -1.0, -0.16), hang)
-	if reach < 0.001:
-		return
-	var total: float = maxf(p.reach[index], 0.0001)
-	var body: Transform3D = _rig.get_bone_global_pose(_bones.chest) * _rig.get_bone_global_rest(_bones.chest).affine_inverse()
-	var target: Vector3 = body * (p.hand[index] / total)
-	var pole: Vector3 = body.basis.orthonormalized() * (p.elbow[index] / total)
-	TackleMotion.bend(layer, _rig, upper, fore, hand, target, pole, reach)
-	var rest: Quaternion = _rig.get_bone_rest(hand).basis.get_rotation_quaternion()
-	_rig.set_bone_pose_rotation(hand, _rig.get_bone_pose_rotation(hand).slerp(rest, reach))

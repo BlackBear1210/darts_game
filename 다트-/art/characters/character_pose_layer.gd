@@ -15,6 +15,8 @@ var head_tilt := 0.0
 ## CharacterMotion._update_walk_direction 이 넣는다(2026-12-02).
 var hip_yaw := 0.0
 const HIP_TWIST_UPPER := 0.35
+## 돌아간 골반을 윗몸이 되돌리는 몫 가운데 허리가 맡는 비율(나머지는 가슴). 한 마디가 다 맡으면 셔츠 앞섶이 S 자로 비틀린다.
+const HIP_TWIST_SPINE := 0.58
 var head_scale := 1.0
 var left: Arm
 var right: Arm
@@ -53,12 +55,15 @@ const SEAT_SHIN := Vector3(0.05, -0.906, 0.423)
 
 var _hips: int
 var _spine: int
+var _chest: int
 var _neck: int
 var _head: int
 ## [허벅지, 정강이, 발, 좌우 부호] — 왼쪽 -1, 오른쪽 +1.
 var _legs: Array = []
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const ArmTwist = preload("res://art/characters/arm_twist.gd")
+const BodyPose = preload("res://art/characters/body_pose.gd")
+const BodyFlow = preload("res://art/characters/body_flow.gd")
 var prop_grip: PropGrip
 var pose_safety: RefCounted
 ## 승인 몸이 앉은 자세(character_seat_pose.gd). 있으면 seat_legs 때 예전 _seat_leg 대신 쓴다.
@@ -72,6 +77,9 @@ var seat_hands := 0.0
 var tackle: RefCounted
 ## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd). 졸림 · 어지러움 · 움찔 …. 태클 중에는 쉬고, 역시 자세 안전장치 전에 얹는다.
 var card: RefCounted
+## [2026-12-22] 이번 프레임의 온몸 자세(body_pose.gd: 평소 움직임 + 카드 몸짓 · 벌칙)와 그것을 뼈에 얹는 부품(body_flow.gd).
+var pose: BodyPose
+var flow: BodyFlow
 ## [2026-12-20] 쓰러졌다 일어나는 몸짓(rise_motion.gd) · 자세가 바뀔 때 튀지 않게 이어 주는 부품(pose_ease.gd).
 var rise: RefCounted
 var joiner: RefCounted
@@ -120,6 +128,7 @@ func setup(rig: Skeleton3D, left_arm: Arm, right_arm: Arm) -> void:
 	right = right_arm
 	_hips = rig.find_bone("hips")
 	_spine = rig.find_bone("spine")
+	_chest = rig.find_bone("chest")
 	_neck = rig.find_bone("neck")
 	_head = rig.find_bone("head")
 	_legs.clear()
@@ -163,7 +172,8 @@ func _process_modification() -> void:
 	var twist: float = hip_yaw * (1.0 - clampf(maxf(seat_legs, seat_pin), 0.0, 1.0))
 	if absf(twist) > 0.001:
 		_turn(rig, _hips, Vector3.UP, twist)
-		_turn(rig, _spine, Vector3.UP, -twist * (1.0 - HIP_TWIST_UPPER))
+		_turn(rig, _spine, Vector3.UP, -twist * (1.0 - HIP_TWIST_UPPER) * HIP_TWIST_SPINE)
+		_turn(rig, _chest, Vector3.UP, -twist * (1.0 - HIP_TWIST_UPPER) * (1.0 - HIP_TWIST_SPINE))
 		_turn(rig, _neck, Vector3.UP, -twist * HIP_TWIST_UPPER)
 	# 오른쪽(+X)으로 기우는 것은 앞에서 봤을 때 모델 Z 축 음의 방향 회전이다.
 	_turn(rig, _spine, Vector3.BACK, -lean)
@@ -173,37 +183,82 @@ func _process_modification() -> void:
 	rig.set_bone_pose_scale(_head, Vector3.ONE * head_scale)
 	if _reach_ready and reach > 0.001:
 		_reach_right_hand(rig)
-	if rise != null and rise.weight > 0.001:
-		rise.apply_bones(self)
-	elif tackle != null and tackle.weight > 0.001:
-		tackle.apply_bones(self)
-	elif card != null and card.weight > 0.001:
-		card.apply_bones(self)
+	var delta: float = get_process_delta_time()
+	var thrown: bool = tackle != null and tackle.weight > 0.001
+	var rising: bool = rise != null and rise.weight > 0.001
+	if rising or thrown:
+		flow.reset()
+		if rising:
+			rise.apply_bones(self)
+		else:
+			tackle.apply_bones(self)
+	elif pose != null:
+		flow.apply(self, pose, delta)
 	if pose_safety != null and pose_safety.seen():
-		pose_safety.apply()
-		if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001):
+		pose_safety.stepping = pose.step_w if pose != null and not rising and not thrown else 0.0
+		pose_safety.apply(flow.resting if pose != null and not rising and not thrown else Vector2.ZERO)
+		if card != null and card.weight > 0.001 and not thrown:
 			card.settle_hang(self, pose_safety.guarded())
 			card.settle_tied(self, pose_safety.guarded())
 		if card != null:
-			card.settle_palms(not (tackle != null and tackle.weight > 0.001))
-		_palms.raise(self, rig, 0, cheer.x)
-		_palms.raise(self, rig, 1, cheer.y)
+			card.settle_palms(not thrown)
+		_palms.raise(self, rig, 0, cheer.x * _raised(rig, 0))
+		_palms.raise(self, rig, 1, cheer.y * _raised(rig, 1))
 	if seat_pose != null and seat_hands > 0.001:
-		var lifted: Vector2 = card.lifted_hands() if card != null else Vector2.ZERO
+		var lifted: Vector2 = flow.shown
 		seat_pose.hands(self, Vector2(1.0 - maxf(maxf(left.weight, prop_grip.card), lifted.y), 1.0 - maxf(maxf(right.weight, prop_grip.mug), lifted.x)) * seat_hands)
 	if prop_grip != null:
-		prop_grip.limp = card.limp() if card != null and not (rise != null and rise.weight > 0.001) and not (tackle != null and tackle.weight > 0.001) else 0.0
+		prop_grip.limp = card.limp() if card != null and not rising and not thrown else 0.0
 		prop_grip.pose_arms(self)
 	if joiner != null:
-		joiner.apply(get_process_delta_time())
+		joiner.grounded = pose != null and pose.planted and not rising and not thrown
+		joiner.apply(delta)
 	if pose_safety != null and pose_safety.seen():
-		_palms.ease(rig, 0)
-		_palms.ease(rig, 1)
+		# 어느 부품이 정한 팔이든 여기서 사람 팔이 된다: 팔꿈치는 제 방향으로만 굽고, 비틀림은 어깨 · 아래팔이 한계 안에서 나눈다.
+		_palms.settle(rig, 0, delta)
+		_palms.settle(rig, 1, delta)
+		# 물건을 받치는 손은 쥔 손이 정해진 다음에 물건에 맞춘다(받친 손도 사람 팔이어야 하므로 몇 번 다가간다).
+		if prop_grip != null and prop_grip.support_amount > 0.001:
+			for i in range(4):
+				if prop_grip.reseat(self) <= 0.0:
+					break
+				_palms.settle(rig, prop_grip.support_side, delta)
+		if not rising and not thrown:
+			flow.trail(_loose(), delta)
+			_palms.limit_wrist(rig, 0)
+			_palms.limit_wrist(rig, 1)
 	# 가로채기의 늘어나는 팔은 맨 끝에 얹는다(뼈 길이가 바뀌어, 앞에 두면 두 마디 셈과 자세 잇기가 어긋난다).
-	if card != null and card.weight > 0.001 and not (tackle != null and tackle.weight > 0.001) and not (rise != null and rise.weight > 0.001):
+	if card != null and card.weight > 0.001 and not thrown and not rising:
 		card.stretch_arm(self)
 	if prop_grip != null:
 		prop_grip.place_items()
+
+
+## 팔이 도는 각의 기억을 버린다(막이 바뀜 · 쓰러졌다 돌아옴). 다음 프레임은 새 자세에서 바로 시작한다.
+func forget_arms() -> void:
+	_palms.reset()
+
+
+## 만세 팔이 얼마나 올라왔는가(0~1). 올라가는 길에서는 팔꿈치를 굽힌 채 두고 다 올라간 뒤에 편다.
+func _raised(rig: Skeleton3D, side: int) -> float:
+	var chain: Array = _rest_arms[1 - side]
+	return smoothstep(0.55, 0.92, rig.get_bone_global_pose(chain[0]).origin.direction_to(rig.get_bone_global_pose(chain[2]).origin).y)
+
+
+## 손목이 끌려도 되는 정도 [오른손, 왼손]. 물건을 쥐었거나 묶였거나 무릎에 얹은 손은 끌리지 않는다.
+func _loose() -> Vector2:
+	var tied: float = 1.0 - card.power("bind") if card != null else 1.0
+	var rest: Vector2 = Vector2.ONE - (Vector2.ONE - flow.shown) * seat_hands
+	if prop_grip == null:
+		return rest * tied
+	var right_used: float = maxf(maxf(maxf(maxf(prop_grip.dart, prop_grip.mug), prop_grip.point), right.weight), prop_grip.held_grip.x)
+	var left_used: float = maxf(prop_grip.card * prop_grip.card_arm, prop_grip.held_grip.y)
+	# 물건을 받치는 손도 손목이 끌리지 않는다.
+	if prop_grip.support_side == 0: right_used = maxf(right_used, prop_grip.support_amount)
+	elif prop_grip.support_side == 1: left_used = maxf(left_used, prop_grip.support_amount)
+	right_used = maxf(right_used, prop_grip.tray_amount.x)
+	left_used = maxf(left_used, prop_grip.tray_amount.y)
+	return Vector2(clampf(1.0 - right_used, 0.0, 1.0) * rest.x * (1.0 - cheer.x * 0.6), clampf(1.0 - left_used, 0.0, 1.0) * rest.y * (1.0 - cheer.y * 0.6)) * tied
 
 
 ## 두 눈 사이 점(스켈레톤 기준, 쉬는 자세)을 알려 주면 reach 를 쓸 수 있다.

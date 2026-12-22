@@ -8,6 +8,9 @@ extends "res://game/match/finale/finale_act.gd"
 
 const PieRules = preload("res://game/match/finale/pie_rules.gd")
 const ScorePopup = preload("res://art/fx/score_popup.gd")
+const Grip = preload("res://art/characters/approved_dart_grip.gd")
+## 손바닥 가운데(Grip.PALM 좌표, character_prop_grip.gd PALM_CENTER 와 같다).
+const PALM_MIDDLE := Vector3(0.030, 0.080, 0.034)
 const PROPS: Array[String] = ["pie", "pie_crate", "rail", "rail_chair", "belt", "cream", "cream_small", "cream_face", "puddle", "big_pie", "cream_mound", "cherry_top", "shadow", "mark"]
 ## 의자 가운데에서 좌우로 · 위아래로 겨눌 수 있는 범위(라디안).
 const TURN_LIMIT: float = 0.40
@@ -81,9 +84,12 @@ func _add_thrower(actor: Actor, x: float) -> void:
 	var home := Vector3(x, 0.0, PieRules.THROW_Z)
 	prop("pie_crate", home + Vector3(-0.62, 0.0, -0.10)).rotation.y = 0.35
 	var pie: MeshInstance3D = Props.make("pie")
-	# 접시를 손바닥에 얹는다(손 뼈의 쉬는 자세 좌표: 손바닥은 안쪽 아래를 본다).
-	var hand: Vector3 = actor.rig.get_bone_global_rest(actor.rig.find_bone("hand.R")).origin
-	actor.wear("hand.R", pie, Transform3D(Basis.looking_at(Vector3(-0.83, -0.55, 0.0), Vector3.BACK), hand + Vector3(0.055, -0.085, 0.0) + Vector3(-0.83, -0.55, 0.0) * 0.075))
+	# 파이 접시 바닥을 오른손바닥에 얹는다. 크림(파이 −Z)은 손바닥이 보는 쪽 → 손바닥이 위면 크림이 위, 앞으로 밀면 크림이 앞.
+	# 손 좌표(Grip.PALM): +X 새끼→엄지 · +Y 손목→손끝 · +Z 손바닥 쪽. 접시 바닥 = 파이 z +0.028(art/props/finale/pie.res, 반지름 0.197).
+	var rest: Transform3D = actor.rig.get_bone_global_rest(actor.rig.find_bone("hand.R"))
+	var face: Vector3 = Grip.PALM.z
+	var on_palm := Basis(Grip.PALM.y.cross(-face), Grip.PALM.y, -face)
+	actor.wear("hand.R", pie, rest * Transform3D(on_palm, Grip.PALM * PALM_MIDDLE + face * 0.038))
 	var thrower: Dictionary = {"actor": actor, "peer": peer, "home": home, "left": PieRules.each(crowd.size()), "swung": -9.0, "turn": atan(x / (PieRules.THROW_Z - PieRules.CHAIR_Z)), "pie": pie}
 	_throwers.append(thrower)
 	if peer == _me: _mine = thrower
@@ -202,17 +208,28 @@ func _stand(thrower: Dictionary, t: float) -> void:
 	pie.scale = Vector3.ONE * (ramp(since, PICK_UP, PICK_UP + 0.12) if since > LET_GO else 1.0)
 	var over: float = ramp(t, PieRules.DROP_AT, PieRules.DROP_AT + 0.4)
 	actor.pose = func(p: RefCounted) -> void:
+		actor.tray(0, Vector3.UP, Vector3.FORWARD, 0.0)
 		if _escaped and over > 0.0:
 			p.shrug += 0.3 * over
 			Poses.hands(p, Vector3(0.30, 1.50 + 0.03 * sin(t * 30.0), -0.30), Vector3(0.30, 1.50 - 0.03 * sin(t * 30.0), -0.30), over)
 			return
 		Poses.look_up(p, bump(t, PieRules.DROP_AT - 0.8, PieRules.DROP_AT + 0.2) * float(_escaped))
-		# 어깨 위에 받쳐 든 파이를 뒤로 뺐다가 앞으로 민다.
+		# 쟁반처럼 손바닥에 얹어 가슴 앞에 들고 있다가 → 어깨 옆으로 당기며 손바닥을 앞으로 세우고 → 크림 쪽으로 쭉 민다.
 		var back: float = bump(since, -0.02, LET_GO)
 		var push: float = ramp(since, LET_GO * 0.5, LET_GO + 0.02) * (1.0 - ramp(since, 0.24, PICK_UP))
-		var held := Vector3(0.36, 1.34, -0.16)
-		p.move_hand(0, held.lerp(Vector3(0.38, 1.46, 0.02), back).lerp(Vector3(0.14, 1.52, -0.60), push), 1.0 - over, Poses.OUT)
-		p.move_hand(1, Vector3(0.22, 1.20, -0.42).lerp(Vector3(0.30, 0.98, -0.06), push), 1.0 - over, Poses.OUT)
+		var stand_up: float = maxf(ramp(since, -0.02, LET_GO * 0.6), 0.0) * (1.0 - ramp(since, 0.30, PICK_UP))
+		var bob: float = 0.012 * sin(t * 2.2 + float(thrower.home.x))
+		# 팔꿈치는 옆구리에, 아래팔은 수평 앞으로 → 손끝이 앞을 보니 엄지를 바깥으로 돌리면 손바닥이 위를 본다.
+		var held := Vector3(0.21, 1.07 + bob, -0.27)
+		p.move_hand(0, held.lerp(Vector3(0.36, 1.42, 0.04), back).lerp(Vector3(0.14, 1.52, -0.60), push), 1.0 - over, Poses.OUT)
+		# 손바닥: 위(손끝 앞) → 앞(손끝 위). 손목을 젖혀 접시를 세우면 크림이 과녁을 본다.
+		var tilt: float = PI * 0.5 * stand_up
+		actor.tray(0, Vector3(0.0, cos(tilt), -sin(tilt)), Vector3(0.0, sin(tilt), -cos(tilt)), (1.0 - over) * float(pie.visible or since < PICK_UP))
+		p.fingers(0, 0.12, 1.0 - over)
+		# 왼손은 겨눌 때 과녁 쪽을 가리켜 몸의 균형을 잡고, 들고 있을 때는 접시 옆을 가볍게 받친다.
+		var aim_left: float = back * (1.0 - push)
+		p.move_hand(1, Vector3(0.02, 1.06 + bob, -0.34).lerp(Vector3(0.20, 1.38, -0.52), aim_left).lerp(Vector3(0.26, 0.98, -0.08), push), 1.0 - over, Poses.OUT)
+		p.fingers(1, lerpf(0.30, 0.10, aim_left), 1.0 - over)
 		p.spine += Vector3(0.16 * push - 0.06 * back, 0.30 * push - 0.25 * back, 0.0)
 		p.chest += Vector3(0.10 * push, 0.20 * push - 0.15 * back, 0.0)
 		Poses.cheer(p, t + float(thrower.home.x), 0.09, over)

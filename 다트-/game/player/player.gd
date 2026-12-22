@@ -802,9 +802,9 @@ func point_progress() -> float:
 	return _rig.point_progress if _rig != null else 0.0
 
 
-## 지금 트는 온몸 모션(춤). 가리키기는 클립이 없어 비어 있다 → 3인칭 카메라로 바뀌지 않는다.
+## 지금 하는 춤 · 몸짓의 이름. 가리키기는 비어 있다 → 3인칭 카메라로 바뀌지 않는다.
 func emote_clip() -> String:
-	return _rig.emote_clip if _rig != null else ""
+	return _rig.emote_name() if _rig != null else ""
 
 
 ## 자리 캐릭터를 입힌다. 캐릭터 정면과 이 노드 정면이 둘 다 -Z 라 돌리지 않는다.

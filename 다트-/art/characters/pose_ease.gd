@@ -14,6 +14,9 @@ var _rig: Skeleton3D
 var _bones := PackedInt32Array()
 var _hips: int
 var _legs_from: int = 0
+## 팔 뼈인가. 팔이 제 축 둘레로 도는 것은 arm_twist.gd 가 따로 부드럽게 하므로 여기서는 뻗은 쪽만 본다
+## (손바닥이 뒤집힌 것을 튄 것으로 보고 온몸을 늦추면 딛은 발까지 끌렸다).
+var _is_arm := PackedByteArray()
 ## 지난 프레임에 보인 자세(뼈 회전 · 골반 자리). 비어 있으면 아직 모른다.
 var _shown: Array[Quaternion] = []
 var _shown_hips := Vector3.ZERO
@@ -30,6 +33,8 @@ const CATCH_SECONDS: float = 0.12
 ## 빨리 걷는 다리는 원래 이만큼 더 빨리 돈다(걸음까지 이어 주면 발이 미끄러진다).
 const LEG_SLACK: float = 2.2
 var quick: bool = false
+## 발을 바닥에 못 박는 걸음(step_feet.gd)이 다리를 맡고 있다 → 골반과 다리는 이어 주지 않는다(늦추면 딛은 발이 끌린다).
+var grounded: bool = false
 var _raw: Array[Quaternion] = []
 ## hold_shown() 이 덮기 전의 원래 자세(release_shown 이 돌려놓는다).
 var _kept: Array[Transform3D] = []
@@ -44,6 +49,7 @@ func _init(rig: Skeleton3D) -> void:
 		if bone_name == "thigh.L":
 			_legs_from = _bones.size()
 		_bones.append(bone)
+		_is_arm.append(int(bone_name.contains("arm") or bone_name.begins_with("hand")))
 	_hips = rig.find_bone("hips")
 	_gap.resize(_bones.size())
 
@@ -90,8 +96,8 @@ func apply(delta: float) -> void:
 		_asked = maxf(CATCH_SECONDS, _span - _time)
 	if known and _asked > 0.0:
 		for index in range(_bones.size()):
-			_gap[index] = (_shown[index] * _rig.get_bone_pose_rotation(_bones[index]).inverse()).normalized()
-		_gap_hips = _shown_hips - _rig.get_bone_pose_position(_hips)
+			_gap[index] = Quaternion.IDENTITY if grounded and _is_low(index) else (_shown[index] * _rig.get_bone_pose_rotation(_bones[index]).inverse()).normalized()
+		_gap_hips = Vector3.ZERO if grounded else _shown_hips - _rig.get_bone_pose_position(_hips)
 		_span = _asked
 		_time = 0.0
 	_asked = 0.0
@@ -111,9 +117,17 @@ func apply(delta: float) -> void:
 	_shown_hips = _rig.get_bone_pose_position(_hips)
 
 
+func _is_low(index: int) -> bool:
+	return index >= _legs_from or _bones[index] == _hips
+
+
 func _jumped(delta: float) -> bool:
 	var limit: float = CATCH_SPEED * maxf(delta, 0.004)
 	for index in range(_bones.size()):
-		if _raw[index].angle_to(_rig.get_bone_pose_rotation(_bones[index])) > limit * (LEG_SLACK if index >= _legs_from else 1.0):
+		if grounded and _is_low(index):
+			continue
+		var now: Quaternion = _rig.get_bone_pose_rotation(_bones[index])
+		var turned: float = (_raw[index] * Vector3.UP).angle_to(now * Vector3.UP) if _is_arm[index] == 1 else _raw[index].angle_to(now)
+		if turned > limit * (LEG_SLACK if index >= _legs_from else 1.0):
 			return true
 	return false

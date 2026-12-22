@@ -23,18 +23,20 @@ static func fits(arrays: Array) -> bool:
 
 
 ## 이름의 손 모양을 arrays(새 팔 면) 전체 크기로 돌려준다. 손이 아닌 정점은 그대로다.
-static func shape(arrays: Array, key: String) -> Array:
+## left = 오른손 모양을 좌우로 뒤집어 왼손에 넣는다(두 손은 점 순서까지 같은 거울이다).
+static func shape(arrays: Array, key: String, left: bool = false) -> Array:
 	var out: Array = []
 	out.resize(Mesh.ARRAY_MAX)
 	var points: PackedVector3Array = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
 	var normals: PackedVector3Array = (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array).duplicate()
 	var range_of: PackedInt32Array = arms.hand
-	var first: int = range_of[2] if key == "pinch" else range_of[0]
+	var first: int = range_of[2] if key == "pinch" or left else range_of[0]
+	var side := Vector3(-1.0 if left else 1.0, 1.0, 1.0)
 	var v: PackedVector3Array = arms.shapes[key].v
 	var n: PackedVector3Array = arms.shapes[key].n
 	for i in range(v.size()):
-		points[first + i] = v[i]
-		normals[first + i] = n[i]
+		points[first + i] = v[i] * side
+		normals[first + i] = n[i] * side
 	out[Mesh.ARRAY_VERTEX] = points
 	out[Mesh.ARRAY_NORMAL] = normals
 	return out

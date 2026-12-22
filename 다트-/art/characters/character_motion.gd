@@ -17,6 +17,11 @@ const TackleMotion = preload("res://art/characters/tackle_motion.gd")
 const CardMotion = preload("res://art/characters/card_motion.gd")
 const RiseMotion = preload("res://art/characters/rise_motion.gd")
 const PoseEase = preload("res://art/characters/pose_ease.gd")
+const BodyPose = preload("res://art/characters/body_pose.gd")
+const BodyFlow = preload("res://art/characters/body_flow.gd")
+const LivingMotion = preload("res://art/characters/living_motion.gd")
+const FaceMotion = preload("res://art/characters/face_motion.gd")
+const EmotePoses = preload("res://art/characters/emote_poses.gd")
 
 const IDLE := "Idle"
 const WALK := "Walk"
@@ -66,6 +71,8 @@ const BACK_ENTER := 0.4
 const BACK_EXIT := 0.2
 ## 옆걸음: 하체(골반)를 이동 방향으로 최대 이만큼 돌린다. 윗몸·머리는 CharacterPoseLayer 가 시선 쪽으로 되돌린다.
 const HIP_TWIST_MAX := PI / 2.0
+## 뛸 때는 골반을 이만큼만 돌리고 나머지는 발이 지나는 길을 돌린다(living_motion.gd) → 허리가 덜 비틀린다.
+const HIP_TWIST_RUN := 0.90
 const HIP_TWIST_RATE := 10.0
 ## 숙이면 허벅지가 배 앞까지 올라와 많이 돌리면 팔과 부딪힌다 → 조금만 돌린다.
 const CROUCH_TWIST_MAX := 0.8
@@ -175,6 +182,8 @@ var walk_clip := WALK
 var move_direction := Vector2(0, -1)
 ## 선택한 Tripo 모션. 한 번 재생하고 기본 동작으로 돌아간다.
 var emote_clip: String = ""
+## 선택한 몸짓(emote_poses.gd): 손 흔들기 · 박수 · 웃기 …
+var emote := EmotePoses.new()
 ## 가리키기(MotionEmotes.POINT) 진행: 0 = 안 가리킴 → 1 = 팔을 다 뻗음. 1인칭 손(game.gd)도 이 값을 읽는다.
 var point_progress: float = 0.0
 ## 가리키는 점(월드). PlayerView 가 시선에서 매 프레임 넣는다.
@@ -186,6 +195,13 @@ var _point_left: float = 0.0
 var tackle: TackleMotion
 ## [2026-12-19] 카드 몸짓(art/characters/card_motion.gd): 졸림 · 어지러움 · 원샷 … 과 카드를 쓰고 당하는 손짓.
 var card: CardMotion
+## [2026-12-22] 평소 움직임(art/characters/living_motion.gd): 숨쉬기 · 무게 옮기기 · 버릇 · 걷기와 뛰기 · 점프 · 던질 때 따라가는 몸.
+var living: LivingMotion
+var _flow: BodyFlow
+## 표정(art/characters/face_motion.gd): 눈 깜빡임 · 시선 · 눈썹 · 입.
+var face: FaceMotion
+var _since_throw := INF
+var _faced := NAN
 ## [2026-12-20] 쓰러졌다 일어나는 몸짓(art/characters/rise_motion.gd).
 var rise: RiseMotion
 ## [2026-12-20] 몸짓이 끊기는 순간 자세를 이어 준다(art/characters/pose_ease.gd). 값 = 이어 주는 시간(초).
@@ -258,6 +274,10 @@ func _init(model: Node3D, seed_offset := 0.0) -> void:
 	_layer.card = card
 	rise = RiseMotion.new(rig)
 	_layer.rise = rise
+	living = LivingMotion.new(seed_offset)
+	face = FaceMotion.new(seed_offset)
+	_flow = BodyFlow.new(rig)
+	_layer.flow = _flow
 	_joiner = PoseEase.new(rig)
 	_layer.joiner = _joiner
 	_setup_seat_pin(rig, path)
@@ -299,6 +319,7 @@ func attach_cards(fan: Node3D) -> void:
 func play_throw() -> void:
 	stop_emote()
 	_throw_time = THROW_START
+	_since_throw = (THROW_START - THROW_RELEASE) / THROW_RATE
 
 
 ## [2026-12-12] 태클 몸짓을 시작한다(PlayerView.play_tackle). 시각 뜻은 TackleMotion.start 와 같다.
@@ -315,6 +336,10 @@ func play_emote(index: int) -> bool:
 	if index == MotionEmotes.POINT:
 		stop_emote()
 		_point_left = MotionEmotes.POINT_SECONDS
+		return true
+	if index >= MotionEmotes.FIRST_POSE and index < MotionEmotes.STOP:
+		stop_emote()
+		emote.play(MotionEmotes.POSES[index - MotionEmotes.FIRST_POSE])
 		return true
 	if index < 0 or index >= MotionEmotes.CLIPS.size():
 		return false
@@ -335,12 +360,18 @@ func stop_emote() -> void:
 	if not emote_clip.is_empty() and _throw_time < 0.0:
 		_joiner.soften(EASE_EMOTE)
 	emote_clip = ""
+	emote.stop()
 	_point_left = 0.0
 
 
 ## 춤이든 가리키기든 고른 몸짓을 하고 있는가(팔을 내리는 중은 아니다).
 func emoting() -> bool:
-	return not emote_clip.is_empty() or _point_left > 0.0
+	return not emote_clip.is_empty() or emote.active() or _point_left > 0.0
+
+
+## 지금 하는 춤 · 몸짓의 이름(가리키기는 빈 글자 — 1인칭 그대로다).
+func emote_name() -> String:
+	return emote_clip if not emote_clip.is_empty() else emote.now
 
 
 ## 애니메이터(온몸 모션 + 팔·머리 몸짓)를 끄거나 켠다(2026-11-15 래그돌: "맞는 순간 애니메이터를 끄고 래그돌을 켠다").
@@ -353,12 +384,15 @@ func set_animator_enabled(on: bool) -> void:
 	else:
 		_joiner.hold_shown()
 	_joiner.forget()
+	_layer.forget_arms()
 	if on:
 		clip = ""
 		stop_emote()
 		_throw_time = -1.0
 	else:
 		point_progress = 0.0
+		_flow.reset()
+		_faced = NAN
 		tackle.stop()
 		card.stop()
 		rise.stop()
@@ -436,6 +470,9 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 		grip.point_target = point_target
 		grip.mug = mug_weight
 		grip.mug_frame = mug_frame
+		grip.fold_fingers(_layer.pose, delta)
+		face.advance(delta, _layer.pose, _flow.head_lead)
+		grip.show_face(face.weights)
 		_bare_drink = 0.0 if mug_weight > 0.0 else lerpf(_bare_drink, drink.x if emote_clip.is_empty() and not aiming else 0.0, amount)
 		if _bare_drink > 0.01:
 			# 손에 든 것이 없을 때만: 잔이 있다고 치고 입 앞에 손을 둔다.
@@ -519,7 +556,7 @@ func _update_body(speed_ratio: float, posture: Posture, airborne: bool) -> void:
 				_layer.seat_legs = 1.0
 				_layer.seat_hands = 1.0
 	if moving and next == walk_clip and _walk_stride > 0.0:
-		var rate := clampf(speed_ratio * TOP_SPEED / _walk_stride, CLEAN_WALK_RATE_MIN, CLEAN_WALK_RATE_MAX)
+		var rate := clampf(LivingMotion.cycles(speed_ratio * TOP_SPEED, _walk_stride) * LivingMotion.WALK_CYCLE, CLEAN_WALK_RATE_MIN, CLEAN_WALK_RATE_MAX)
 		_player.speed_scale = -rate if _walking_back else rate
 	elif moving and next == CROUCH_WALK and _approved_walk_sit:
 		var pace := clampf(speed_ratio * TOP_SPEED / CROUCH_STRIDE, CLEAN_WALK_RATE_MIN, CROUCH_RATE_MAX)
@@ -568,7 +605,7 @@ func _update_walk_direction(delta: float, speed_ratio: float, posture: Posture, 
 			_walking_back = true
 		var legs: Vector2 = -direction if _walking_back else direction
 		# 다리 정면(모델 −Z)을 legs 쪽으로 돌리는 Y 축 각도.
-		var most := HIP_TWIST_MAX if posture == Posture.STAND else CROUCH_TWIST_MAX
+		var most: float = lerpf(HIP_TWIST_MAX, HIP_TWIST_RUN, living.run) if posture == Posture.STAND else CROUCH_TWIST_MAX
 		target = clampf(atan2(-legs.x, -legs.y), -most, most)
 	else:
 		_walking_back = false
@@ -615,8 +652,6 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 		arm.follow(arm.sample(_player.get_animation(THROW), _aim_time), 1.0, amount)
 	elif drink_lift > 0.0:
 		arm.follow(arm.sample(_player.get_animation(DRINK), 0.0), drink_lift, amount)
-	elif cheering:
-		arm.follow(arm.sample(_player.get_animation(CHEER), 0.0), 1.0, amount)
 	elif pointing:
 		arm.follow(arm.sample(_player.get_animation(POINT), 0.0), 1.0, amount)
 	else:
@@ -626,7 +661,7 @@ func _update_right_arm(delta: float, amount: float, aiming: bool, drink_lift: fl
 ## [2026-12-04 요청 ⑥] 다트를 쥐고 다니는 자세를 쓸 때: 서 있고(앉기·숙이기 아님 — 점프 중에는 쥔 채로) 다른 몸짓(마시기·만세·가리키기·
 ## 차렷·잔 들기)이 없을 때만. 앉아 있을 때는 손이 허벅지 위(character_seat_pose)라 그대로 둔다.
 func _carrying(aiming: bool, drink_lift: float) -> bool:
-	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and point_progress <= 0.0 and mug_weight == 0.0 and not standing_at_attention
+	var free: bool = not aiming and drink_lift <= 0.0 and not cheering and not pointing and point_progress <= 0.0 and mug_weight == 0.0 and not standing_at_attention and not emote.active()
 	# 묶인 손에는 다트가 없다(다트를 앞으로 향하게 쥐면 내린 손목이 바깥으로 꺾인다).
 	return carrying_dart and free and _standing and not card.held("bind") and not card.empties_hand()
 
@@ -634,9 +669,7 @@ func _carrying(aiming: bool, drink_lift: float) -> bool:
 func _update_left_arm(amount: float) -> void:
 	var arm := _layer.left
 	_layer.cheer.y = lerpf(_layer.cheer.y, 1.0 if cheering and emote_clip.is_empty() else 0.0, amount)
-	if cheering and emote_clip.is_empty():
-		arm.follow(arm.sample(_player.get_animation(CHEER), 0.0), 1.0, amount)
-	elif holding_cards:
+	if holding_cards:
 		var hold := _player.get_animation(CARD_HOLD)
 		arm.follow(arm.sample(hold, fmod(_time, hold.length)), 1.0, amount)
 	else:
@@ -651,11 +684,55 @@ func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, air
 	card.moving = speed_ratio
 	# 무효 · 손패 섞기처럼 두 팔을 크게 쓰는 손짓은 겨누는 차례라도 다트를 당기기 전이면 오른팔까지 쓴다.
 	var ready_only: bool = aiming and not (card.grand() and charge <= 0.02)
-	card.right_busy = dancing or ready_only or cheering or pointing or _throw_time >= 0.0 or drink_lift > 0.0 or mug_weight > 0.0 or point_progress > 0.0
-	card.left_busy = dancing or cheering or holding_cards
+	card.right_busy = dancing or ready_only or pointing or _throw_time >= 0.0 or drink_lift > 0.0 or mug_weight > 0.0 or point_progress > 0.0
+	card.left_busy = dancing or holding_cards
 	card.holding = holding_cards and not dancing and not cheering
 	card.carrying = _carrying(aiming, drink_lift)
-	card.advance(delta)
+	var pose := BodyPose.new()
+	_live(delta, pose, speed_ratio, posture, airborne, aiming, drink_lift)
+	emote.seated = card.seated
+	emote.advance(delta, pose)
+	if dancing:
+		pose.feel(MotionEmotes.CLIP_MOODS[maxi(MotionEmotes.CLIPS.find(emote_clip), 0)], 1.0)
+	card.advance(delta, pose)
+	if emote.active():
+		# 카드 쥔 왼손도 몸짓에 쓴다(부채는 손을 따라간다).
+		card.left_take = maxf(card.left_take, emote.weight)
+	_flow.free = card.free_hands()
+	_flow.seated = card.seated
+	_flow.airborne = airborne
+	_layer.pose = pose
+
+
+## [2026-12-22] 평소 움직임에 지금 상태를 알려 주고 이번 프레임 자세를 받는다.
+func _live(delta: float, pose: BodyPose, speed_ratio: float, posture: Posture, airborne: bool, aiming: bool, drink_lift: float) -> void:
+	var dancing: bool = not emote_clip.is_empty()
+	living.speed = speed_ratio * TOP_SPEED
+	living.direction = move_direction
+	living.hip_yaw = _hip_yaw
+	living.backward = _walking_back
+	living.seated = posture == Posture.SEAT
+	living.crouched = posture == Posture.CROUCH
+	living.airborne = airborne
+	living.walk_time = _player.current_animation_position if clip == walk_clip and _walk_stride > 0.0 and not dancing else -1.0
+	living.busy = maxf(maxf(card.weight, emote.weight), 1.0 if dancing or tackle.active() or rise.active() else 0.0)
+	living.hands_free = Vector2(float(not card.right_busy and not card.carrying), float(not card.left_busy))
+	living.aiming = aiming
+	living.charge = _charge_shown
+	living.since_throw = _since_throw
+	living.cheering = cheering and not aiming and not dancing
+	living.point = point_progress
+	if point_progress > 0.0:
+		living.point_way = (_model.global_transform.affine_inverse() * point_target - Vector3(0.175, 1.21, 0.0)).normalized()
+	living.drink = CharacterRig.drink_curve(drinking) if drink_lift > 0.0 else Vector2.ZERO
+	living.holding = holding_cards
+	living.attention = standing_at_attention
+	living.calm = card.calm
+	_since_throw += delta
+	var facing: float = _model.global_rotation.y
+	living.turning = 0.0 if is_nan(_faced) or delta <= 0.0 else lerpf(living.turning, wrapf(facing - _faced, -PI, PI) / delta, 1.0 - exp(-14.0 * delta))
+	_faced = facing
+	living.advance(delta, pose)
 
 
 ## 눈꺼풀 조각이 없어 감는 동안 흰자를 피부색으로 칠하고 눈동자를 숨긴다.

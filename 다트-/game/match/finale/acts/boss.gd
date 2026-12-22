@@ -18,7 +18,8 @@ func enter() -> void:
 		star.wear("head", Props.make("shades"))
 	for index in range(crowd.size()):
 		var side: float = -1.0 if index % 2 == 0 else 1.0
-		crowd[index].stand(Vector3(side * 1.05, 0.0, -2.9 + 1.15 * floorf(index / 2.0) + 0.55 * (index % 2)), side * PI / 2.0)
+		# 90도로 숙이면 머리가 카펫 쪽으로 0.7m 나온다 → 1.05 에 서면 지나가는 1등의 흔드는 팔이 머리를 쳤다.
+		crowd[index].stand(Vector3(side * 1.30, 0.0, -2.9 + 1.15 * floorf(index / 2.0) + 0.55 * (index % 2)), side * PI / 2.0)
 
 
 func play(t: float, _delta: float) -> void:
@@ -57,7 +58,6 @@ func _star(index: int, t: float, walked: float) -> void:
 		return
 	var trip: float = ramp(t, TRIP_AT, TRIP_AT + 0.1) * float(index == 0)
 	star.stand(Vector3(x, 0.0, lerpf(FROM_Z, TO_Z, walked) + 0.22 * trip + 0.55 * ramp(t, TRIP_AT - 0.35, TRIP_AT)), FACE_CAMERA)
-	star.pace = 0.46 if (t > WALK_FROM and t < WALK_TO) or (t > TRIP_AT - 0.35 and t < TRIP_AT) else 0.0
 	star.pose = func(p: RefCounted) -> void:
 		var swagger: float = 1.0 - ramp(t, WALK_TO, WALK_TO + 0.2)
 		p.shift += Vector3(0.03 * sin(t * 6.4), 0.0, 0.0) * swagger

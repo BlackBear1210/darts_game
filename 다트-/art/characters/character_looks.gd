@@ -27,6 +27,7 @@ const CLOTH_SHADER: Shader = preload("res://art/characters/character_cloth.gdsha
 const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
 const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
+const FaceShapes = preload("res://art/characters/face_shapes.gd")
 const PointHand = preload("res://art/characters/point_hand_shape.gd")
 const POINT_HAND: PointHand = preload("res://art/characters/point_hand_shape.res")
 const Joints = preload("res://art/characters/character_joints.gd")
@@ -189,6 +190,9 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 			chosen = Shoulders.fitted_top(chosen, id)
 			sleeved = true
 		instance.mesh = chosen
+		if part_name == "Body":
+			# 손가락 변환본의 머리 · 얼굴은 몸 아래 조각이다(character_prop_grip.gd attach_pieces).
+			PropGrip.attach_pieces(instance)
 		if part_name == "Bottom_01":
 			# 바짓단 위쪽은 발이 아니라 정강이를 따라간다(art/characters/leg_weights.gd, 2026-12-02).
 			instance.mesh = LegWeights.fixed_mesh(instance.mesh as ArrayMesh, instance.skin, skeleton)
@@ -427,6 +431,7 @@ static func _data_resource() -> LookData:
 	if _data == null:
 		_data = load(DATA_PATH) as LookData
 		HandShapes.arms = _data.clean.get("arms", {})
+		FaceShapes.heads = _data.clean.get("heads", {})
 		if not HandShapes.arms.is_empty():
 			HandShapes.arms.shapes["point"] = {"v": POINT_HAND.v, "n": POINT_HAND.n}
 	return _data
@@ -446,6 +451,11 @@ static func _shape(key: String, part_name: String, surfaces: Array) -> void:
 	if id == APPROVED:
 		if Shoulders.fits_arm(surfaces[0]):
 			surfaces[0] = Shoulders.refit_arm(surfaces[0])
+		# 승인 머리에도 눈꺼풀(평소에는 접혀 안 보인다).
+		for arrays: Array in surfaces:
+			var parts: PackedByteArray = FaceShapes.head_keys((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+			if not parts.is_empty():
+				FaceShapes.add_lids(arrays, parts)
 		return
 	for surface in range(surfaces.size()):
 		if part_name == "Body":
@@ -604,6 +614,12 @@ static func _clean_head(id: String, arrays: Array, bald: bool = false) -> void:
 	arrays[Mesh.ARRAY_BONES] = head.b
 	arrays[Mesh.ARRAY_WEIGHTS] = head.w
 	arrays[Mesh.ARRAY_INDEX] = head.i
+	# 눈꺼풀(평소에는 접혀 안 보인다 — 표정은 face_motion.gd).
+	var lid: Color = palette[0] * Color(0.90, 0.87, 0.86)
+	lid.a = HEAD_ROUGHNESS[0]
+	var lash: Color = palette[4]
+	lash.a = HEAD_ROUGHNESS[4]
+	FaceShapes.add_lids(arrays, keys, lid, lash)
 
 
 ## 면을 비운다(한 점에 모인 삼각형 하나 — 면 번호와 재질 자리는 그대로).

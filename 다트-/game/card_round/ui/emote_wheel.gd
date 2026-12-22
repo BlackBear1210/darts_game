@@ -1,10 +1,10 @@
 extends CanvasLayer
-## 감정표현 피자판(T). 화면 가운데에 원판(이모티콘 8칸 · 모션 9칸)이 뜨고, 마우스가 가는 방향의 칸이 밝아진다.
+## 감정표현 피자판(T). 화면 가운데에 원판(이모티콘 8칸 · 몸짓 9칸 · 춤 8칸)이 뜨고, 마우스가 가는 방향의 칸이 밝아진다.
 ##   T 를 누른 채 방향 선택 후 떼기/왼클릭 = 실행 · 짧게 톡 누르기 = 메뉴 유지 · Esc = 취소.
 ## 열려 있는 동안만 마우스 포인터가 보인다(2026-10-28 사용자 기획: 포인터는 T·Esc 때만). 마우스 모드는 local_input.gd 가 바꾼다.
 ## 내가 보낸 감정은 화면 아래쪽에 잠깐 크게 보여 준다(내 머리 위 말풍선은 내 화면에서 안 보이므로).
 
-## 칸을 골랐다: 0~7 이모티콘, 8~14 수신 모션, 15 중지, 16 가리키기.
+## 칸을 골랐다: 0~7 이모티콘, 8~ 모션(8 + motion_emotes.gd 번호).
 signal chosen(index: int)
 ## 피자판이 닫혔다(골랐든 안 골랐든) → 마우스를 다시 잡는다.
 signal closed
@@ -13,7 +13,8 @@ const EmoteArt = preload("res://game/card_round/fx/emote_art.gd")
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const MotionEmotes = preload("res://art/characters/motion_emotes.gd")
 
-enum Page { EMOJI, MOTION }
+enum Page { EMOJI, GESTURE, DANCE }
+const PAGE_NAMES: Array[String] = ["이모티콘", "몸짓", "춤"]
 
 ## 원판 크기(px, 1920×1080 기준), 가운데 빈 곳(이 안이면 아무것도 안 고른 것), 고른 칸이 튀어나오는 정도.
 const OUTER: float = 300.0
@@ -66,7 +67,8 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if is_open and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		page = Page.MOTION if page == Page.EMOJI else Page.EMOJI
+		page = posmod(page + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), PAGE_NAMES.size()) as Page
+		highlighted = -1
 		_fixed = -1
 		_pad.queue_redraw()
 		get_viewport().set_input_as_handled()
@@ -108,7 +110,7 @@ func pick() -> void:
 	var index: int = _fixed if _fixed >= 0 else highlighted
 	close()
 	if index >= 0:
-		chosen.emit(index + (EmoteArt.COUNT if page == Page.MOTION else 0))
+		chosen.emit(index if page == Page.EMOJI else EmoteArt.COUNT + _motions()[index])
 
 
 ## 아무것도 보내지 않고 닫는다.
@@ -147,7 +149,17 @@ static func slice_at(offset: Vector2, slices: int) -> int:
 
 
 func _slices() -> int:
-	return EmoteArt.COUNT if page == Page.EMOJI else MotionEmotes.COUNT
+	return EmoteArt.COUNT if page == Page.EMOJI else _motions().size()
+
+
+## 지금 쪽에 놓인 모션 번호(motion_emotes.gd).
+func _motions() -> PackedInt32Array:
+	return MotionEmotes.GESTURE_PAGE if page == Page.GESTURE else MotionEmotes.DANCE_PAGE
+
+
+## 지금 쪽 i 번 칸의 이름.
+func _slice_name(i: int) -> String:
+	return EmoteArt.emote_name(i) if page == Page.EMOJI else MotionEmotes.label(_motions()[i])
 
 
 func _center() -> Vector2:
@@ -199,39 +211,92 @@ func _draw_wheel(center: Vector2) -> void:
 		if page == Page.EMOJI:
 			EmoteArt.draw(_pad, i, icon_at, 44.0 if lit else 36.0)
 		else:
-			_draw_motion(i, icon_at, 38.0 if lit else 32.0, PubTheme.INK if lit else PubTheme.PAPER)
-		var label: String = EmoteArt.emote_name(i) if page == Page.EMOJI else MotionEmotes.label(i)
+			_draw_motion(_motions()[i], icon_at, 38.0 if lit else 32.0, PubTheme.INK if lit else PubTheme.PAPER)
+		var label: String = _slice_name(i)
 		var font_size: int = 26 if lit else 22
 		var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		_pad.draw_string(font, icon_at + Vector2(-width * 0.5, 72), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
 			PubTheme.INK if lit else PubTheme.PAPER)
 	_pad.draw_circle(center, INNER - 6.0, Color(PubTheme.INK, 0.9))
-	var hint: String = "이모티콘" if page == Page.EMOJI else "모션"
+	var hint: String = PAGE_NAMES[page]
 	if highlighted >= 0:
-		hint = EmoteArt.emote_name(highlighted) if page == Page.EMOJI else MotionEmotes.label(highlighted)
+		hint = _slice_name(highlighted)
 	var hint_size: int = 22
 	var hint_width: float = font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size).x
 	_pad.draw_string(font, center + Vector2(-hint_width * 0.5, 9), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size, PubTheme.GOLD)
-	_text("이모티콘  1 / 2" if page == Page.EMOJI else "모션  2 / 2", center + Vector2(0, -OUTER - 35), 28, PubTheme.GOLD)
+	_text("%s  %d / %d" % [PAGE_NAMES[page], page + 1, PAGE_NAMES.size()], center + Vector2(0, -OUTER - 35), 28, PubTheme.GOLD)
 	_text("마우스 휠: 페이지 전환  ·  T 떼기 / 클릭: 선택  ·  Esc: 닫기", center + Vector2(0, OUTER + 46), 20, PubTheme.PAPER)
-	if page == Page.MOTION:
+	if page != Page.EMOJI:
 		_text("WASD 이동 가능  ·  점프 / 조준하면 중지", center + Vector2(0, -OUTER - 10), 18, PubTheme.PAPER)
 
 
-## 작은 몸짓 그림. 원본 애니메이션을 새로 해석하지 않고 메뉴에서 구별하기 위한 표식이다.
+## 몸짓마다의 막대 사람: [오른손 끝, 왼손 끝, 고개(x), 몸 기울기(x), 표시]. 자리는 어깨 (0, −0.3) 기준 그림 크기의 배수.
+const FIGURES := {
+	"Tripo_dance_02": [Vector2(0.75, -0.95), Vector2(-0.55, 0.25), 0.05, 0.10, "note"], "Tripo_dance_03": [Vector2(0.55, 0.25), Vector2(-0.75, -0.95), -0.05, -0.10, "note"],
+	"Tripo_dance_05": [Vector2(0.80, -0.55), Vector2(-0.80, -0.55), 0.0, 0.0, "note"], "Tripo_cheer": [Vector2(0.50, -1.25), Vector2(-0.50, -1.25), 0.0, 0.0, "spark"],
+	"Tripo_afraid": [Vector2(0.20, -0.45), Vector2(-0.20, -0.45), 0.0, 0.0, "shiver"], "wave": [Vector2(0.62, -1.10), Vector2(-0.42, 0.30), -0.08, 0.0, "wave"],
+	"clap": [Vector2(0.10, -0.12), Vector2(-0.10, -0.12), 0.0, 0.0, "spark"], "laugh": [Vector2(0.12, 0.12), Vector2(-0.12, 0.12), 0.18, 0.12, "ha"],
+	"kiss": [Vector2(0.75, -0.42), Vector2(-0.42, 0.30), -0.05, 0.0, "heart"], "shrug": [Vector2(0.72, -0.20), Vector2(-0.72, -0.20), 0.14, 0.0, "ask"],
+	"tease": [Vector2(0.34, -0.80), Vector2(-0.34, -0.80), 0.10, 0.06, ""], "angry": [Vector2(0.52, 0.12), Vector2(-0.52, 0.12), 0.0, 0.0, "anger"],
+	"cry": [Vector2(0.14, -0.72), Vector2(-0.14, -0.72), 0.0, 0.0, "tears"], "flex": [Vector2(0.52, -0.95), Vector2(-0.52, -0.95), 0.0, 0.0, "flex"],
+	"bow": [Vector2(0.30, 0.10), Vector2(-0.45, 0.22), 0.52, 0.30, ""], "point": [Vector2(1.00, -0.36), Vector2(-0.35, 0.30), 0.0, 0.0, ""],
+}
+
+
+## 작은 몸짓 그림: 막대 사람 + 몸짓마다의 표시. 메뉴에서 구별하기 위한 표식이다.
 func _draw_motion(index: int, at: Vector2, size: float, color: Color) -> void:
 	if index == MotionEmotes.STOP:
 		_pad.draw_rect(Rect2(at - Vector2.ONE * size * 0.55, Vector2.ONE * size * 1.1), color)
 		return
-	_pad.draw_circle(at + Vector2(0, -size * 0.75), size * 0.23, color)
-	var raised: bool = index in [0, 1, 3, 4]
-	var arm_y: float = -0.9 if raised else 0.15
-	var points := PackedVector2Array([at + Vector2(-0.7, arm_y) * size,
-		at + Vector2(0, -0.3) * size, at + Vector2(0.7, -0.6 if index == 2 else arm_y) * size])
-	if index == MotionEmotes.POINT:
-		# 한 팔을 앞으로 곧게 뻗고 다른 팔은 내린다.
-		points = PackedVector2Array([at + Vector2(-0.35, 0.3) * size, at + Vector2(0, -0.3) * size, at + Vector2(1.0, -0.36) * size])
-	_pad.draw_polyline(points, color, 5.0, true)
-	_pad.draw_line(at + Vector2(0, -0.4) * size, at + Vector2(0, 0.35) * size, color, 5.0, true)
-	_pad.draw_polyline(PackedVector2Array([at + Vector2(-0.55, 0.9) * size,
-		at + Vector2(0, 0.35) * size, at + Vector2(0.6, 0.55 if index == 6 else 0.9) * size]), color, 5.0, true)
+	var key: String = "point" if index == MotionEmotes.POINT else (MotionEmotes.CLIPS[index] if index < MotionEmotes.FIRST_POSE else MotionEmotes.POSES[index - MotionEmotes.FIRST_POSE])
+	var figure: Array = FIGURES[key]
+	var lean: float = figure[3]
+	var neck: Vector2 = at + Vector2(lean, -0.42) * size
+	var waist: Vector2 = at + Vector2(0.0, 0.32) * size
+	var head: Vector2 = at + Vector2(lean + float(figure[2]) * 0.6, -0.78 + absf(float(figure[2])) * 0.45) * size
+	_pad.draw_circle(head, size * 0.23, color)
+	_pad.draw_line(neck, waist, color, 5.0, true)
+	for side in range(2):
+		var hand: Vector2 = at + ((figure[side] as Vector2) + Vector2(lean, 0.0)) * size
+		var shoulder: Vector2 = neck + Vector2(0.0, 0.08 * size)
+		# 팔꿈치는 바깥 아래로 꺾인다.
+		var out: float = 1.0 if side == 0 else -1.0
+		var bend: float = clampf(1.1 - shoulder.distance_to(hand) / size, 0.0, 0.8)
+		var elbow: Vector2 = shoulder.lerp(hand, 0.5) + Vector2(0.55 * out, 0.30) * bend * size
+		_pad.draw_polyline(PackedVector2Array([shoulder, elbow, hand]), color, 5.0, true)
+	_pad.draw_polyline(PackedVector2Array([at + Vector2(-0.38, 0.95) * size, waist, at + Vector2(0.38, 0.95) * size]), color, 5.0, true)
+	_draw_mark(figure[4], at, size, color)
+
+
+func _draw_mark(mark: String, at: Vector2, size: float, color: Color) -> void:
+	match mark:
+		"note":
+			for x: float in [-0.95, 0.95]:
+				_pad.draw_circle(at + Vector2(x, 0.10) * size, size * 0.09, color)
+				_pad.draw_line(at + Vector2(x + 0.08, 0.10) * size, at + Vector2(x + 0.08, -0.25) * size, color, 2.5, true)
+		"spark":
+			for angle: float in [-2.2, -1.57, -0.94]:
+				var way := Vector2.from_angle(angle)
+				_pad.draw_line(at + (Vector2(0.0, -0.12) + way * 1.15) * size, at + (Vector2(0.0, -0.12) + way * 1.38) * size, color, 3.0, true)
+		"shiver", "wave":
+			var center := Vector2(0.62, -1.10) if mark == "wave" else Vector2(0.0, -0.2)
+			for side: float in ([1.0] if mark == "wave" else [-1.0, 1.0]):
+				for ring in range(2):
+					var middle: float = -0.35 if mark == "wave" else (0.0 if side > 0.0 else PI)
+					_pad.draw_arc(at + center * size, (0.26 + 0.17 * ring + (0.35 if mark == "shiver" else 0.0)) * size, middle - 0.45, middle + 0.45, 8, color, 2.5, true)
+		"ha", "ask":
+			_pad.draw_string(CardFaces.bold_font(), at + Vector2(0.62, -0.62) * size, "ㅋㅋ" if mark == "ha" else "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(size * 0.62), color)
+		"heart":
+			var heart: Vector2 = at + Vector2(1.02, -0.78) * size
+			_pad.draw_circle(heart + Vector2(-0.09, 0.0) * size, size * 0.115, color)
+			_pad.draw_circle(heart + Vector2(0.09, 0.0) * size, size * 0.115, color)
+			_pad.draw_colored_polygon(PackedVector2Array([heart + Vector2(-0.20, 0.04) * size, heart + Vector2(0.20, 0.04) * size, heart + Vector2(0.0, 0.29) * size]), color)
+		"anger":
+			for x: float in [-0.42, 0.0, 0.42]:
+				_pad.draw_line(at + Vector2(x, -1.12) * size, at + Vector2(x * 1.35, -1.38) * size, color, 3.0, true)
+		"tears":
+			for x: float in [-0.40, 0.40]:
+				_pad.draw_line(at + Vector2(x, -0.52) * size, at + Vector2(x * 1.15, -0.22) * size, color, 3.5, true)
+		"flex":
+			for x: float in [-0.80, 0.80]:
+				_pad.draw_arc(at + Vector2(x * 0.62, -0.42) * size, 0.18 * size, PI, TAU, 8, color, 3.0, true)

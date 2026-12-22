@@ -68,23 +68,41 @@ func _star(index: int, t: float) -> void:
 		p.head += Vector3(-0.22, 0.0, 0.0) * still
 
 
+## 원을 그리며 도는 각. 밟힌 사람(0번)은 0.7초 납작했다가 1.25배로 뛰어 따라붙는다.
+## 예전(1.1초 쉬고 같은 빠르기)에는 1.1 × 1.9 = 2.09 = 세 사람 간격이라 일어나는 순간 뒤따르던 사람과 같은 자리에 서서 몸이 통째로 겹쳤다.
+func _angle(index: int, t: float) -> float:
+	var clock: float = clampf(t, 1.4, BUMP_AT + 0.5)
+	if index == 0: clock = minf(clock, STEPS[2]) if t < STEPS[2] + 0.7 else STEPS[2] + (clock - STEPS[2] - 0.7) * 1.25
+	return clock * 1.9 + TAU * index / maxf(crowd.size(), 1.0)
+
+
+## 거인 발밑을 도는 길(타원). 거인 다리 · 가랑이 밑을 지나지 않게 카메라 쪽으로 물렸다(예전 가운데 z 0.55 는 거인 다리를 뚫고 지나갔다).
+func _ring(angle: float) -> Vector3:
+	return CENTER + Vector3(cos(angle) * 1.5, 0.0, 0.95 + sin(angle) * 0.52)
+
+
 func _run(index: int, t: float) -> void:
 	var me: Actor = crowd[index]
-	var over: float = ramp(t, BUMP_AT + 0.8, BUMP_AT + 1.5)
-	var crushed: float = float(index == 0) * ramp(t, STEPS[2] - 0.02, STEPS[2] + 0.04) * (1.0 - ramp(t, STEPS[2] + 0.9, STEPS[2] + 1.1))
+	# 걸어서 제자리로(사람 걸음 빠르기) → 다 와서 허리를 숙여 들여다본다. 한꺼번에 하면 다리가 못 따라가 가랑이를 찢고 섰다.
+	var back: float = ramp(t, BUMP_AT + 0.55, BUMP_AT + 1.80)
+	var over: float = ramp(t, BUMP_AT + 1.30, BUMP_AT + 1.85)
+	var crushed: float = float(index == 0) * ramp(t, STEPS[2] - 0.02, STEPS[2] + 0.04) * (1.0 - ramp(t, STEPS[2] + 0.5, STEPS[2] + 0.7))
 	# 거인 발밑에서 원을 그리며 도망 다닌다.
-	var clock: float = clampf(t, 1.4, BUMP_AT + 0.5)
-	if index == 0: clock = minf(clock, STEPS[2]) if t < STEPS[2] + 1.1 else clock - 1.1
-	var angle: float = clock * 1.9 + TAU * index / maxf(crowd.size(), 1.0)
-	var at := CENTER + Vector3(cos(angle) * 1.5, 0.0, 0.55 + sin(angle) * 0.62)
-	var home := CENTER + Vector3((index - (crowd.size() - 1) * 0.5) * 0.85, 0.0, -0.62)
+	var angle: float = _angle(index, t)
+	var at := _ring(angle)
+	# 다 뛰고 나면 그때 왼쪽에 있던 사람부터 왼쪽 자리로 간다(번호 순으로 가면 서로 길을 가로질러 몸이 겹쳤다).
+	var slot: int = 0
+	var last: float = _ring(_angle(index, BUMP_AT + 0.5)).x
+	for other in range(crowd.size()):
+		if other != index and _ring(_angle(other, BUMP_AT + 0.5)).x < last: slot += 1
+	var home := CENTER + Vector3((slot - (crowd.size() - 1) * 0.5) * 0.85, 0.0, -0.62)
 	# 처음에는 양옆에 서서 커지는 1등을 올려다본다.
 	var side: float = -1.0 if index % 2 == 0 else 1.0
 	at = (CENTER + Vector3(side * (1.25 + 0.6 * floorf(index / 2.0)), 0.0, 0.1)).lerp(at, ramp(t, 1.4, 1.9))
-	var next := Vector3(-sin(angle) * 1.5, 0.0, cos(angle) * 0.62)
+	var next := Vector3(-sin(angle) * 1.5, 0.0, cos(angle) * 0.52)
 	var running: float = float(t > 1.4 and t < BUMP_AT + 0.5) * (1.0 - crushed)
-	me.stand(at.lerp(home, over), lerp_angle(atan2(-next.x, -next.z), FACE_CAMERA, maxf(over, 1.0 - ramp(t, 1.2, 1.5))))
-	me.squash(lerpf(1.0, 0.07, crushed) * (1.0 + 0.2 * wobble(t, STEPS[2] + 1.1, 18.0, 6.0) * float(index == 0)), lerpf(1.0, 1.7, crushed))
+	me.stand(at.lerp(home, back), lerp_angle(atan2(-next.x, -next.z), FACE_CAMERA, maxf(back, 1.0 - ramp(t, 1.2, 1.5))))
+	me.squash(lerpf(1.0, 0.07, crushed) * (1.0 + 0.2 * wobble(t, STEPS[2] + 0.7, 18.0, 6.0) * float(index == 0)), lerpf(1.0, 1.7, crushed))
 	me.pace = 0.95 * running
 	me.pose = func(p: RefCounted) -> void:
 		Poses.look_up(p, 1.0 - ramp(t, 1.2, 1.5))
