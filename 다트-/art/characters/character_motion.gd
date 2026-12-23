@@ -677,6 +677,9 @@ func _update_left_arm(amount: float) -> void:
 
 
 ## [2026-12-19] 카드 몸짓에 지금 몸 상태를 알려 주고 한 프레임 돌린다. 춤을 추거나 다른 일을 하는 팔은 건드리지 않는다.
+const PALM_FACE := Vector3(0.0, -0.36, -0.93)
+const PALM_TIPS := Vector3(-0.10, 0.93, -0.36)
+var _palm_out: bool = false
 func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, airborne: bool, aiming: bool, drink_lift: float) -> void:
 	var dancing: bool = not emote_clip.is_empty()
 	card.seated = posture == Posture.SEAT
@@ -695,6 +698,10 @@ func _update_card_motion(delta: float, speed_ratio: float, posture: Posture, air
 	if dancing:
 		pose.feel(MotionEmotes.CLIP_MOODS[maxi(MotionEmotes.CLIPS.find(emote_clip), 0)], 1.0)
 	card.advance(delta, pose)
+	# 손바닥으로 밀기: 손끝을 세우고 손바닥이 앞을 보게 손목을 젖힌다(사람 손목 한계 안).
+	if _layer.prop_grip != null and (card.palm > 0.0 or _palm_out):
+		_palm_out = card.palm > 0.0
+		_layer.prop_grip.tray(0, PALM_FACE, PALM_TIPS, card.palm)
 	if emote.active():
 		# 카드 쥔 왼손도 몸짓에 쓴다(부채는 손을 따라간다).
 		card.left_take = maxf(card.left_take, emote.weight)

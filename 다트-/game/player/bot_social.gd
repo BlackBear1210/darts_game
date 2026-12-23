@@ -13,6 +13,7 @@ extends Node
 
 const Emotes = preload("res://game/lounge/emotes.gd")
 const BotDriver = preload("res://game/player/bot_driver.gd")
+const BodySpace = preload("res://game/player/body_space.gd")
 
 ## 사람 차례마다 봇 하나가 헤클링하러 나올 확률. 시연값 — 팀 확정 필요.
 const HECKLE_CHANCE: float = 0.6
@@ -158,12 +159,12 @@ func _heckle(actor: PlayerView, delta: float) -> void:
 	var stand: Vector3 = TableView.block_spot()
 	var gate := Vector3(_heckle_side * HECKLE_SIDE, 0, stand.z if _heckle_block else HECKLE_DEPTH)
 	if not _heckle_at_gate:
-		if not BotDriver.arrived(actor.position, gate):
+		if not BodySpace.reached(actor, gate, game.actors):
 			actor.simulate(delta, BotDriver.walk_controls(actor.position, gate))
 			return
 		_heckle_at_gate = true
 	var spot := stand if _heckle_block else gate
-	if not BotDriver.arrived(actor.position, spot):
+	if not BodySpace.reached(actor, spot, game.actors):
 		actor.simulate(delta, BotDriver.walk_controls(actor.position, spot))
 		return
 	var now: float = _now()

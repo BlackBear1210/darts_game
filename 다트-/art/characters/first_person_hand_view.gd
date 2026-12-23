@@ -404,6 +404,32 @@ func reach_out(raise: float, bob: Vector3) -> void:
 	_redraw()
 
 
+## 손바닥으로 밀기(2026-12-23): 가슴 옆에서 앞으로 뻗는 손목 자리 · 손끝 방향(손바닥은 앞을 본다).
+const PALM_WRIST := Vector3(0.200, -0.235, -0.300)
+const PALM_REACH := Vector3(0.060, -0.190, -0.560)
+const PALM_FINGERS := Vector3(-0.20, 1.0, -0.22)
+
+
+## 미는 1인칭 손(game.gd _animate_hand 가 미는 동안 매 프레임 부른다). t = 누른 뒤 지난 초. 때는 3인칭 몸짓(card_motion.gd _act_shove)과 같다.
+func push_palm(t: float, bob: Vector3) -> void:
+	if _rig == null or _chain == null or not _chain.valid():
+		return
+	_drop_prop()
+	held.visible = false
+	_last_key = []
+	_screen.position = Vector2.ZERO
+	var raise: float = smoothstep(-0.03, 0.07, t) * (1.0 - smoothstep(0.42, 0.66, t))
+	var out: float = smoothstep(0.04, 0.17, t) * (1.0 - smoothstep(0.34, 0.60, t))
+	var wrist: Vector3 = POINT_DROP.lerp(PALM_WRIST.lerp(PALM_REACH, out), raise) + bob
+	var finger: Vector3 = PALM_FINGERS.normalized()
+	var thumb: Vector3 = Vector3.LEFT.slide(finger).normalized()
+	var solved: Array[Vector3] = _solve_elbow(wrist)
+	_place_arm(wrist, Basis(thumb, finger, thumb.cross(finger)) * Grip.PALM.inverse(),
+		(solved[0] - solved[1]).normalized(), wrist_hold, POINT_HAND_SCALE)
+	arm.set_fingers(1.0, false)
+	_redraw()
+
+
 ## [요청 ⑤] 소품을 쥔 1인칭 손(game.gd _animate_hand 가 소품을 든 동안 매 프레임 부른다 — 다트 손 animate 대신).
 ## pose = {"source": 경기 세계 소품 노드(복사해 쓴다), "grasp": 집는 점, "tilt": 기울기, "wide": 큰 쥐기, "weight": 무게감,
 ##         "drink": CharacterRig.drink_curve 값(x 올리기·y 기울이기), "charge": 던지기 힘(0~1, 안 누르면 0), "look": 시선 각도}

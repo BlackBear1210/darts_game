@@ -70,6 +70,32 @@ func _run() -> void:
 	for peer: int in cards._bot_plans.keys():
 		cards._bot_plans[peer] = -1.0
 	blocker.seated = false
+	# [2026-12-23 사용자 보고] 던지는 사람과 겹쳐 있으면 던지자마자 막힌 것으로 나왔다 → 코앞에 겹친 사람은 막은 것으로 치지 않는다.
+	for space: float in [0.0, 0.3, 0.6]:
+		blocker.position = local.position + Vector3(0, 0, -space)
+		var overlapped: Dictionary = game.solve_dart(Vector2.ZERO, 1.0, 1)
+		assert(int(overlapped.victim) == 0, "%.1f m 로 겹친 사람은 막지 않는다: %s" % [space, overlapped.reason])
+	# 앞 차례 사람이 투척선에 그대로 서 있고 던질 사람이 뒤에서 걸어온다 → 앞이 아니라 옆으로 비켜 세워야 다트 길이 열린다.
+	game.set_physics_process(false)
+	var line_spot: Vector3 = local.position
+	blocker.position = line_spot
+	blocker.velocity = Vector3.ZERO
+	var was_seated: bool = local.seated
+	local.seated = false
+	local.position = line_spot + Vector3(0, 0, 2.0)
+	for step in range(240):
+		if local.position.z <= line_spot.z:
+			break
+		await physics_frame
+		local.simulate(1.0 / 60.0, {"move": Vector2(0, -1), "yaw": 0.0, "pitch": 0.0})
+		GameView.BodySpace.part(game.actors, 1.0 / 60.0, 1)
+	assert(local.position.z <= line_spot.z, "던질 사람이 투척선까지 못 걸어갔다: %s" % local.position)
+	var walked_up: Dictionary = game.solve_dart(Vector2.ZERO, 1.0, 1)
+	assert(int(walked_up.victim) == 0, "걸어와 붙은 앞사람은 옆으로 비켜야 한다: %s (앞사람 %s)" % [walked_up.reason, blocker.position])
+	local.position = line_spot
+	local.velocity = Vector3.ZERO
+	local.seated = was_seated
+	game.set_physics_process(true)
 	blocker.position = TableView.block_spot()
 	var before: int = controller.state.find_player(-1).score
 	controller.submit_throw(Vector2.ZERO, 1)

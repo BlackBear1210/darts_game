@@ -1130,6 +1130,9 @@ func _prompt_for(focus: Dictionary) -> Array:
 	# 2026-11-30 사용자 요청: 늘 떠 있으면 시선을 뺏는다 → 내 의자 옆(앉을 수 있을 때)에서만 띄운다.
 	# 기계·소품·꾸미기 방은 가까이 가면 위의 focus 안내가 따로 뜬다.
 	var interact: Array = [[key, "착석"]] if game.can_sit(game.controller.local_peer_id) else []
+	# 빈손으로 사람 앞에 섰을 때만: 좌클릭 = 밀기.
+	if not game.throw_input.enabled and game.shove != null and game.shove.aimed() != null:
+		return [["좌클릭", "밀기"]] + card_keys + interact
 	# 남은 다트는 다트 창이 보여 준다(2026-12-03 HUD 시안) — 던질 수 있을 때는 카드 안내만.
 	if game.can_throw_from(game.controller.local_peer_id) and me != null and me.darts > 0:
 		return card_keys

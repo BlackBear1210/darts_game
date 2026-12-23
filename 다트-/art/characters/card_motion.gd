@@ -71,12 +71,12 @@ const HITS_EVERYONE: Array[String] = ["all_dizzy", "hand_shuffle"]
 const GESTURES := {
 	"cast": 0.85, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.8, "toast": 1.0,
 	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 2.3, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
-	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5,
+	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5, "shove": 0.80, "shoved": 0.95,
 }
 ## 지뢰가 손을 떠나는 때(카드를 쓴 뒤 초).
 const PLANT_LET_GO: float = 0.36
 ## 오른손을 비우고 하는 손짓(쥐고 있던 다트는 그동안 감춘다). 상대 쪽으로 몸도 돌린다(PlayerView._follow_partner).
-const HAND_FREE: Array[String] = ["snatch", "sneak"]
+const HAND_FREE: Array[String] = ["snatch", "sneak", "shove"]
 
 
 ## 상태 · 손짓마다 짓는 표정: 이름 → [표정(body_pose.gd MOODS), 세기, 손 모양(-1 = 그대로, 0 편 손 ~ 1 주먹)].
@@ -94,6 +94,7 @@ const FEELS := {
 	"knocked": ["pain", 1.0, 0.2], "robbed": ["shock", 0.9, -1.0], "watch": ["calm", 0.8, -1.0], "pat": ["calm", 0.9, -1.0],
 	"slump": ["sad", 1.0, 0.35], "gulp": ["scared", 0.7, -1.0], "snatch": ["smug", 0.8, -1.0], "frisked": ["shy", 0.8, -1.0],
 	"sneak": ["smug", 0.6, -1.0], "skip": ["joy", 0.8, -1.0], "boing": ["shock", 0.8, 0.1],
+	"shove": ["effort", 0.7, 0.0], "shoved": ["shock", 0.9, 0.15],
 }
 
 ## 걸린 카드 효과(경기 상태 card_effects). PlayerView 가 매 프레임 넣는다.
@@ -133,6 +134,8 @@ var gesture_time: float = 0.0
 ## 가로채기: 오른팔이 늘어난 정도(0~1)와 손이 갈 자리(월드, 상대의 주머니). 자리는 PlayerView 가 매 프레임 넣는다.
 var stretch: float = 0.0
 var goal := Vector3.INF
+## 손바닥으로 밀기: 오른 손바닥을 앞으로 세운 정도(0~1). CharacterMotion 이 손목에 넣는다.
+var palm: float = 0.0
 
 ## 경기 마무리 무대(game/match/finale/finale_actor.gd)가 넣는다: 자세를 통째로 정하는 함수 func(Pose) 와,
 ## 맨 끝에 뼈 배율을 만지는 함수 func(Skeleton3D). 경기 중인 몸은 둘 다 비어 있다.
@@ -344,6 +347,7 @@ func advance(delta: float, pose: Pose = null) -> void:
 	hiccup = 0.0
 	left_take = 0.0
 	stretch = 0.0
+	palm = 0.0
 	var goals: Dictionary = _goals()
 	for name: String in goals:
 		var goal: float = goals[name]
@@ -1130,6 +1134,53 @@ func _act_knocked(p: Pose, w: float, t: float) -> void:
 	for side in range(2):
 		var out: float = 1.0 if side == 0 else -1.0
 		p.move_hand(side, Vector3(0.34 - way.x * out * 0.34, 1.34, -0.04 - way.z * 0.42), w * hit * 3.0)
+	left_take = maxf(left_take, w * hit)
+
+
+## 손바닥으로 밀기(game/player/shove.gd): 손을 가슴 옆으로 당겼다가 몸을 실어 앞으로 뻗는다. SHOVE_TOUCH 에 손바닥이 닿는다(shove.gd TOUCH_AT).
+## 상대가 멀면 왼발을 내디디며 그만큼 더 들어간다.
+const SHOVE_TOUCH: float = 0.17
+## 팔만 뻗어 손바닥이 닿는 거리(m, 가슴 앞).
+const SHOVE_ARM: float = 0.60
+func _act_shove(p: Pose, w: float, t: float) -> void:
+	var out: float = smoothstep(0.05, SHOVE_TOUCH, t) * (1.0 - smoothstep(0.38, 0.66, t))
+	var wind: float = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.05, SHOVE_TOUCH, t))
+	# 닿은 뒤에도 상대가 밀려나는 만큼 조금 더 따라 민다.
+	var follow: float = smoothstep(SHOVE_TOUCH, 0.32, t) * out
+	# 손바닥이 닿아야 할 거리(가슴 겉면). 팔로 못 닿는 만큼만 몸이 들어간다.
+	var span: float = 0.62
+	if goal.is_finite():
+		var at: Vector3 = _rig.global_transform.affine_inverse() * goal
+		span = clampf(Vector2(at.x, at.z).length() - 0.04, 0.45, 1.05)
+	var lunge: float = maxf(span - SHOVE_ARM - 0.08, 0.0)
+	p.shift += Vector3(0.0, -0.03 * out - 0.06 * lunge * out, 0.04 * wind - (0.02 + lunge) * out - 0.03 * follow) * w
+	p.drag += Vector3(0.0, 0.0, -lunge * 0.6 * out) * w
+	p.lift += Vector2(0.0, (0.04 + lunge * 0.12) * sin(clampf(t / 0.20, 0.0, 1.0) * PI)) * w
+	p.hips += Vector3(0.0, -0.10 * wind + 0.14 * out, 0.0) * w
+	p.spine += Vector3(0.03 * out, -0.12 * wind + 0.14 * out, 0.0) * w
+	p.chest += Vector3(-0.03 * out, -0.14 * wind + 0.20 * out, 0.0) * w
+	p.head += Vector3(0.0, 0.18 * wind - 0.36 * out, 0.0) * w
+	p.fore += Vector2(0.20 * out, 0.0) * w
+	p.move_hand(0, Vector3(0.27, 1.08, -0.17).lerp(Vector3(0.32, 1.21, -minf(span, SHOVE_ARM)), out), w * 3.0)
+	p.move_hand(1, Vector3(0.34, 1.00, -0.02), w)
+	p.lock = maxf(p.lock, 0.6 * out * w)
+	palm = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.42, 0.66, t)) * w
+
+
+## 떠밀렸다: 가슴부터 밀려나고 고개와 두 팔이 뒤에 남는다. 팔을 휘저으며 균형을 잡고 선다.
+func _act_shoved(p: Pose, w: float, t: float) -> void:
+	var hit: float = smoothstep(0.0, 0.07, t) * exp(-maxf(t - 0.13, 0.0) * 3.4)
+	var flap: float = sin(t * 17.0) * exp(-t * 2.6) * (0.4 if calm else 1.0)
+	p.shift += (way * 0.10 + Vector3(0.0, -0.05, 0.0)) * hit * w
+	p.drag -= way * 0.08 * hit * w
+	p.hips += _lean(way, 0.08 * hit) * w
+	p.spine += _lean(way, 0.22 * hit) * w
+	p.chest += _lean(way, 0.20 * hit) * w
+	p.head += _lean(way, -0.26 * hit) * w
+	p.shrug += 0.18 * hit * w
+	for side in range(2):
+		var out: float = 1.0 if side == 0 else -1.0
+		p.move_hand(side, Vector3(0.46 - way.x * out * 0.18, 1.18 + 0.12 * flap * out, -0.12 - way.z * 0.24), w * hit * 2.6)
 	left_take = maxf(left_take, w * hit)
 
 

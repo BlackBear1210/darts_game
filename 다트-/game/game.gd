@@ -40,6 +40,8 @@ const DartHand = preload("res://art/characters/dart_hand/dart_hand.gd")
 const FirstPersonThrow = preload("res://art/characters/first_person_throw.gd")
 ## 봇의 차례 행동 계산(방장 전용). class_name 이 없는 도구라 preload 로 부른다.
 const BotDriver = preload("res://game/player/bot_driver.gd")
+const BodySpace = preload("res://game/player/body_space.gd")
+const Shove = preload("res://game/player/shove.gd")
 ## 카드 그림과 1인칭 손 부채는 카드 라운드 시연 것을 그대로 쓴다 — 카드 모양은 한 곳만 유지한다.
 const CardFaces = preload("res://game/card_round/cards/card_faces.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
@@ -263,6 +265,8 @@ var deck_show: Node3D
 var player_list: CanvasLayer
 ## 싱글 방에서만 있다(방장 = 혼자 하는 사람). 없으면 봇은 예전처럼 차례 행동·자기 반응만 한다.
 var bot_social: Node
+## 빈손 좌클릭 = 앞사람 밀기.
+var shove: Shove
 ## 지난 프레임에 내가 앉아 있었는지. 앉는 순간만 시선을 테이블로 돌린다(_face_table_on_sit).
 var _was_seated: bool = false
 
@@ -312,6 +316,10 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 	emotes.name = "Emotes"
 	add_child(emotes)
 	emotes.setup(self)
+	shove = Shove.new()
+	shove.name = "Shove"
+	add_child(shove)
+	shove.setup(self)
 	_make_bot_social(room)
 	if DisplayServer.get_name() != "headless":
 		player_list = PlayerList.new()
@@ -430,6 +438,7 @@ func begin_match(room: RoomState) -> void:
 		actor.knockback = Vector3.ZERO
 	# 킬로그 반응·카드 받을 때 한 잔: 지난 경기에서 본 줄·라운드를 잊는다(새 경기 1라운드에도 반응하게).
 	if emotes != null: emotes._seen_feed.clear()
+	if shove != null: shove.reset()
 	if lounge != null: lounge._last_deal = -1
 	if bot_social != null:
 		remove_child(bot_social)
@@ -635,6 +644,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			# [2026-12-19 카드 새 조작] 든 카드 쓰기: 좌클릭 = 겨눈 사람에게 · 우클릭 = 나에게(소품을 들고 있으면 소품 던지기가 먼저).
 			# 다트를 들고 있는 동안(throw_input.enabled)은 투척 입력이 먼저 받아 여기까지 오지 않는다.
+			# 빈손이면 앞사람을 민다. 카드를 들고 있거나 앉아 있으면 아래 카드 쓰기로 넘어간다.
+			if event.button_index == MOUSE_BUTTON_LEFT and not throw_input.enabled and shove.click():
+				get_viewport().set_input_as_handled()
+				return
 			if event.button_index == MOUSE_BUTTON_LEFT and not throw_input.enabled and lounge_hud != null and lounge_hud.has_method("click_card"):
 				if lounge_hud.click_card():
 					get_viewport().set_input_as_handled()
@@ -767,6 +780,9 @@ func _physics_process(delta: float) -> void:
 			actor.simulate(delta, controls)
 			if _controls.has(id):
 				_controls[id]["jump"] = false
+		# 모두 움직인 뒤에 한 번, 겹친 사람끼리 떼어 놓는다(무대에 나간 몸은 막이 옮긴다).
+		if controller.state.phase != MatchState.Phase.FINALE:
+			BodySpace.part(actors, delta, _throwing_id(), strapped_id)
 	else:
 		_predict_local(delta)
 
@@ -784,8 +800,17 @@ func _predict_local(delta: float) -> void:
 	# 쓰러져 있던 시간은 세지 않는다 — 막 일어났을 때 늦게 온 방장의 옛 자리로 끌려가지 않게.
 	_still_for = _still_for + delta if (controls.get("move", Vector2.ZERO) as Vector2).is_zero_approx() and not mine.fallen else 0.0
 	mine.simulate(delta, controls)
+	# 방장과 같은 셈으로 내 몸만 떼어 놓는다 → 사람에게 막혀도 방장 자리와 어긋나지 않는다.
+	if controller.state.phase != MatchState.Phase.FINALE:
+		BodySpace.part(actors, delta, _throwing_id(), strapped_id, mine)
 	if _controls.has(controller.local_peer_id):
 		_controls[controller.local_peer_id]["jump"] = false
+
+
+## 지금 던질 차례인 사람의 peer ID(다트 단계가 아니면 0).
+func _throwing_id() -> int:
+	var active: MatchPlayer = controller.state.active_player()
+	return active.peer_id if active != null and controller.state.phase in MatchController.DART_PHASES else 0
 
 
 ## 봇의 차례 행동(방장만). 자리에서 일어나 투척선까지 걸어가 던지고, 차례가 끝나면 자리로 돌아가 앉는다.
@@ -838,7 +863,7 @@ func _walk_bot_home(actor: PlayerView, delta: float) -> void:
 		return
 	# 의자 한가운데까지 걸어 들어가면 다리가 의자를 뚫는다 → 의자 뒤(일어서는 자리)까지 가서 앉는다(PlayerView STEP_ 이 옮겨 준다).
 	var seat: Vector3 = TableView.standing_spot(actor.identity.seat)
-	if BotDriver.arrived(actor.position, seat):
+	if BodySpace.reached(actor, seat, actors):
 		_sit(actor)
 		actor.rotation.y = BotDriver.facing_board(actor.position)
 		return
@@ -1153,7 +1178,9 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 	var pointing: float = local.point_progress() if local != null and prop_pose.is_empty() and not throw_input.charging and _throw_kick <= 0.0 else 0.0
 	var diving: bool = local != null and local.tackling()
 	_tackle_low = move_toward(_tackle_low, float(diving), delta / (TACKLE_SWAP if diving else TACKLE_BACK)) if dart_hand or diving else 0.0
-	var show_hand: bool = is_visible_in_tree() and first_person and (diving or dart_hand or pointing > 0.0 or not prop_pose.is_empty())
+	var pushing: Array = local.card_gesture() if local != null else ["", 0.0]
+	var shoving: bool = pushing[0] == "shove" and not dart_hand
+	var show_hand: bool = is_visible_in_tree() and first_person and (diving or dart_hand or shoving or pointing > 0.0 or not prop_pose.is_empty())
 	_hand.visible = FIRST_PERSON_HAND_3D and _hand.arm != null and show_hand
 	_dart_hand.visible = not FIRST_PERSON_HAND_3D and show_hand
 	var now: float = Time.get_ticks_msec() / 1000.0
@@ -1169,6 +1196,8 @@ func _animate_hand(delta: float, ready: bool = true) -> void:
 		_hand.hold_prop(prop_pose, delta)
 	elif _hand.visible and diving and (_tackle_low >= 1.0 or not dart_hand):
 		_hand.reach_out(local.tackle_reach(), Vector3.ZERO)
+	elif _hand.visible and shoving:
+		_hand.push_palm(float(pushing[1]), _walk_bob(delta, motion))
 	elif _hand.visible and pointing > (POINT_SWAP if dart_hand else 0.0):
 		var raise: float = inverse_lerp(POINT_SWAP, 1.0, pointing) if dart_hand else pointing
 		_hand.point_finger(raise, _walk_bob(delta, motion))
@@ -1325,7 +1354,7 @@ func _process(delta: float) -> void:
 	camera.position = local.eye_position() + local.tackle_view_offset() + local.step_view_offset()
 	# 엿보기(앉아서 A·D): 몸이 기운 쪽으로 화면도 기운다(레식 기울이기). 마시는 중이면 고개가 뒤로 젖혀진다.
 	camera.h_offset = 0.0
-	camera.rotation = Vector3(_pitch + local.drink_pose_tilt() * PlayerView.DRINK_LOOK_UP, _yaw, local.peek_roll())
+	camera.rotation = Vector3(_pitch + local.drink_pose_tilt() * PlayerView.DRINK_LOOK_UP, _yaw, local.peek_roll() + shove.view_roll(delta))
 	camera.fov = _view_fov
 	# 쓰러진 동안: 1인칭을 잠깐 3인칭으로 — 쓰러진 내 몸을 뒤에서 내려다본다(내 몸 레이어도 보이게).
 	camera.cull_mask = 0xfffff if local.fallen else 0xfffff & ~(1 << (local.identity.seat + 1))
@@ -2520,9 +2549,12 @@ func _rebound_contact(start: Vector3, end: Vector3, duration: float, peer: int, 
 ## 대기 인원이 발사를 막지 않도록 투척선 뒤는 제외한다.
 func _dart_bodies(thrower_id: int) -> Array:
 	var bodies: Array = []
+	var thrower := actors.get(thrower_id) as PlayerView
 	for id: int in actors:
 		var other := actors[id] as PlayerView
 		if id == thrower_id or not other.visible or other.identity == null or other.seated:
+			continue
+		if thrower != null and BodyHit.too_close(thrower.global_position, other.global_position):
 			continue
 		if TableView.in_block_zone(other.global_position):
 			bodies.append({"player": other.identity, "position": other.global_position,

@@ -39,6 +39,9 @@ const PROP_KINDS: Array[String] = ["bottle", "mug", "ball", "cue", "hoop_ball", 
 const ARCADE_DIR := "res://art/environments/roundhouse/arcade/%s/%s.glb"
 const ARCADE_MODELS: Array[String] = ["arcade_cabinet_a", "arcade_cabinet_b", "plush_dart", "plush_dice", "plush_card", "arcade_bench", "prize_showcase"]
 
+## 장면에 붙은 스크립트가 다 읽히기를 기다리는 가장 긴 시간(밀리초).
+const SCRIPT_WAIT_MS: int = 3000
+
 ## 읽기 끝나 붙잡아 둔 것(경로 → 자원)과 아직 읽는 중인 경로.
 static var _held: Dictionary = {}
 static var _loading: Array[String] = []
@@ -128,7 +131,26 @@ static func scene(path: String) -> PackedScene:
 			_held[path] = ResourceLoader.load_threaded_get(path)
 		else:
 			_held[path] = load(path)
+	_wait_for_scripts(_held[path] as PackedScene)
 	return _held[path] as PackedScene
+
+
+## 여러 스레드로 읽은 장면은 붙은 스크립트가 아직 덜 읽힌 채 넘어올 때가 있다(2026-12-23: 켜자마자 방을 만들면 14번 중 2번).
+## 그대로 만들면 스크립트 없는 빈 노드가 되어 경기가 뜨지 않는다 → 다 읽힐 때까지 잠깐 기다린다.
+static func _wait_for_scripts(packed: PackedScene) -> void:
+	var until: int = Time.get_ticks_msec() + SCRIPT_WAIT_MS
+	while packed != null and not _scripts_ready(packed.get_state()) and Time.get_ticks_msec() < until:
+		OS.delay_msec(2)
+
+
+static func _scripts_ready(state: SceneState) -> bool:
+	for node in range(state.get_node_count()):
+		for property in range(state.get_node_property_count(node)):
+			if state.get_node_property_name(node, property) == &"script":
+				var script := state.get_node_property_value(node, property) as Script
+				if script != null and not script.can_instantiate():
+					return false
+	return true
 
 
 ## 미리 읽는 도중에 게임을 끌 때 부른다. 읽던 것을 마저 읽어 놓아준다(app/boot.gd _exit_tree 와 같은 까닭).

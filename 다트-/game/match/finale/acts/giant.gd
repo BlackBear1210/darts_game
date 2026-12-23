@@ -7,6 +7,8 @@ const FULL: float = 2.35
 const TINY: float = 0.30
 const STEPS: Array[float] = [2.3, 3.0, 3.7, 4.4]
 const BUMP_AT: float = 5.4
+## 커지는 1등을 올려다보던 사람들이 뛰기 시작하는 때(초).
+const RUN_AT: float = 1.4
 
 var _size: float = 1.0
 
@@ -96,9 +98,15 @@ func _run(index: int, t: float) -> void:
 	for other in range(crowd.size()):
 		if other != index and _ring(_angle(other, BUMP_AT + 0.5)).x < last: slot += 1
 	var home := CENTER + Vector3((slot - (crowd.size() - 1) * 0.5) * 0.85, 0.0, -0.62)
-	# 처음에는 양옆에 서서 커지는 1등을 올려다본다.
-	var side: float = -1.0 if index % 2 == 0 else 1.0
-	at = (CENTER + Vector3(side * (1.25 + 0.6 * floorf(index / 2.0)), 0.0, 0.1)).lerp(at, ramp(t, 1.4, 1.9))
+	# 처음에는 양옆에 서서 커지는 1등을 올려다본다. 뛰기 시작할 때 왼쪽에 있을 사람부터 왼쪽에 세운다(번호대로 세우면 뛰어들며 엇갈려 몸이 겹쳤다).
+	var starts: Array[float] = []
+	var order: int = 0
+	var first: float = _ring(_angle(index, RUN_AT + 0.25)).x
+	for other in range(crowd.size()):
+		starts.append((-1.0 if other % 2 == 0 else 1.0) * (1.25 + 0.6 * floorf(other / 2.0)))
+		if other != index and _ring(_angle(other, RUN_AT + 0.25)).x < first: order += 1
+	starts.sort()
+	at = (CENTER + Vector3(starts[order], 0.0, 0.1)).lerp(at, ramp(t, RUN_AT, RUN_AT + 0.5))
 	var next := Vector3(-sin(angle) * 1.5, 0.0, cos(angle) * 0.52)
 	var running: float = float(t > 1.4 and t < BUMP_AT + 0.5) * (1.0 - crushed)
 	me.stand(at.lerp(home, back), lerp_angle(atan2(-next.x, -next.z), FACE_CAMERA, maxf(back, 1.0 - ramp(t, 1.2, 1.5))))

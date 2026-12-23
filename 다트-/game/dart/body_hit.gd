@@ -13,6 +13,13 @@ const TOP: float = 1.75
 const PLATE_RADIUS: float = 0.95
 const PLATE_CENTER: float = 0.98
 const PLATE_AHEAD: float = 0.42
+## [2026-12-23 사용자 "겹쳐 있으면 던지자마자 방해 처리가 된다"] 던지는 사람 코앞(m, 옆 거리)에 있는 사람은 막은 것으로 치지 않는다.
+## 평소에는 game/player/body_space.gd 가 1m 떨어뜨려 놓는다. 이 값은 벽에 끼는 등 못 떨어졌을 때를 위한 안전장치다.
+const TOO_CLOSE: float = 0.85
+
+
+static func too_close(thrower: Vector3, other: Vector3) -> bool:
+	return Vector2(other.x - thrower.x, other.z - thrower.z).length() < TOO_CLOSE
 
 
 ## previous → point 한 구간에서 처음 맞는 몸. bodies = [{"position": 발 밑 좌표, ...}] (순서대로 본다).
