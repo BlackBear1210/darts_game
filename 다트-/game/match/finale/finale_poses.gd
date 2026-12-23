@@ -58,10 +58,30 @@ static func kick(p: RefCounted, t: float, w: float = 1.0) -> void:
 	p.hips += Vector3(0.0, 0.12 * sin(a), 0.0) * w
 	p.feel("scared", 0.8 * w)
 
-## 배를 잡고 웃는다.
-static func laugh(p: RefCounted, t: float, w: float = 1.0) -> void:
+## 웃는다. kind = 사람 번호: 0 배 잡기 · 1 허벅지 두드리기 · 2 눈물 닦으며 발 구르기.
+## [2026-12-23] 구경하는 셋이 똑같이 배를 잡고 서 있어 복사한 사람처럼 보였다 → 사람마다 다르게 웃는다.
+static func laugh(p: RefCounted, t: float, w: float = 1.0, kind: int = 0) -> void:
 	laugh_body(p, t, w)
-	hands(p, Vector3(0.10, 1.02, -0.24), Vector3(0.16, 1.00, -0.22), w, OUT)
+	match kind % 3:
+		0:
+			hands(p, Vector3(0.10, 1.02, -0.24), Vector3(0.16, 1.00, -0.22), w, OUT)
+		1:
+			var slap: float = absf(sin(t * 7.6))
+			p.shift += Vector3(0.0, -0.035 - 0.020 * (1.0 - slap), 0.03) * w
+			p.hips += Vector3(0.16, 0.0, 0.05) * w
+			p.head += Vector3(-0.12, 0.0, 0.10 * sin(t * 1.7)) * w
+			p.move_hand(0, Vector3(0.235, 0.80 + 0.17 * slap, -0.30 - 0.03 * slap), w)
+			p.move_hand(1, Vector3(0.115, 1.010, -0.255), w)
+			p.fingers(0, 0.20, w)
+		_:
+			var stamp: float = pow(maxf(sin(t * 7.0), 0.0), 2.0)
+			p.lift.x += 0.09 * stamp * w
+			p.shift += Vector3(-0.030, -0.012 * (1.0 - stamp), 0.0) * w
+			p.head += Vector3(-0.06, 0.12, 0.10) * w
+			p.move_hand(0, Vector3(0.115, 1.470, -0.300), w)
+			p.move_hand(1, Vector3(0.115, 1.010, -0.255), w)
+			p.fingers(0, 0.62, w)
+			p.lids += 0.35 * w
 
 
 ## 웃는 몸(손은 그대로). 손에 물건을 든 사람이 웃을 때 쓴다.
@@ -86,21 +106,31 @@ static func jeer(p: RefCounted, t: float, side: float, w: float = 1.0) -> void:
 	p.move_hand(1, Vector3(0.12, 1.02, -0.24), w, OUT)
 	p.feel("laugh", 0.8 * w)
 
-static func clap(p: RefCounted, t: float, rate: float = 11.0, w: float = 1.0) -> void:
+## 손뼉. kind = 사람 번호: 손 높이 · 고개 · 몸 흔드는 쪽이 사람마다 다르다. 칠 때마다 무릎이 통통 튄다.
+static func clap(p: RefCounted, t: float, rate: float = 11.0, w: float = 1.0, kind: int = 0) -> void:
 	var open: float = absf(sin(t * rate * 0.5))
-	p.head += Vector3(-0.06, 0.0, 0.05 * sin(t * 2.2)) * w
-	p.shift += Vector3(0.0, -0.012 * open, 0.0) * w
-	hands(p, Vector3(0.05 + 0.14 * open, 1.10, -0.37), Vector3(0.05 + 0.14 * open, 1.10, -0.37), w, DOWN)
+	var hit: float = pow(1.0 - open, 3.0)
+	var sway: float = sin(t * (2.2 + 0.4 * (kind % 3)) + kind)
+	var high: float = [0.0, 0.13, -0.05][kind % 3]
+	p.head += Vector3(-0.06 + 0.05 * hit, 0.0, 0.11 * sway) * w
+	p.chest += Vector3(0.0, 0.0, 0.04 * sway) * w
+	p.shift += Vector3(0.022 * sway, -0.022 * hit, 0.0) * w
+	hands(p, Vector3(0.05 + 0.14 * open, 1.10 + high, -0.37), Vector3(0.05 + 0.09 * open, 1.085 + high, -0.37), w, DOWN)
 	p.feel("joy", w)
 
 ## 두 팔을 번쩍. hop = 폴짝폴짝 뛰는 높이.
 static func cheer(p: RefCounted, t: float, hop: float = 0.10, w: float = 1.0) -> void:
 	var up: float = absf(sin(t * 6.5))
+	# 바닥에 닿을 때마다 무릎이 푹 꺼졌다 튀어 오른다. 손은 몸보다 늦게 따라 내려온다. 한 번은 왼쪽, 한 번은 오른쪽으로 기운다.
+	var land: float = pow(1.0 - up, 2.0)
+	var late: float = absf(sin(t * 6.5 - 0.45))
+	var side: float = sin(t * 6.5)
 	p.hop += hop * up * w
 	p.lift += Vector2.ONE * 0.05 * up * w
-	p.chest += Vector3(-0.12, 0.0, 0.0) * w
-	p.head += Vector3(-0.16, 0.0, 0.08 * sin(t * 3.2)) * w
-	hands(p, Vector3(0.34, 1.86 + 0.05 * up, -0.08), Vector3(0.34, 1.86 + 0.05 * up, -0.08), w)
+	p.shift.y -= (0.020 + 0.5 * hop) * land * w
+	p.chest += Vector3(-0.12, 0.0, 0.05 * side) * w
+	p.head += Vector3(-0.16 + 0.08 * land, 0.0, 0.08 * sin(t * 3.2) - 0.07 * side) * w
+	hands(p, Vector3(0.34, 1.80 + 0.12 * late, -0.08), Vector3(0.34, 1.78 + 0.12 * late, -0.10), w)
 	p.feel("laugh", w)
 
 ## 허리를 접어 인사한다. w = 1 이면 직각, 1 을 넘기면 이마가 무릎까지 간다.

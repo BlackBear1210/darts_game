@@ -6,6 +6,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
+#include "res://art/characters/character_rim.gdshaderinc"
+
 uniform int pattern = 0;
 uniform vec4 c_main : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform vec4 c_a : source_color = vec4(0.5, 0.5, 0.5, 1.0);
@@ -89,4 +91,6 @@ void fragment() {
 	ALBEDO = col * COLOR.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.3;
+	RIM = rim_edge(ALBEDO, NORMAL, VIEW, INV_VIEW_MATRIX);
+	RIM_TINT = RIM_COLOR_MIX;
 }

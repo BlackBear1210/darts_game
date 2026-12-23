@@ -30,7 +30,7 @@ func play(t: float, _delta: float) -> void:
 		crowd[index].pose = func(p: RefCounted) -> void:
 			var laughing: float = ramp(stopped, 0.1, 0.4)
 			Poses.jeer(p, t + index * 0.37, side, 1.0 - laughing)
-			Poses.laugh(p, t + index * 0.5, laughing)
+			Poses.laugh(p, t + index * 0.5, laughing, index)
 	eye = Vector3(0.0, 1.5, lerpf(2.1, 1.05, ramp(t, 0.0, 3.2)) + 0.5 * (stars.size() - 1))
 	look = CENTER + Vector3(0.0, 1.38, 0.0)
 	fov = 44.0

@@ -61,8 +61,8 @@ func play(t: float, _delta: float) -> void:
 	for index in range(crowd.size()):
 		crowd[index].pose = func(p: RefCounted) -> void:
 			var over: float = ramp(t, HATCH_AT + 0.3, HATCH_AT + 0.7)
-			Poses.clap(p, t, PI / BEAT, ramp(t, 0.6, START) * (1.0 - over))
-			Poses.laugh(p, t + index * 0.4, over)
+			Poses.clap(p, t, PI / BEAT, ramp(t, 0.6, START) * (1.0 - over), index)
+			Poses.laugh(p, t + index * 0.4, over, index)
 	var count: int = floori(beat)
 	for step in range(1, 16):
 		if cue("step%d" % step, t, START + step * BEAT) and count < 15:

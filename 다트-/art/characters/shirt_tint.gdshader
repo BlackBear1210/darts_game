@@ -10,6 +10,8 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
+#include "res://art/characters/character_rim.gdshaderinc"
+
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D roughness_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -37,6 +39,8 @@ void fragment() {
 	ROUGHNESS = roughness * dot(texture(roughness_tex, UV), roughness_channel);
 	METALLIC = metallic * dot(texture(metallic_tex, UV), metallic_channel);
 	SPECULAR = specular;
+	RIM = rim_edge(ALBEDO, NORMAL, VIEW, INV_VIEW_MATRIX);
+	RIM_TINT = RIM_COLOR_MIX;
 	if (use_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
 		NORMAL_MAP_DEPTH = normal_scale;

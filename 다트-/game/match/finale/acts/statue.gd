@@ -53,9 +53,9 @@ func play(t: float, _delta: float) -> void:
 		var side: float = -1.0 if index % 2 == 0 else 1.0
 		crowd[index].pose = func(p: RefCounted) -> void:
 			var over: float = ramp(t, POOP_AT + 0.2, POOP_AT + 0.6)
-			Poses.clap(p, t + index * 0.2, 13.0, 1.0 - over)
+			Poses.clap(p, t + index * 0.2, 13.0, 1.0 - over, index)
 			Poses.jeer(p, t + index * 0.4, side, bump(t, UNVEIL_AT + 0.4, PERCH_AT))
-			Poses.laugh(p, t + index * 0.5, over)
+			Poses.laugh(p, t + index * 0.5, over, index)
 	if cue("clap", t, 0.2) and not crowd.is_empty(): sound("fin_applause", CENTER, -8.0)
 	if cue("unveil", t, UNVEIL_AT):
 		sound("fin_cloth", CENTER, -3.0)

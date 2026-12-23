@@ -42,7 +42,7 @@ func play(t: float, _delta: float) -> void:
 			var over: float = ramp(t, LAND_AT + 0.2, LAND_AT + 0.6)
 			Poses.look_up(p, 1.0 - over)
 			Poses.hands(p, Vector3(0.10, 1.50, -0.22), Vector3(0.10, 1.50, -0.22), ramp(t, 0.8, 1.1) * (1.0 - over), Poses.DOWN)
-			Poses.laugh(p, t + index * 0.5, over)
+			Poses.laugh(p, t + index * 0.5, over, index)
 	_sounds(t)
 	var up: float = ramp(t, BEAM_AT, BEAM_AT + 0.8) * (1.0 - ramp(t, LAND_AT - 0.2, LAND_AT + 0.5))
 	var close: float = ramp(t, LAND_AT + 0.4, LAND_AT + 1.1)

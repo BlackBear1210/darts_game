@@ -1192,6 +1192,10 @@ static func _parts_shared_material() -> StandardMaterial3D:
 		_parts_material.roughness = 0.9
 		_parts_material.metallic_specular = 0.3
 		_parts_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		# 검은 머리가 어두운 벽에 묻히지 않게 가장자리에 등 빛을 얹는다(몸 · 옷은 character_rim.gdshaderinc).
+		_parts_material.rim_enabled = true
+		_parts_material.rim = 0.4
+		_parts_material.rim_tint = 0.35
 	return _parts_material
 
 

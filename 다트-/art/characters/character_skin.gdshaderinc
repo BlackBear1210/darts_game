@@ -5,6 +5,8 @@
 // 인형 머리(vertex_paint) — 2026-11-28 v3: 새 로우폴리 머리는 그림이 없고, 정점 색(sRGB)에 피부·흰자·눈동자·입·눈썹 색을,
 //   정점 알파에 거칠기를 실었다(character_looks.gd _doll_head). 몸(목)과 같은 셰이더·같은 빛 계산이라 목 이음새에 차이가 없다.
 
+#include "res://art/characters/character_rim.gdshaderinc"
+
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 // 새 피부색 / 원래 피부색(선형 색 공간 비율). 그림의 명암은 그대로 남는다.
 uniform vec3 skin_mul = vec3(1.0);
@@ -46,4 +48,6 @@ void fragment() {
 		ROUGHNESS = 0.88;
 		SPECULAR = 0.35;
 	}
+	RIM = rim_edge(ALBEDO, NORMAL, VIEW, INV_VIEW_MATRIX);
+	RIM_TINT = RIM_COLOR_MIX;
 }

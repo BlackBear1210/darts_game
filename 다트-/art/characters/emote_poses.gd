@@ -14,6 +14,14 @@ const LIST := {"wave": 2.6, "clap": 2.9, "laugh": 3.8, "kiss": 2.9, "shrug": 2.2
 ## 시작하고 끝나며 섞이는 시간(초).
 const ENTER: float = 0.22
 const LEAVE: float = 0.36
+## [2026-12-23 탄력] 몸짓이 늘 같은 빠르기로 시작하고 멈춰 힘이 없어 보였다 → 모든 몸짓의 앞뒤에 저절로 붙는다.
+##   준비: 가려는 쪽의 반대로 움찔하며 무릎을 굽히고 눈을 질끈(WIND 초) → 튀어 나가며 조금 지나쳤다가 제자리(_spring) → 손을 내리며 한 번 폭 가라앉는다.
+##   손 자리에는 붙이지 않는다. 얼굴 · 배에 대는 손이 지나치면 몸을 뚫는다.
+const WIND: float = 0.15
+## 준비 때 반대로 가는 양(몸짓 크기의 배수).
+const RECOIL: float = 0.30
+## 탄력을 덜 줄 몸짓(1 = 다 준다). 우는 사람과 점잖은 인사가 통통 튀면 안 된다.
+const LIVELY := {"cry": 0.25, "bow": 0.35, "laugh": 0.8}
 
 ## 지금 하는 몸짓(없으면 빈 글자)과 지난 시간.
 var now: String = ""
@@ -22,11 +30,14 @@ var time: float = 0.0
 var weight: float = 0.0
 ## 앉아 있으면 다리를 쓰지 않는다.
 var seated: bool = false
+## 이 몸짓이 가려는 자세(준비 때 반대쪽을 정하는 데 쓴다). 첫 프레임에 한 번 구한다.
+var _toward: BodyPose
 
 
 func play(name: String) -> void:
 	now = name
 	time = 0.0
+	_toward = null
 
 
 func stop() -> void:
@@ -44,12 +55,68 @@ func advance(delta: float, p: BodyPose) -> void:
 		return
 	time += delta
 	var span: float = LIST[now]
-	if time >= span:
+	# t = 준비가 끝나고 흐른 시간. 몸짓 함수는 준비를 모른다.
+	var t: float = time - WIND
+	if t >= span:
 		now = ""
 		weight = 0.0
 		return
-	weight = smoothstep(0.0, ENTER, time) * (1.0 - smoothstep(span - LEAVE, span, time))
-	call("_" + now, p, weight, time)
+	var leave: float = smoothstep(span - LEAVE, span, t)
+	var lively: float = LIVELY.get(now, 1.0)
+	weight = smoothstep(0.0, WIND + ENTER, time) * (1.0 - leave)
+	_wind_up(p, smoothstep(0.0, WIND * 0.8, time) * (1.0 - smoothstep(WIND, WIND + 0.12, time)) * lively)
+	if t > 0.0:
+		var enter: float = smoothstep(0.0, ENTER, t)
+		var before: Array = _body_of(p)
+		call("_" + now, p, enter * (1.0 - leave), t)
+		_stretch(p, before, lerpf(1.0, _spring(t) / maxf(enter, 0.05), lively))
+	# 끝: 숨을 내쉬며 폭 가라앉았다 선다.
+	var sigh: float = sin(PI * clampf((t - span + LEAVE) / LEAVE, 0.0, 1.0)) * lively
+	p.shift.y -= 0.028 * sigh * _legs()
+	p.head.x += 0.07 * sigh
+	p.shrug -= 0.05 * sigh
+
+
+## 준비 동작: 몸짓의 반대쪽으로 움찔 + 무릎 굽힘 + 눈 질끈.
+func _wind_up(p: BodyPose, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	if _toward == null:
+		_toward = BodyPose.new()
+		call("_" + now, _toward, 1.0, ENTER)
+	var back: float = -RECOIL * amount
+	p.shift += Vector3(_toward.shift.x * back, -0.050 * amount, 0.0) * _legs()
+	p.spine += _toward.spine * back + Vector3(0.05, 0.0, 0.0) * amount
+	p.chest += _toward.chest * back + Vector3(0.05, 0.0, 0.0) * amount
+	p.head += _toward.head * back + Vector3(0.09, 0.0, 0.0) * amount
+	p.shrug += 0.10 * amount
+	p.lids += 0.55 * amount
+
+
+## 0 에서 1 로 튀어 나가 1.2 까지 지나쳤다가 가라앉는다.
+static func _spring(t: float) -> float:
+	return 1.0 - exp(-7.0 * t) * cos(13.0 * t)
+
+
+## 툭 튀었다 잦아드는 떨림(from 초에 시작, 0 을 지나 ±).
+static func _ring(t: float, from: float, rate: float = 14.0) -> float:
+	return exp(-6.0 * (t - from)) * sin(rate * (t - from)) if t > from else 0.0
+
+
+## 몸통 자세만(손 · 표정은 뺀다). _stretch 가 몸짓이 더한 만큼을 늘리는 데 쓴다.
+static func _body_of(p: BodyPose) -> Array:
+	return [p.shift, p.hips, p.spine, p.chest, p.neck, p.head, p.shrug]
+
+
+## before 뒤에 더해진 몸통 자세를 k 배로 한다.
+static func _stretch(p: BodyPose, before: Array, k: float) -> void:
+	p.shift = (before[0] as Vector3).lerp(p.shift, k)
+	p.hips = (before[1] as Vector3).lerp(p.hips, k)
+	p.spine = (before[2] as Vector3).lerp(p.spine, k)
+	p.chest = (before[3] as Vector3).lerp(p.chest, k)
+	p.neck = (before[4] as Vector3).lerp(p.neck, k)
+	p.head = (before[5] as Vector3).lerp(p.head, k)
+	p.shrug = lerpf(before[6], p.shrug, k)
 
 
 ## from 초에 시작해 to 초에 다 되는 0~1.
@@ -71,17 +138,19 @@ func _legs() -> float:
 func _wave(p: BodyPose, w: float, t: float) -> void:
 	var swing: float = sin((t - 0.18) * 13.5) * lerpf(1.0, 0.45, _on(t, 0.9, 2.2))
 	var legs: float = _legs()
-	p.shift += Vector3(-0.045 * legs, 0.010 * _during(t, 0.05, 0.5) * legs, 0.0) * w
+	var tilt: float = lerpf(1.0, -0.75, _during(t, 1.15, 2.1, 0.25))
+	p.shift += Vector3(-0.045 + 0.016 * swing, 0.010 * _during(t, 0.05, 0.5) - 0.014 * absf(swing), 0.0) * legs * w
 	p.hips += Vector3(0.0, 0.0, 0.050 * legs) * w
 	p.spine += Vector3(-0.03, 0.05, -0.09) * w
 	p.chest += Vector3(-0.05, 0.05, -0.10 + 0.025 * swing) * w
-	p.head += Vector3(-0.05 + 0.07 * _during(t, 0.7, 1.25, 0.2), 0.0, 0.13 - 0.03 * swing) * w
+	p.head += Vector3(-0.05 + 0.07 * _during(t, 0.7, 1.25, 0.2), 0.0, 0.17 * tilt - 0.03 * swing) * w
 	p.raise.x += 0.16 * w
-	p.move_hand(0, Vector3(0.425 + 0.090 * swing, 1.550 - 0.030 * absf(swing), -0.15), w)
+	p.move_hand(0, Vector3(0.425 + 0.105 * swing, 1.550 - 0.030 * absf(swing) + 0.07 * _ring(t, 0.10), -0.15), w)
 	p.turn_palm(0, Vector3(-1.0, 0.25 * swing, 0.1), w)
 	p.fingers(0, 0.04, w)
 	p.move_hand(1, Vector3(0.27, 0.735, -0.035), 0.6 * w)
 	p.feel("joy", w)
+	p.brow += 0.45 * _during(t, 0.0, 0.7) * w
 
 
 ## 박수: 왼손은 받치고 오른손이 친다. 신이 날수록 빨라지다가 끝에 두 손을 모은다.
@@ -90,10 +159,10 @@ func _clap(p: BodyPose, w: float, t: float) -> void:
 	var open: float = pow(absf(sin(beat * PI * 0.5)), 1.3) * lerpf(0.75, 1.0, _on(t, 0.4, 1.2))
 	var hit: float = pow(1.0 - absf(sin(beat * PI * 0.5)), 3.0)
 	var bounce: float = sin(beat * PI * 0.5)
-	p.shift += Vector3(0.018 * sin(t * 3.4), -0.014 * hit, 0.0) * w * _legs()
+	p.shift += Vector3(0.030 * sin(t * 3.4), -0.026 * hit, 0.0) * w * _legs()
 	p.spine += Vector3(0.05 + 0.02 * hit, 0.03 * sin(t * 3.4), 0.0) * w
 	p.chest += Vector3(-0.03 + 0.03 * hit, 0.0, 0.03 * sin(t * 3.4)) * w
-	p.head += Vector3(-0.07 + 0.05 * hit, 0.05 * sin(t * 2.1), 0.07 * sin(t * 3.4)) * w
+	p.head += Vector3(-0.07 + 0.07 * hit, 0.05 * sin(t * 2.1), 0.13 * sin(t * 3.4)) * w
 	p.shrug += (0.08 + 0.03 * bounce) * w
 	p.move_hand(0, Vector3(0.060 + 0.170 * open, 1.165 + 0.035 * open, -0.370 + 0.030 * open), w)
 	p.move_hand(1, Vector3(0.060 + 0.085 * open, 1.145 - 0.015 * open, -0.375), w)
@@ -154,7 +223,8 @@ func _kiss(p: BodyPose, w: float, t: float) -> void:
 		p.lids += 0.85 * pucker * w
 		p.mouth += 0.18 * pucker * w
 		p.smile += (-0.35 * pucker + 0.9 * out) * w * up
-		p.squint += 0.6 * out * w * up
+		p.squint += 0.8 * out * w * up
+		p.raise[side] += 0.22 * _ring(t, from + 0.66, 11.0) * w * up
 		p.brow += 0.5 * w * up
 
 
@@ -162,11 +232,14 @@ func _kiss(p: BodyPose, w: float, t: float) -> void:
 func _shrug(p: BodyPose, w: float, t: float) -> void:
 	var up: float = _during(t, 0.08, 1.70, 0.26) * (1.0 + 0.10 * sin(clampf((t - 0.3) / 0.35, 0.0, 1.0) * PI))
 	var shake: float = sin(t * 7.0) * _during(t, 0.65, 1.5, 0.2)
-	p.shrug += 0.30 * up * w
+	var drop: float = _ring(t, 1.55, 10.0)
+	p.shrug += (0.34 * up - 0.16 * drop) * w
+	p.shift.y -= 0.035 * drop * w * _legs()
+	p.head.x += 0.16 * drop * w
 	p.shift += Vector3(0.012, -0.012 * up, 0.02 * up) * w * _legs()
 	p.spine += Vector3(-0.03, 0.0, 0.05) * up * w
 	p.chest += Vector3(-0.05, 0.05, 0.05) * up * w
-	p.head += Vector3(0.03, 0.10 * shake, 0.20) * up * w
+	p.head += Vector3(0.03, 0.10 * shake, 0.24 - 0.10 * _during(t, 0.75, 1.25)) * up * w
 	p.move_hand(0, Vector3(0.415, 1.075 + 0.01 * shake, -0.255), w * up)
 	p.move_hand(1, Vector3(0.390, 1.030 - 0.01 * shake, -0.285), w * up)
 	for side in range(2):
@@ -174,18 +247,19 @@ func _shrug(p: BodyPose, w: float, t: float) -> void:
 		p.fingers(side, 0.12 + 0.08 * side, w * up)
 	p.feel("puzzled", w)
 	p.gaze += Vector2(0.55, 0.45) * _during(t, 0.35, 1.2) * w
+	p.lids += 0.45 * _during(t, 1.5, 2.0) * w
 
 
 ## 놀리기: 두 손을 귀에 대고 손가락을 팔랑이며 좌우로 까딱까딱.
 func _tease(p: BodyPose, w: float, t: float) -> void:
 	var sway: float = sin(t * 6.6)
 	var legs: float = _legs()
-	p.shift += Vector3(0.050 * sway, -0.030 - 0.012 * absf(sway), -0.01) * w * legs
+	p.shift += Vector3(0.062 * sway, -0.045 + 0.030 * absf(sway), -0.01 - 0.035 * _during(t, 1.1, 2.0, 0.25)) * w * legs
 	p.hips += Vector3(0.10, 0.0, -0.09 * sway) * w * legs
 	p.spine += Vector3(0.10, 0.0, 0.10 * sway) * w
 	p.chest += Vector3(0.04, 0.0, 0.10 * sway) * w
 	p.neck += Vector3(0.10, 0.0, 0.0) * w
-	p.head += Vector3(-0.10, 0.0, -0.15 * sway) * w
+	p.head += Vector3(-0.10 - 0.08 * _during(t, 1.1, 2.0, 0.25), 0.0, -0.23 * sway) * w
 	p.shrug += 0.10 * w
 	p.hands(Vector3(0.232, 1.470, -0.090), Vector3(0.232, 1.455, -0.080), w)
 	for side in range(2):
@@ -212,7 +286,7 @@ func _angry(p: BodyPose, w: float, t: float) -> void:
 		p.shift.x += (-0.030 if k % 2 == 0 else 0.030) * foot * w * legs
 		fists += foot
 		stomp += _on(t, at + 0.30, at + 0.38) * (1.0 - _on(t, at + 0.44, at + 0.68))
-	p.shift += Vector3(shake, -0.030 - 0.030 * stomp * legs, 0.0) * w
+	p.shift += Vector3(shake, -0.030 - 0.050 * stomp * legs + 0.018 * minf(fists, 1.0) * legs, 0.0) * w
 	p.spine += Vector3(0.10 + 0.13 * stomp - 0.05 * fists, 0.0, shake * 2.0) * w
 	p.chest += Vector3(0.05 + 0.08 * stomp - 0.06 * fists, 0.0, 0.0) * w
 	p.head += Vector3(-0.05 + 0.12 * stomp - 0.05 * fists, 0.12 * sin(t * 9.0) * _on(t, 0.85, 1.1), 0.0) * w
@@ -241,7 +315,7 @@ func _cry(p: BodyPose, w: float, t: float) -> void:
 	p.chest += Vector3(0.13 - 0.05 * sob - 0.08 * sniff, 0.0, 0.0) * w
 	p.neck += Vector3(0.08, 0.0, 0.0) * w
 	p.head += Vector3(0.20 - 0.05 * sob - 0.20 * sniff, 0.07 * sin(t * 3.7), 0.06) * w
-	p.shrug += (0.08 + 0.15 * sob + 0.10 * sniff) * w
+	p.shrug += (0.08 + 0.17 * sob + 0.20 * sniff) * w
 	var rub: float = t * 8.5
 	p.move_hand(0, Vector3(0.118 + 0.016 * cos(rub), 1.440 + 0.018 * sin(rub), -0.315), w)
 	# 왼손은 조금 늦게 올라왔다가 먼저 내려가 오른팔을 붙잡는다.
@@ -259,11 +333,11 @@ func _flex(p: BodyPose, w: float, t: float) -> void:
 	var pump: float = _during(t, 0.45, 0.80, 0.14) + _during(t, 0.85, 1.20, 0.14) + _during(t, 1.95, 2.30, 0.14)
 	var shake: float = sin(t * 41.0) * 0.004 * pump
 	var legs: float = _legs()
-	p.shift += Vector3(-0.035 * second, -0.030 - 0.018 * pump, 0.0) * w * legs
+	p.shift += Vector3(-0.035 * second, -0.030 - 0.030 * pump, 0.0) * w * legs
 	p.hips += Vector3(0.0, 0.16 * second, 0.05 * second) * w * legs
 	p.spine += Vector3(-0.05, 0.12 * second, 0.05 * second) * w
 	p.chest += Vector3(-0.10 - 0.04 * pump, 0.12 * second, 0.09 * second) * w
-	p.head += Vector3(0.06, lerpf(0.0, -0.42, second), -0.04 + 0.05 * pump) * w
+	p.head += Vector3(0.06 - 0.12 * pump * second, lerpf(0.0, -0.42, second), -0.04 + 0.09 * pump) * w
 	p.shrug += (0.08 + 0.06 * pump) * w
 	var up := Vector3(0.385, 1.520 + 0.030 * pump + shake, -0.075)
 	p.move_hand(0, up, w)

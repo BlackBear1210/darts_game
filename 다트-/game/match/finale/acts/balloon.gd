@@ -128,4 +128,4 @@ func _crowd(t: float, pushed: float) -> void:
 			else:
 				Poses.look_up(p, bump(t, FLOAT_AT, POKE_AT + 0.6))
 				Poses.jeer(p, t + index * 0.4, side, 1.0 - laughing)
-				Poses.laugh(p, t + index * 0.5, laughing)
+				Poses.laugh(p, t + index * 0.5, laughing, index)

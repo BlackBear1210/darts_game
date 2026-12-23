@@ -63,7 +63,7 @@ func play(t: float, _delta: float) -> void:
 		crowd[index].pose = func(p: RefCounted) -> void:
 			var hit: float = ramp(t, SMASH_AT, SMASH_AT + 0.3)
 			Poses.jeer(p, t + index * 0.4, side, 1.0 - hit)
-			Poses.laugh(p, t + index * 0.5, hit)
+			Poses.laugh(p, t + index * 0.5, hit, index)
 	if cue("laugh", t, SMASH_AT + 0.45) and not crowd.is_empty(): sound("fin_laugh", CENTER, -8.0)
 	if cue("laugh2", t, TAPS[2] + 0.5) and not crowd.is_empty(): sound("fin_laugh", CENTER, -7.0)
 	# 떡이 됐을 때는 위에서 얼굴을 내려다본다.
