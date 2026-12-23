@@ -72,6 +72,7 @@ var _root: Control
 var _scroll: ScrollContainer
 var _body: VBoxContainer
 var _draft: RoomSettings
+const LEAVE_WARNING := "나가면 방이 닫히고 모두 나가게 돼요. 한 번 더 누르면 나가요."
 var _note: Label
 var _tabs: Dictionary = {}
 ## 음성 채팅 마이크 테스트 막대(음성 탭에 있을 때만).
@@ -240,6 +241,15 @@ static func _thin_scrollbar(bar: VScrollBar) -> void:
 		bar.add_theme_stylebox_override(state, grab)
 
 
+## 방 나가기. 방장이 나가면 방이 닫혀 모두 튕기므로, 다른 사람이 있을 때는 한 번 더 눌러야 나간다(2026-12-24).
+func _leave() -> void:
+	if session != null and session.is_host() and session.human_count() > 1 and _note.text != LEAVE_WARNING:
+		_note.text = LEAVE_WARNING
+		return
+	leave_requested.emit()
+	_close()
+
+
 ## 아래 줄: 왼쪽 = 뒤로(첫 화면) 또는 계속하기 · 방 나가기(방 안), 가운데 = "적용" 글자 + 다트판 버튼, 그 오른쪽 = 알림 한 줄.
 func _bottom() -> void:
 	if _in_room():
@@ -249,9 +259,7 @@ func _bottom() -> void:
 		_root.add_child(resume)
 		var leave := Sign.SignWord.new("leave")
 		leave.position = Vector2(LEFT_X, BOTTOM_Y + 34 - leave.size.y * 0.5)
-		leave.pressed.connect(func() -> void:
-			leave_requested.emit()
-			_close())
+		leave.pressed.connect(_leave)
 		_root.add_child(leave)
 	else:
 		var back := Sign.SignWord.new("back")

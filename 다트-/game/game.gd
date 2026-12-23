@@ -898,6 +898,11 @@ func _accept_controls(sender: int, sequence: int, axis: Vector2, yaw: float, pit
 	var previous: Dictionary = _controls.get(sender, {})
 	if sequence <= int(previous.get("sequence", -1)):
 		return
+	# 자리 비움 확인(MatchController.note_activity): 걷기 · 점프 · 숙이기 · 당기기 · 시점 돌리기 중 하나라도 있으면 조작한 것이다.
+	if not axis.is_zero_approx() or jump or crouch or pull > 0.0 \
+			or not is_equal_approx(wrapf(yaw, -PI, PI), float(previous.get("yaw", wrapf(yaw, -PI, PI)))) \
+			or not is_equal_approx(clampf(pitch, -1.25, 1.25), float(previous.get("pitch", clampf(pitch, -1.25, 1.25)))):
+		controller.note_activity(sender)
 	_controls[sender] = {"sequence": sequence, "move": axis.limit_length(), "yaw": wrapf(yaw, -PI, PI),
 		"pitch": clampf(pitch, -1.25, 1.25), "jump": jump or bool(previous.get("jump", false)),
 		"crouch": crouch, "jump_held": jump_held, "pull": clampf(pull, 0.0, 1.0), "at": controller._now()}
@@ -1072,6 +1077,7 @@ func _accept_seat(sender: int) -> void:
 	var actor := actors.get(sender) as PlayerView
 	if actor == null or actor.identity.is_bot or actor.fallen:
 		return
+	controller.note_activity(sender)
 	var now: float = controller._now()
 	if now - float(_last_seat_request.get(sender, -1.0)) < 0.2:
 		return
@@ -1434,7 +1440,8 @@ func _process(delta: float) -> void:
 	# 내 다트가 날아가는 중(비행·정산)에는 막는다 — 방장도 같은 조건으로 거부한다(MatchController._accept_stray).
 	var dart_phase: bool = state.phase in MatchController.DART_PHASES and not (own_turn and state.phase != MatchState.Phase.AIMING)
 	# [2026-12-17] 남의 차례 다트는 MatchController.OTHERS_TURN_DARTS 가 켜져 있을 때만(지금은 꺼짐 — 좌클릭은 카드 쓰기).
-	var can_stray: bool = dart_phase and local.identity.darts > 0 and not disrupting and (own_turn or MatchController.OTHERS_TURN_DARTS)
+	# [2026-12-24] 앉은 채로는 못 던진다(먼저 일어서기) — 앉아서 누르면 다트가 0점으로 버려졌다. 방장도 같은 조건으로 거부한다.
+	var can_stray: bool = dart_phase and local.identity.darts > 0 and not disrupting and not local.seated and (own_turn or MatchController.OTHERS_TURN_DARTS)
 	# [2026-12-19] 카드를 들고 있으면 다트는 내려간다 — 좌클릭은 손에 든 것 하나만 쓴다(Q 로 바꿔 든다).
 	var holding_card: bool = local.identity.pending_card >= 0
 	# 카드를 쓰면 바로 다트를 든다 → 빠르게 두 번 누른 둘째 클릭이 다트로 나가지 않게 잠깐 잠근다(다음 카드도 안 쓰인다: LoungeHud.click_card).

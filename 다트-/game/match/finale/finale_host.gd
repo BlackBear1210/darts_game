@@ -96,13 +96,27 @@ func request(sender: int, what: String, value: Vector2) -> void:
 ## 경기 도중 나간 사람을 뺀다. 벌칙 받을 사람이 아무도 없으면 바로 결과 화면.
 func drop_missing() -> void:
 	var state: MatchState = _match.state
-	for key: String in ["losers", "winners"]:
-		state.finale[key] = (state.finale[key] as Array).filter(func(id: int) -> bool: return state.find_player(id) != null)
+	_forget_missing()
 	if (state.finale.losers as Array).is_empty() or (str(state.finale.cheer) != "" and (state.finale.winners as Array).is_empty()):
 		_match._set_phase(MatchState.Phase.FINISHED, 0)
 	else:
 		if _pie != null: _pie.drop_missing()
 		_match._publish()
+
+
+## 과녁 묶기는 다트 단계로 돌아서 drop_missing 을 타지 않는다. 명단만 맞추고, 1등이 모두 나갔으면 축하를 뺀다(after_act).
+func drop_missing_on_wheel() -> void:
+	if _match.state.finale.is_empty():
+		return
+	_forget_missing()
+	if (_match.state.finale.winners as Array).is_empty():
+		_match.state.finale.cheer = ""
+
+
+func _forget_missing() -> void:
+	var state: MatchState = _match.state
+	for key: String in ["losers", "winners"]:
+		state.finale[key] = (state.finale[key] as Array).filter(func(id: int) -> bool: return state.find_player(id) != null)
 
 
 func _enter(stage: String) -> void:

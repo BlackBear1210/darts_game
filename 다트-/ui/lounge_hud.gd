@@ -129,6 +129,12 @@ var _result_rows: VBoxContainer
 ## 결과 패널의 토큰 줄(2026-11-23).
 var _result_tokens: Label
 var _result_buttons: HBoxContainer
+## 결과판 아래 한 줄(손님 = 기다리는 중 · 방장 = 나가면 어떻게 되는지)과 단추들. 방장은 나가기를 누르면 한 번 더 묻는다.
+var _result_note: Label
+var _result_again: Button
+var _result_leave: Button
+var _result_cancel: Button
+var _leave_asked: bool = false
 var _result_key: String = ""
 var _overlay: Control
 var _time: float = 0.0
@@ -398,7 +404,8 @@ func _build_picker() -> void:
 func _update_picker(me: MatchPlayer) -> void:
 	if me == null or me.pending_card != _sector_confirmed:
 		_sector_confirmed = -1
-	if me == null or me.pending_card != _use_after_pick:
+	# [2026-12-24] 카드를 안 들었으면(둘 다 −1) 여기서 멈춘다. 예전엔 아래로 내려가 손님이 "카드 쓰기" 요청을 매 프레임 방장에게 보냈다.
+	if me == null or _use_after_pick < 0 or me.pending_card != _use_after_pick:
 		_use_after_pick = -1
 	elif int(me.card_effects.get("choice", -1)) == _use_after_sector:
 		_use_after_pick = -1
@@ -525,12 +532,39 @@ func _build_result() -> void:
 	# 토큰 정산(2026-11-23). 순위 줄 아래에 내 잔액과 이번 판 변화를 적는다.
 	_result_tokens = Style.heading(column, "", 24, Style.GOLD)
 	_result_tokens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_note = Style.label(column, "", 20, Style.CREAM)
+	_result_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_buttons = HBoxContainer.new()
 	_result_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_result_buttons.add_theme_constant_override("separation", 14)
 	column.add_child(_result_buttons)
-	Style.button(_result_buttons, "한 판 더  →", func() -> void: game.controller.restart())
-	Style.secondary(_result_buttons, "로비로 나가기", func() -> void: game.session.leave_room())
+	_result_again = Style.button(_result_buttons, "한 판 더  →", func() -> void: game.controller.restart())
+	_result_leave = Style.secondary(_result_buttons, "방 나가기", _leave_from_result)
+	_result_cancel = Style.secondary(_result_buttons, "취소", func() -> void: _leave_asked = false)
+
+
+## 결과판의 나가기. 방장이 나가면 방이 닫혀 모두 튕기므로 다른 사람이 있을 때는 한 번 묻고 나간다(2026-12-24).
+func _leave_from_result() -> void:
+	if _closes_room() and not _leave_asked:
+		_leave_asked = true
+		return
+	game.session.leave_room()
+
+
+## 지금 나가면 다른 사람까지 모두 나가게 되는가(내가 방을 연 컴퓨터이고 나 말고 사람이 더 있다).
+func _closes_room() -> bool:
+	return game.session.is_host() and game.session.human_count() > 1
+
+
+func _update_result_buttons(finished: bool) -> void:
+	var host: bool = game.session.is_room_host()
+	# 결과판을 벗어났거나 그사이 손님이 모두 나갔으면 묻던 것을 거둔다.
+	_leave_asked = _leave_asked and finished and _closes_room()
+	_result_again.visible = host and not _leave_asked
+	_result_cancel.visible = _leave_asked
+	_result_leave.text = "나가기" if _leave_asked else "방 나가기"
+	_result_note.visible = _leave_asked or not host
+	_result_note.text = "나가면 방이 닫히고 모두 나가게 돼요" if _leave_asked else "방장이 다음 판을 고르는 중이에요"
 
 
 # ─────────────────────────────── 매 프레임 ───────────────────────────────
@@ -611,7 +645,7 @@ func _process(delta: float) -> void:
 	_result.visible = finished
 	if finished: _update_result()
 	_result.position = (Vector2(width, height) - _result.size) / 2
-	_result_buttons.visible = game.session.is_room_host()
+	_update_result_buttons(finished)
 	# 충전 막대: 조준점 바로 아래.
 	var charge: float = -1.0
 	if game.throw_input.charging: charge = game.throw_input.timing
@@ -1120,11 +1154,14 @@ func _prompt_for(focus: Dictionary) -> Array:
 		card_keys = [["휠", "카드 고르기"]]
 	# [2026-12-17 고친 뒤 — 첫 판 안내(설문 A·B·D·F 가 처음에 헤맸다)] 첫 FIRST_GUIDE_ROUNDS 라운드 동안
 	# 내 차례에 다트를 들고 있으면 좌클릭 = 다트 던지기라고 앞에 붙인다.
+	var must_stand: bool = _must_stand(state, me)
 	if me != null and _card_phase(state) and me.pending_card >= 0:
 		card_keys = [["Q", "다트 들기" if state.active_player() == me else "카드 내리기"]]
 	elif me != null and _card_phase(state) and state.round_number <= FIRST_GUIDE_ROUNDS and state.punish_target == 0:
 		var throwing: bool = state.active_player() == me and game.controller.disrupt_left() <= 0.0
-		if throwing: card_keys = [["좌클릭", "다트 던지기"]] + card_keys
+		# [2026-12-24] 투척선에 서기 전에 누르면 다트만 버린다 → 그 전에는 갈 곳을 먼저 알려 준다.
+		if throwing and not must_stand: card_keys = [["좌클릭", "다트 던지기"] if game.can_throw_from(me.peer_id) else ["WASD", "투척선으로 가기"]] + card_keys
+	if must_stand: return [["Space", "일어서기"]] + card_keys
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
 	# 2026-11-30 사용자 요청: 늘 떠 있으면 시선을 뺏는다 → 내 의자 옆(앉을 수 있을 때)에서만 띄운다.
@@ -1137,6 +1174,11 @@ func _prompt_for(focus: Dictionary) -> Array:
 	if game.can_throw_from(game.controller.local_peer_id) and me != null and me.darts > 0:
 		return card_keys
 	return card_keys + interact
+
+
+## 내 차례인데 아직 의자에 앉아 있는가 — 앉은 채로는 다트를 못 던지므로 일어서기부터 알려 준다.
+func _must_stand(state: MatchState, me: MatchPlayer) -> bool:
+	return me != null and state.active_player() == me and state.phase == MatchState.Phase.AIMING and game.is_seated(me.peer_id)
 
 
 ## 음성 채팅 칩(2026-11-01): 눌러서 말하기면 그 키, 말하는 중이면 "말하는 중". 함께하는 사람이 없으면(싱글) 뺀다.
@@ -1253,6 +1295,9 @@ func click_card(on_self: bool = false) -> bool:
 	if game.card_lock > 0.0: return true
 	if use_lifted_card(on_self): return true
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
+	if not on_self and _must_stand(state, me):
+		_toast("Space로 먼저 일어나세요")
+		return true
 	if on_self or me == null or me.hand.is_empty(): return false
 	_toast("휠로 카드 고르기")
 	return true

@@ -277,8 +277,24 @@ func _update_banner(state: MatchState, me_id: int) -> void:
 		_banner_from = _time
 		_banner_until = _time + BANNER_SECONDS
 		if _banner_mine: Sfx.play(self, "my_turn", -6.0, 1.0, Preferences.BUS_GAME)
-	if _disrupt > 0.0:
+	# 내 차례인데 아직 앉아 있으면 일어설 때까지 판을 남긴다(그 전에는 다트를 던질 수 없다).
+	var waiting_for_me: bool = _banner_mine and state.phase == MatchState.Phase.AIMING and active != null and active.peer_id == me_id \
+		and state.punish_target == 0 and _seated()
+	if _disrupt > 0.0 or waiting_for_me:
 		_banner_until = maxf(_banner_until, _time + 0.45)
+
+
+func _seated() -> bool:
+	return game.has_method("is_seated") and bool(game.is_seated(_me))
+
+
+## 내 차례에 지금 할 일 한 줄: 앉아 있으면 일어서기 → 투척선으로 → 던지기.
+func _my_step() -> String:
+	if _seated():
+		return "Space로 일어나세요!"
+	if game.has_method("can_throw_from") and not bool(game.can_throw_from(_me)):
+		return "투척선으로 가세요!"
+	return "던지세요!"
 
 
 func _age(delta: float) -> void:
@@ -413,12 +429,12 @@ func _draw_banner(font: Font) -> void:
 	else:
 		draw_string(font, text_at, _banner_title, HORIZONTAL_ALIGNMENT_LEFT, -1, BANNER_SIZE, ink)
 	draw_set_transform(Vector2.ZERO)
-	# 아래 한 줄: 방해 시간 막대 · 끝나면 던지는 사람에게 "던지세요!".
+	# 아래 한 줄: 방해 시간 막대 · 끝나면 던지는 사람에게 지금 할 일(_my_step).
 	var sub: String = ""
 	if _disrupt > 0.0:
 		sub = "방해 시간" if _banner_mine else "카드 쓸 시간"
 	elif _banner_mine:
-		sub = "던지세요!"
+		sub = _my_step()
 	if sub.is_empty():
 		return
 	var sub_width: float = font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_SIZE).x

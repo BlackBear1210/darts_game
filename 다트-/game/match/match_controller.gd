@@ -71,6 +71,11 @@ var _throw_open_at: float = 0.0
 ## BLAST_REST = 터진 뒤 다음 다트의 3초가 시작되기까지 쉬는 시간(비틀거리는 몸짓).
 const FUSE_SECONDS: float = 3.0
 const BLAST_REST: float = 1.0
+## [방장] 조작 없이 시간이 다 된 차례가 몇 번 이어졌는가(peer_id → 횟수) · 이번 차례에 조작이 있었는가 ·
+## 줄인 차례에서 움직이면 돌려줄 차례 끝 시각(−1 = 줄이지 않은 차례).
+var _idle_turns: Dictionary = {}
+var _turn_acted: bool = false
+var _full_turn_end: float = -1.0
 ## [방장] 지금 쥔 다이너마이트가 터질 시각(−1 = 없음) · 손님: 방장이 마지막으로 보낸 남은 시간(−1 = 없음).
 var _fuse_end: float = -1.0
 var _remote_fuse: float = -1.0
@@ -119,6 +124,10 @@ const DART_HITS_TO_FALL: int = 2
 const STRAY_HIT_STUN: float = 1.0
 ## 고무 다트: 과녁에 맞고 튕겨 다시 꽂히기까지(초)와 튕겨 가는 거리(과녁 반지름 비율). 시연값.
 const RUBBER_SECONDS: float = 0.35
+## [2026-12-24] 자리를 비운 사람: 자기 차례에 아무 조작 없이 시간이 다 된 것이 IDLE_TURNS 번 이어지면 다음 차례부터 IDLE_SECONDS 초만 기다린다.
+## 그 차례에 움직이면 바로 원래 시간으로 돌려준다(note_activity). 예전엔 한 명이 자리를 비우면 차례마다 1분씩 모두가 기다렸다.
+const IDLE_TURNS: int = 2
+const IDLE_SECONDS: float = 10.0
 ## 비행 계산(solve_throw)이 과녁 모양을 볼 시각(지금부터 초). 음수 = 계산한 비행 시간 그대로. _solve 가 다시 계산할 때만 쓴다.
 var solve_landing_in: float = -1.0
 ## 2026-11-28 사용자 요청 "튕기는 게 잘 안 보인다": 예전 0.15~0.35 에서 40% 넓혔다.
@@ -177,6 +186,8 @@ func reset_match(room: RoomState) -> void:
 	_flight_input = {}
 	_last_requests.clear()
 	_nullify_dealt = false
+	_idle_turns.clear()
+	_full_turn_end = -1.0
 	changed.emit()
 
 
@@ -261,6 +272,7 @@ func _receive_action(sender: int, action: String, payload: Array) -> void:
 	if action == "stray" and payload.size() == 3 and payload[0] is int and payload[1] is int and (payload[2] is float or payload[2] is int):
 		_accept_stray(sender, payload[0], payload[1], payload[2])
 	if action == "card" and payload.size() == 3 and payload[0] == state.match_id and payload[1] is String and payload[2] is int:
+		note_activity(sender)
 		if cards != null: cards.action(sender, payload[1], payload[2])
 	if action == "restart" and payload.is_empty() and sender == session.room.host_peer_id:
 		restart()
@@ -300,6 +312,7 @@ func _accept_throw(sender: int, match_id: int, turn_id: int, request_id: int, ai
 		return
 	if in_throw_zone.is_valid() and not in_throw_zone.call(sender):
 		return
+	note_activity(sender)
 	_last_requests[sender] = request_id
 	_launch(sender, aim, charge, request_id)
 
@@ -323,6 +336,9 @@ func _accept_stray(sender: int, match_id: int, request_id: int, charge: float) -
 	if not OTHERS_TURN_DARTS and not mine:
 		return
 	if mine and _now() < _throw_open_at:
+		return
+	# [2026-12-24] 앉은 채로는 다트를 못 던진다 — 과녁이 안 보이는 자리라 누르는 대로 0점으로 버려졌다.
+	if check_seated.is_valid() and check_seated.call(sender):
 		return
 	if not throw_stray.is_valid() or not bool(throw_stray.call(sender, charge)):
 		return
@@ -405,6 +421,10 @@ func cut_timer(ratio: float, floor_seconds: float) -> float:
 	var left: float = maxf(_turn_end - _now(), 0.0)
 	var cut: float = minf(left, maxf(floor_seconds, left * ratio))
 	_turn_end = _now() + cut
+	# 자리를 비워 짧아진 차례면 돌려줄 시간도 같은 비율로 줄인다(움직였다고 카드 효과가 풀리지 않게).
+	if _full_turn_end >= 0.0:
+		var full: float = maxf(_full_turn_end - _now(), 0.0)
+		_full_turn_end = _now() + minf(full, maxf(floor_seconds, full * ratio))
 	if state.phase == MatchState.Phase.AIMING:
 		_phase_end = _turn_end
 	return cut
@@ -575,6 +595,7 @@ func _process(delta: float) -> void:
 			if cards != null and not card_test_active:
 				cards.tick_bots()
 			if _now() >= _turn_end:
+				_count_idle()
 				_timeout_turn()
 			else:
 				_tick_fuse()
@@ -690,7 +711,35 @@ func _begin_turn() -> void:
 		var ratio: float = cards.actions.take_timer_cut(thrower.peer_id)
 		if ratio < 1.0: seconds = minf(seconds, maxf(cards.actions.TIMER_FLOOR, seconds * ratio))
 	_turn_end = _throw_open_at + seconds
+	_turn_acted = false
+	_full_turn_end = -1.0
+	if thrower != null and seconds > IDLE_SECONDS and int(_idle_turns.get(thrower.peer_id, 0)) >= IDLE_TURNS:
+		_full_turn_end = _turn_end
+		_turn_end = _throw_open_at + IDLE_SECONDS
+		add_feed(feed_entry("dart", thrower, "자리를 비워 %d초만 기다림" % roundi(IDLE_SECONDS)))
 	_set_phase(MatchState.Phase.AIMING, _turn_end - _now())
+
+
+## [방장] 차례인 사람이 무엇이든 조작했다(걷기 · 시점 · 던지기 · 카드 · 일어서기). 자리 비움 횟수를 지우고, 줄였던 시간을 돌려준다.
+func note_activity(peer_id: int) -> void:
+	if _turn_acted or not multiplayer.is_server() or state.phase != MatchState.Phase.AIMING:
+		return
+	var active: MatchPlayer = state.active_player()
+	if active == null or active.peer_id != peer_id:
+		return
+	_turn_acted = true
+	_idle_turns.erase(peer_id)
+	if _full_turn_end > _turn_end:
+		_turn_end = _full_turn_end
+		_publish()
+	_full_turn_end = -1.0
+
+
+## [방장] 시간이 다 된 차례를 센다. 봇은 스스로 던지므로 빼고, 조금이라도 조작한 사람도 뺀다.
+func _count_idle() -> void:
+	var thrower: MatchPlayer = state.active_player()
+	if thrower != null and not thrower.is_bot and not _turn_acted:
+		_idle_turns[thrower.peer_id] = int(_idle_turns.get(thrower.peer_id, 0)) + 1
 
 
 ## [방장] 강제 발사 타이머: 던질 수 있게 된 때부터 3초를 세고, 다 되면 터뜨린다. 카드가 무효로 지워지면 꺼진다.
@@ -1044,6 +1093,16 @@ func sync_roster(room: RoomState) -> void:
 		state.turn_index = 0
 		_publish()
 		return
+	if state.punish_target != 0:
+		# [2026-12-24] 과녁 묶기 도중: 묶인 꼴찌가 나갔으면 던질 곳이 없으니 벌칙을 끝내고, 던지던 사람이 나갔으면 다음 사람에게 넘긴다.
+		# 라운드 규칙(아래)을 타면 빈 과녁에 계속 던지거나 축하 없이 끝났다.
+		finale.drop_missing_on_wheel()
+		var target_gone: bool = state.find_player(state.punish_target) == null
+		if target_gone or removed_active:
+			_pending_hit.clear()
+			state.turn_index = state.players.size() if target_gone else state.turn_index - 1
+			_advance_punish()
+			return
 	if removed_active:
 		if was_last:
 			state.turn_index = 0
@@ -1199,6 +1258,7 @@ func restart() -> void:
 	state.last_hit = {}
 	_pending_hit.clear()
 	_last_requests.clear()
+	_idle_turns.clear()
 	notice = "재경기를 시작했습니다."
 	_begin_cards()
 
@@ -1272,6 +1332,7 @@ func _now() -> float:
 func request_card(action: String, value: int = 0) -> void:
 	if session == null: return
 	if session.is_host():
+		note_activity(local_peer_id)
 		if cards != null: cards.action(local_peer_id, action, value)
 	else: session.request_game_action.rpc_id(1, "card", [state.match_id, action, value])
 
