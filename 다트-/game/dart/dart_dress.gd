@@ -389,7 +389,7 @@ static func _make_magnet() -> Mesh:
 		bow.append(Vector3(cos(a) * 0.0125, 0.0, -0.006 + sin(a) * 0.0115))
 	clay.tube(PackedVector3Array([Vector3(0.0125, 0.0, -0.016)]) + bow + PackedVector3Array([Vector3(-0.0125, 0.0, -0.016)]), [0.0048], RED, Clay.SHINY, false, 12)
 	for side: float in [-1.0, 1.0]:
-		clay.rod(Vector3(0.0125 * side, 0.0, -0.015), Vector3(0.0125 * side, 0.0, -0.026), 0.0049, CREAM, Clay.SHINY)
+		clay.rod(Vector3(0.0125 * side, 0.0, -0.015), Vector3(0.0125 * side, 0.0, -0.026), 0.0054, CREAM, Clay.SHINY)
 	return clay.commit()
 
 

@@ -242,8 +242,10 @@ func _rack(at: Vector3) -> void:
 		MeshKit.rounded_box(_world, "RackFoot", Vector3(0.08, 0.04, 0.5), at + Vector3(side * 0.75, 0.02, 0), metal, 0.015)
 	RoundKit.rod(_world, "RackBar", at + Vector3(-0.78, 1.66, 0), at + Vector3(0.78, 1.66, 0), 0.018, metal, -1.0, 10)
 	var colors: Array[Color] = PlayerOutfit.SHIRT_COLORS
-	for i in range(1, colors.size()):
-		var x: float = lerpf(-0.62, 0.62, float(i - 1) / float(colors.size() - 2))
+	# 옷걸이에는 한 색 옷만 건다(무늬 옷은 오른쪽 그림 카드로 본다).
+	var count: int = PlayerOutfit.Shirts.FIRST
+	for i in range(1, count):
+		var x: float = lerpf(-0.62, 0.62, float(i - 1) / float(count - 2))
 		var shirt := MeshKit.rounded_box(_world, "RackShirt", Vector3(0.05, 0.62, 0.42), at + Vector3(x, 1.28, 0),
 			RoundKit.clay("wardrobe_shirt_%d" % i, colors[i].to_html(false), 0.9), 0.02)
 		shirt.rotation.y = 0.12 * sin(i * 1.7)
@@ -622,6 +624,7 @@ func _shoot_icons(delta: float) -> void:
 			only[key] = index
 			PlayerOutfit.undress(_studio_model)
 			PlayerOutfit.dress(_studio_model, only)
+			_icon_mount(str(ICON_SHOTS[key][0]))
 			_shoot_step = 1
 		1:
 			_aim_icon(key)
@@ -641,6 +644,21 @@ func _shoot_icons(delta: float) -> void:
 				_studio = null
 
 
+## 겨눌 뼈에 건 받침. 뼈 자세를 바로 읽으면 몸짓 층(팔 관절 등)이 빠진 자세라 시계가 그림 밖으로 나갔다 → 그려진 자세를 따라가는 받침을 쓴다.
+func _icon_mount(bone: String) -> Node3D:
+	if bone.is_empty():
+		return null
+	var skeleton := _studio_model.find_child("Skeleton3D", true, false) as Skeleton3D
+	var mount_name: String = "IconMount_" + bone.replace(".", "_")
+	var mount := skeleton.get_node_or_null(mount_name) as BoneAttachment3D
+	if mount == null:
+		mount = BoneAttachment3D.new()
+		mount.name = mount_name
+		skeleton.add_child(mount)
+		mount.bone_name = bone
+	return mount
+
+
 ## 칸 구도(ICON_SHOTS)대로 카메라를 둔다. 겨눌 점과 카메라 쪽은 지금 몸짓의 뼈 자리로 옮겨 계산한다.
 func _aim_icon(key: String) -> void:
 	var shot: Array = ICON_SHOTS[key]
@@ -649,7 +667,7 @@ func _aim_icon(key: String) -> void:
 	var target: Vector3 = shot[1]
 	var bone: int = skeleton.find_bone(str(shot[0])) if str(shot[0]) != "" else -1
 	if bone >= 0:
-		pose = pose * skeleton.get_bone_global_pose(bone) * skeleton.get_bone_global_rest(bone).affine_inverse()
+		pose = _icon_mount(str(shot[0])).global_transform * skeleton.get_bone_global_rest(bone).affine_inverse()
 	if key == "watch":
 		# 시계 자리 = 아래팔 → 손목 사이(PlayerOutfit.WATCH_ALONG). 쉬는 자세 좌표에서 구한다.
 		var hand: int = skeleton.find_bone("hand.L")

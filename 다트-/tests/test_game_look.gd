@@ -132,6 +132,12 @@ func _check_characters_and_rig() -> void:
 		assert(top.get_surface_override_material(0) == null)
 		if seat == 0:
 			var pants := worn.find_child("Bottom_01", true, false) as MeshInstance3D
+			# 기본 캐릭터도 새 바지(다리 보조 관절)를 입는다(2026-12-24): 원래 뼈는 순서 · 자세 그대로, 보조 관절만 뒤에 붙는다.
+			var approved: Skin = pants.skin
+			Outfit.dress(worn, {"pants": 0})
+			for bind in range(approved.get_bind_count()):
+				assert(pants.skin.get_bind_name(bind) == approved.get_bind_name(bind))
+				assert(pants.skin.get_bind_pose(bind).is_equal_approx(approved.get_bind_pose(bind)))
 			var base_mesh: Mesh = pants.mesh
 			var skin: Skin = pants.skin
 			var base_vertices: PackedVector3Array = base_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]

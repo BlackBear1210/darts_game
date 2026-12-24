@@ -398,7 +398,7 @@ func _add_prop(kind: String, at: Vector3, theme: int, slot: int, locked: bool = 
 	add_child(node)
 	node.position = at
 	if kind == "bottle":
-		var label := Kit.label(node, "DrinkLabel", "SODA", Vector3(0, -0.02, 0.074), 20, Color("120c12"), 0.0016)
+		var label := Kit.label(node, "DrinkLabel", "SODA", Vector3(0, -0.02, 0.0695), 20, Color("120c12"), 0.0016)
 		_drink_labels.append(label)
 	objects.append({"kind": kind, "position": at, "home": at, "holder": 0, "available": 0.0, "theme": theme, "slot": slot,
 		"locked": locked, "broken": 0.0, "lying": false, "spin": 0.0, "effect": "", "machine": 0, "rest_at": 0.0, "refill": 0})

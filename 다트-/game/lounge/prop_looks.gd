@@ -27,6 +27,8 @@ const CAPSULE_COLORS: Array[Color] = [Color("ff5a7a"), Color("3fb7ff"), Color("f
 const BOTTLE_COLORS: Array[Color] = [Color("3f9e5a"), Color("8a5a2b"), Color("4fa3c7")]
 ## 디자이너 모델에서 이 이름의 재질만 변형 색으로 다시 칠한다(디자인 요청서 5번).
 const VARIANT_MATERIAL := "M_Variant"
+## 큰 면으로 다시 짠 부품(병 · 맥주잔).
+const FACETED := "res://art/props/faceted/%s_%s.res"
 
 
 ## kind 의 겉모습 노드. variant 는 같은 종류 안의 색 번호.
@@ -34,6 +36,7 @@ static func make(kind: String, variant: int) -> Node3D:
 	var path := "res://art/props/%s.tscn" % kind
 	if ResourceLoader.exists(path):
 		var model := (load(path) as PackedScene).instantiate() as Node3D
+		_facet(model, kind)
 		_tint_variant(model, _variant_color(kind, variant))
 		return model
 	var node := Node3D.new()
@@ -50,6 +53,19 @@ static func make(kind: String, variant: int) -> Node3D:
 		_:
 			if FOOD_MESHES.has(kind): _food_mesh(node, kind)
 	return node
+
+
+## [2026-12-24 사용자 "다트·병 같은 소품은 살짝 각이 살아 있어야"] 병 · 맥주잔의 부품을 큰 면으로 다시 짠 메시로 바꾼다.
+## 재질 · 색 · 자리는 GLB 것 그대로다. art/props/faceted/<종류>_<부품>.res 가 없는 부품은 원래 모양으로 둔다.
+static func _facet(model: Node3D, kind: String) -> void:
+	for found in model.find_children("*", "MeshInstance3D", true, false):
+		var part := found as MeshInstance3D
+		var path: String = FACETED % [kind, str(part.name).to_lower()]
+		if not ResourceLoader.exists(path):
+			continue
+		var material: Material = part.get_active_material(0)
+		part.mesh = load(path)
+		part.set_surface_override_material(0, material)
 
 
 ## [요청 ③] 구운 음식 메시 하나를 손 크기로 줄여 무게중심이 원점에 오게 놓는다.

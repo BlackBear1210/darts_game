@@ -16,6 +16,7 @@ const Arm = preload("res://art/characters/first_person_arm.gd")
 const ArmIK = preload("res://art/characters/fp_arm_ik.gd")
 const Motion = preload("res://art/characters/fp_throw_motion.gd")
 const Grip = preload("res://art/characters/approved_dart_grip.gd")
+const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 const ARM_VIEW: PackedScene = preload("res://art/characters/first_person_hand_view.tscn")
 const Preferences = preload("res://ui/player_preferences.gd")
 const BlackoutOutline = preload("res://game/match/blackout_outline.gd")
@@ -143,7 +144,9 @@ func equip(seat: int, shirt: int, character: int = 0) -> void:
 		visibility_changed.connect(_sync_visibility)
 		_resize()
 		_sync_visibility()
-	if arm == null or arm.seat != seat or arm.character != character:
+	# 무늬 옷(outfit_shirts.gd)은 소맷단 조각 색도 달라서 한 색 옷과 달리 팔을 새로 만든다.
+	var pattern: bool = arm != null and arm.shirt != shirt and maxi(arm.shirt, shirt) >= PlayerOutfit.Shirts.FIRST
+	if arm == null or arm.seat != seat or arm.character != character or pattern:
 		_build_arm(seat, shirt, character)
 	arm.set_shirt(shirt)
 	held.paint(PlayerLook.COLORS[seat])

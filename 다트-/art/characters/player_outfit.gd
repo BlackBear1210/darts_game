@@ -19,17 +19,22 @@ const PubParts = preload("res://art/pub/pub_parts.gd")
 const CigarSmoke = preload("res://art/pub/cigar_smoke.gd")
 const SHIRT_SHADER := preload("res://art/characters/shirt_tint.gdshader")
 const Extras = preload("res://art/characters/outfit_extras.gd")
+const Hats = preload("res://art/characters/outfit_hats.gd")
+const Head = preload("res://art/characters/outfit_head.gd")
+const Shirts = preload("res://art/characters/outfit_shirts.gd")
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
 
 ## 꾸미기 칸: [키, 화면 이름, 고를 것 이름들]. 순서 = 꾸미기 방 오른쪽 패널의 줄 순서. 번호 0 은 늘 "없음"(또는 기본).
 ## 새 물건은 목록 맨 뒤에 붙인다(앞에 끼우면 저장된 번호가 다른 물건을 가리킨다).
 const SLOTS: Array = [
-	["hat", "모자", ["없음", "중절모", "야구 모자", "비니", "실크햇", "밀짚모자", "왕관", "파티 고깔", "요리사 모자", "카우보이 모자", "고양이 귀", "토끼 귀", "천사 고리"]],
-	["eyes", "안경", ["없음", "동그란 안경", "선글라스", "주황 색안경", "하트 선글라스", "별 선글라스", "스노클", "안대"]],
-	["mustache", "콧수염", ["없음", "말린 콧수염", "두툼한 콧수염"]],
+	["hat", "모자", ["없음", "중절모", "야구 모자", "비니", "실크햇", "밀짚모자", "왕관", "파티 고깔", "요리사 모자", "카우보이 모자", "고양이 귀", "토끼 귀", "천사 고리",
+		"마법사 모자", "해적 모자", "산타 모자", "바이킹 투구"]],
+	["eyes", "안경", ["없음", "동그란 안경", "선글라스", "주황 색안경", "하트 선글라스", "별 선글라스", "스노클", "안대", "픽셀 선글라스", "외알 안경"]],
+	["mustache", "콧수염", ["없음", "말린 콧수염", "두툼한 콧수염", "긴 흰 수염"]],
 	["cigar", "시가", ["없음", "시가 물기"]],
 	["watch", "시계", ["없음", "금시계", "은시계", "전자시계"]],
-	["shirt", "옷 색", ["기본 자주", "빨강", "주황", "노랑", "초록", "하늘", "남색", "흰색", "검정", "분홍"]],
+	["shirt", "옷", ["기본 자주", "빨강", "주황", "노랑", "초록", "하늘", "남색", "흰색", "검정", "분홍",
+		"줄무늬 티", "체크 셔츠", "하와이안 셔츠", "야구 점퍼", "턱시도", "산타 옷"]],
 	["pants", "바지 스타일", ["남색 기본", "차콜 일자", "올리브 와이드"]],
 	# 2026-11-27 캐릭터 3안. 순서 = character_looks.gd IDS(base·jun·som·on). 캐릭터 칸이 없는 옛 저장 파일은 0(기본)으로 열린다.
 	["character", "캐릭터", ["기본", "준", "솜", "온"]],
@@ -39,25 +44,20 @@ const SLOTS: Array = [
 	["ears", "머리 장식", ["없음", "헤드셋", "게이밍 헤드셋", "꽃핀", "흡착 다트", "링 귀걸이"]],
 	["neck", "목", ["없음", "목도리", "나비넥타이", "금 목걸이", "꽃목걸이", "반다나"]],
 	["waist", "허리", ["없음", "도넛 튜브", "오리 튜브", "수박 튜브", "챔피언 벨트", "힙색"]],
-	["back", "등", ["없음", "배낭", "천사 날개", "박쥐 날개", "태엽 열쇠", "다트 통"]],
+	["back", "등", ["없음", "배낭", "천사 날개", "박쥐 날개", "태엽 열쇠", "다트 통", "영웅 망토"]],
 ]
-## 옷 색(위 "shirt" 이름과 같은 순서). 0 = 원래 그림 색(다시 칠하지 않음).
+## 옷 색(위 "shirt" 이름과 같은 순서). 0 = 원래 그림 색(다시 칠하지 않음). 10번부터는 무늬 옷(outfit_shirts.gd)의 대표 색.
 const SHIRT_COLORS: Array[Color] = [Color("3d2738"), Color("b8343a"), Color("dd7a2c"), Color("e3c043"), Color("3f9a55"),
-	Color("62b4dd"), Color("2c3f7a"), Color("ece6da"), Color("1f1d22"), Color("e48aae")]
+	Color("62b4dd"), Color("2c3f7a"), Color("ece6da"), Color("1f1d22"), Color("e48aae"),
+	Color("2f4a73"), Color("a8322d"), Color("1f7f86"), Color("27365f"), Color("27252d"), Color("b52d33")]
 const PANTS_COLORS: Array[Color] = [Color("41404d"), Color("34363d"), Color("777047")]
-## 모자 색(야구 모자·비니). 자리 색과 헷갈리지 않게 차분한 색.
-const CAP_COLOR := Color("2f5f8f")
-const BEANIE_COLOR := Color("c8643c")
-## 대머리일 때 모자를 내리는 길이(m).
-const BALD_HAT_DROP: float = 0.055
 ## 시가: 오른쪽 입꼬리(뼈대 공간, 머리뼈 받침 좌표). 콧수염 가운데(−0.012, 1.372, −0.205) 바로 아래 옆.
 const CIGAR_MOUTH := Vector3(0.03, 1.343, -0.2)
 ## 시가 길이(m) — RG Poly 시가(0.21m)를 0.6배.
 const CIGAR_SCALE: float = 0.6
 const CIGAR_LENGTH: float = 0.21 * CIGAR_SCALE
-## 시계: 왼쪽 아래팔에서 손목 쪽으로 이 비율 자리 · 손목 고리 반지름(m).
-const WATCH_ALONG: float = 0.86
-const WATCH_RADIUS: float = 0.036
+## 시계 자리(꾸미기 방 카메라가 쓴다).
+const WATCH_ALONG: float = Extras.WATCH_ALONG
 
 static var _shirt_materials: Dictionary = {}
 static var _modular_shirt_materials: Dictionary = {}
@@ -111,32 +111,34 @@ static func dress(model: Node3D, look: Dictionary) -> void:
 	# 캐릭터를 먼저 입힌다(몸·옷 메시가 바뀐다) → 그 위에 옷 색·바지·모자·안경·수염·시가·시계.
 	# 모자를 쓰면 새 머리 윗부분을 모자 속으로 눌러 넣는다. 옷 색을 고르면 상의 색과 같은 깃 조각도 같은 색.
 	var shirt: int = int(clean.shirt)
-	CharacterLooks.apply(model, int(clean.character), int(clean.hat) > 0 and not Extras.HEADBAND_HATS.has(int(clean.hat)), SHIRT_COLORS[shirt] if shirt > 0 else null, int(clean.hair))
+	CharacterLooks.apply(model, int(clean.character), _presses_hair(int(clean.hat)), shirt_look(shirt), int(clean.hair))
 	tint_shirt(model, shirt)
 	_fit_pants(model, int(clean.pants))
 	var skeleton := model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skeleton == null:
 		return
 	var head: Node3D = NpcOutfit.on_bone(skeleton, "head")
-	var hat_seat: Node3D = _fitted_head(model, head, "hat")
-	if CharacterLooks.hair_id(int(clean.character), int(clean.hair)) == "bald" and hat_seat != head:
-		# 대머리는 머리카락이 없어 모자가 떠 보인다 → 두피까지 내려 씌운다.
-		# 파티 고깔(7)은 좁아서 덜 내린다(다 내리면 이마가 챙을 뚫는다).
-		hat_seat.position.y -= BALD_HAT_DROP if int(clean.hat) != 7 else BALD_HAT_DROP * 0.45
-	hat(hat_seat, int(clean.hat))
 	var approved: bool = model.has_meta("face_anchors")
+	if int(clean.hat) > 0 and not Extras.HEADBAND_HATS.has(int(clean.hat)):
+		var seat: Node3D = head
+		if approved:
+			# 고깔은 정수리에 비스듬히, 나머지는 이마선에 걸쳐 쓴다(머리 둘레를 재서 맞춘다 — outfit_head.gd).
+			seat = Head.top_seat(skeleton, head, 0.045, Hats.PARTY_RADIUS) if Hats.ON_TOP.has(int(clean.hat)) else Head.hat_seat(skeleton, head)
+		else:
+			seat = _fitted_head(model, head, "hat")
+		hat(seat, int(clean.hat))
 	if approved:
-		_approved_face_outfit(head, clean)
+		if int(clean.cigar) == 1:
+			# 오른쪽 입 가장자리에서 앞·바깥으로 뻗게 한다.
+			_cigar(head, Vector3(0.028, 1.435, -0.221), 0.8)
+		Extras.dress(model, skeleton, clean)
 	else:
 		_legacy_face_outfit(model, head, clean)
-	var mouth: Node3D = _fitted_head(model, head, "mouth")
-	match int(clean.mustache):
-		1: NpcOutfit.mustache(mouth)
-		2: _thick_mustache(mouth)
-	if int(clean.watch) > 0:
-		_watch(skeleton, int(clean.watch), 0.75 if model.find_child("Top_01", true, false) != null else 1.0)
-	if approved:
-		Extras.dress(model, skeleton, clean)
+
+
+## 이 모자를 쓰면 헤어 윗부분을 모자 속으로 눌러 넣는가(머리띠 · 정수리에 얹는 고깔은 아니다).
+static func _presses_hair(index: int) -> bool:
+	return index > 0 and not Extras.HEADBAND_HATS.has(index) and not Hats.ON_TOP.has(index)
 
 
 static func _legacy_face_outfit(model: Node3D, head: Node3D, clean: Dictionary) -> void:
@@ -147,42 +149,8 @@ static func _legacy_face_outfit(model: Node3D, head: Node3D, clean: Dictionary) 
 		3: _sunglasses(eyes, "e08a2e", "c9a24f", 0.25)
 	if int(clean.cigar) == 1:
 		_cigar(_fitted_head(model, head, "cigar"))
-
-
-## 승인 모델의 앞면(-Z) 표면을 기준으로 맞춘 안경과 입 주변 소품.
-static func _approved_face_outfit(head: Node3D, look: Dictionary) -> void:
-	var glasses: int = int(look.eyes)
-	if glasses > 0 and glasses < 4:
-		var rim_color: String = "a8712c" if glasses == 3 else "29242a"
-		var frame := RoundKit.clay("approved_eyewear_" + rim_color, rim_color, 0.45, 0.25)
-		var radius: float = 0.042 if glasses == 1 else 0.047
-		var y: float = 1.590
-		var z: float = -0.239 if glasses == 1 else -0.248
-		var frame_mesh := RoundKit.ring_mesh("approved_eyewear_%s" % radius, radius, RoundKit.circle_profile(0.0045, 8), 32)
-		for side: float in [-1.0, 1.0]:
-			var lens_center := Vector3(side * 0.068, y, z)
-			var rim := MeshKit.mesh_node(head, "GlassesRim", frame_mesh, lens_center, frame)
-			rim.rotation.x = PI / 2.0
-			if glasses > 1:
-				var color: String = "a24d23" if glasses == 3 else "272331"
-				var disc := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, -0.003), Vector2(radius, -0.003),
-					Vector2(radius, 0.003), Vector2(0, 0.003)]), 32)
-				var lens := MeshKit.mesh_node(head, "GlassesLens", disc, lens_center, RoundKit.clay("approved_lens_" + color, color, 0.27))
-				lens.rotation.x = PI / 2.0
-			var corner: Vector3 = lens_center + Vector3(side * radius, 0, 0)
-			var temple := Vector3(side * 0.168, y, -0.128)
-			RoundKit.rod(head, "GlassesHinge", corner, temple, 0.004, frame, -1.0, 8)
-			RoundKit.rod(head, "GlassesTemple", temple, Vector3(side * 0.170, y - 0.014, -0.052), 0.004, frame, -1.0, 8)
-		var inner: float = 0.068 - radius * cos(PI / 12.0)
-		var bridge_y: float = y + radius * sin(PI / 12.0)
-		var bridge_left := Vector3(-0.012, bridge_y, -0.252)
-		var bridge_right := Vector3(0.012, bridge_y, -0.252)
-		RoundKit.rod(head, "GlassesBridgeLeft", Vector3(-inner, bridge_y, z), bridge_left, 0.0045, frame)
-		RoundKit.rod(head, "GlassesBridge", bridge_left, bridge_right, 0.0045, frame)
-		RoundKit.rod(head, "GlassesBridgeRight", bridge_right, Vector3(inner, bridge_y, z), 0.0045, frame)
-	if int(look.cigar) == 1:
-		# 오른쪽 입 가장자리에서 앞·바깥으로 뻗게 한다.
-		_cigar(head, Vector3(0.028, 1.435, -0.221), 0.8)
+	if int(clean.mustache) > 0:
+		NpcOutfit.mustache(_fitted_head(model, head, "mouth"))
 
 
 ## 새 모델의 눈·머리·입 위치로 기존 꾸미기 부품의 받침만 맞춘다. NPC용 원본 치수는 유지한다.
@@ -308,6 +276,14 @@ static func _build_pants_variant(base: ArrayMesh, index: int) -> ArrayMesh:
 	return result
 
 
+## 옷 번호 → CharacterLooks.apply 의 shirt_color(null = 캐릭터 옷 · Color = 옷 색 · 표 = 무늬 옷).
+static func shirt_look(index: int) -> Variant:
+	if index <= 0 or index >= SHIRT_COLORS.size():
+		return null
+	var spec: Dictionary = Shirts.of(index)
+	return SHIRT_COLORS[index] if spec.is_empty() else spec
+
+
 ## 몸통 그림의 티셔츠 칸만 다시 칠한다(index 0 = 원래 그림). 1인칭 팔(art/characters/first_person_arm.gd)도 같은 함수를 쓴다.
 static func tint_shirt(model: Node3D, index: int) -> void:
 	var top := model.find_child("Top_01", true, false) as MeshInstance3D
@@ -317,6 +293,9 @@ static func tint_shirt(model: Node3D, index: int) -> void:
 				top.set_surface_override_material(surface, null)
 				continue
 			var current: Material = top.mesh.surface_get_material(surface)
+			if current is ShaderMaterial and index >= Shirts.FIRST:
+				top.set_surface_override_material(surface, Shirts.material(index, str(model.get_meta("character", "base"))))
+				continue
 			if current is ShaderMaterial:
 				# 캐릭터 상의: 큰 면(c_main)만 고른 색 — 패널·주머니·요크 같은 덧색은 캐릭터 색 그대로.
 				top.set_surface_override_material(surface, CharacterLooks.tinted(current, SHIRT_COLORS[index]))
@@ -375,50 +354,10 @@ static func _channel(channel: int) -> Vector4:
 
 
 # ─────────────────────────────── 모자 ───────────────────────────────
-# 치수: NPC 옷과 같은 Tripo 캐릭터 측정값(머리 가운데 x −0.025, 머리 꼭대기 y 1.78, 앞 = −Z). 모자 밑면 = NpcOutfit.HAT_BASE_Y.
 
-## 모자 하나를 head(머리뼈 받침, 또는 꾸미기 방 선반 위 받침)에 씌운다. index = "hat" 칸 번호(0 = 없음).
+## 모자 하나를 head(모자 받침, 또는 꾸미기 방 선반 위 받침)에 씌운다. index = "hat" 칸 번호(0 = 없음). 모양은 outfit_hats.gd.
 static func hat(head: Node3D, index: int) -> void:
-	match index:
-		1: NpcOutfit.bowler(head)
-		2: NpcOutfit.cap(head, CAP_COLOR)
-		3: NpcOutfit.beanie(head, BEANIE_COLOR)
-		4: _top_hat(head)
-		5: _straw_hat(head)
-		6, 7, 8, 9: Extras.hat(head, index)
-
-
-## 실크햇: 넓은 챙 + 높은 원통 + 자주 띠.
-static func _top_hat(head: Node3D) -> void:
-	var root := _hat_root(head, "TopHat", 0.0)
-	root.rotation = Vector3(-0.05, 0, -0.05)
-	var felt := RoundKit.clay("outfit_top_hat", "1b191e", 0.5)
-	var shape := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, -0.012), Vector2(0.255, -0.012), Vector2(0.262, 0.012),
-		Vector2(0.18, 0.018), Vector2(0.188, 0.27), Vector2(0, 0.275)]), 0.012, 3)
-	RoundKit.lathe(root, "TopHat", shape, Vector3.ZERO, felt, 36)
-	MeshKit.mesh_node(root, "TopHatBand", RoundKit.ring_mesh("outfit_top_hat_band", 0.183, RoundKit.rounded_rect_profile(Vector2(0.01, 0.045), 0.004, 3), 36),
-		Vector3(0, 0.05, 0), RoundKit.clay("outfit_top_hat_band", "6e2a55", 0.5))
-
-
-## 밀짚모자: 아주 넓고 얇은 챙 + 낮은 둥근 머리 + 빨간 띠.
-static func _straw_hat(head: Node3D) -> void:
-	var root := _hat_root(head, "StrawHat", -0.01)
-	root.rotation = Vector3(-0.1, 0, 0.04)
-	var straw := RoundKit.clay("outfit_straw_hat", "d8b56c", 0.95)
-	var shape := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, -0.01), Vector2(0.34, -0.01), Vector2(0.36, 0.004),
-		Vector2(0.19, 0.022), Vector2(0.192, 0.1), Vector2(0.14, 0.15), Vector2(0, 0.158)]), 0.012, 3)
-	RoundKit.lathe(root, "StrawHat", shape, Vector3.ZERO, straw, 40)
-	MeshKit.mesh_node(root, "StrawHatBand", RoundKit.ring_mesh("outfit_straw_hat_band", 0.193, RoundKit.rounded_rect_profile(Vector2(0.01, 0.035), 0.004, 3), 40),
-		Vector3(0, 0.045, 0), RoundKit.clay("outfit_straw_hat_band", "b8343a", 0.6))
-
-
-static func _hat_root(head: Node3D, name_: String, lift: float) -> Node3D:
-	var root := Node3D.new()
-	root.name = name_
-	root.position = NpcOutfit.HEAD_AXIS + Vector3(0, NpcOutfit.HAT_BASE_Y + lift, 0)
-	root.scale = Vector3(1, 1, NpcOutfit.HAT_DEPTH_SCALE)
-	head.add_child(root)
-	return root
+	Hats.wear(head, index)
 
 
 # ─────────────────────────────── 안경 · 수염 · 시가 ───────────────────────────────
@@ -441,17 +380,6 @@ static func _sunglasses(head: Node3D, lens_color: String, frame_color: String, l
 		RoundKit.rod(head, "SunglassTemple", center + Vector3(side * radius, 0.0, 0.0), Vector3(NpcOutfit.HEAD_AXIS.x + side * 0.19, eye_y - 0.01, -0.03), 0.006, frame, -1.0, 6)
 	var inner: float = eye_x - radius
 	RoundKit.rod(head, "SunglassBridge", Vector3(NpcOutfit.HEAD_AXIS.x - inner, eye_y + 0.015, front_z), Vector3(NpcOutfit.HEAD_AXIS.x + inner, eye_y + 0.015, front_z), 0.006, frame, -1.0, 6)
-
-
-## 두툼한 콧수염: 윗입술 위 넓은 덩어리(가운데가 두껍고 양끝이 아래로 처진다).
-static func _thick_mustache(head: Node3D) -> void:
-	var hair := RoundKit.clay("outfit_thick_mustache", "2e1d14", 0.8)
-	var middle := Vector3(-0.012, 1.37, -0.207)
-	for side: float in [-1.0, 1.0]:
-		var mid := middle + Vector3(side * 0.04, -0.006, 0.01)
-		var tip := middle + Vector3(side * 0.07, -0.03, 0.03)
-		RoundKit.rod(head, "ThickMustache", middle, mid, 0.024, hair, 0.02, 10)
-		RoundKit.rod(head, "ThickMustacheEnd", mid, tip, 0.02, hair, 0.01, 8)
 
 
 ## 시가: 오른쪽 입꼬리에 물고 앞·아래·바깥으로 내민다. 끝에 불씨 + 가는 연기(art/pub/cigar_smoke.gd 의 wisp).
@@ -500,34 +428,3 @@ static func _cigar(head: Node3D, bite: Vector3 = CIGAR_MOUTH, size: float = 1.0)
 		wisp.color = Color(1.0, 1.0, 1.0, 0.65)
 	wisp.position = ember.position
 	holder.add_child(wisp)
-
-
-# ─────────────────────────────── 시계 ───────────────────────────────
-
-## 왼쪽 손목 시계: 손목 고리(줄) + 손등 쪽 시계 판. kind 1 금 · 2 은 · 3 전자(검정 줄 + 초록 화면).
-static func _watch(skeleton: Skeleton3D, kind: int, size: float = 1.0) -> void:
-	var arm: int = skeleton.find_bone("forearm.L")
-	var hand: int = skeleton.find_bone("hand.L")
-	if arm < 0 or hand < 0:
-		return
-	var a: Vector3 = skeleton.get_bone_global_rest(arm).origin
-	var b: Vector3 = skeleton.get_bone_global_rest(hand).origin
-	var along: Vector3 = (b - a).normalized()
-	var holder := Node3D.new()
-	holder.name = "Watch"
-	NpcOutfit.on_bone(skeleton, "forearm.L").add_child(holder)
-	# 고리 축(+Y) = 아래팔 방향. 시계 판은 몸 바깥(−X 쪽 = 왼팔 바깥)을 본다.
-	var outward: Vector3 = (Vector3.LEFT - along * Vector3.LEFT.dot(along)).normalized()
-	var side: Vector3 = along.cross(outward).normalized()
-	holder.transform = Transform3D(Basis(side, along, outward), a.lerp(b, WATCH_ALONG))
-	holder.scale = Vector3.ONE * size
-	var colors: Array = [["c9a24f", "f3ead2", 0.3, 0.85], ["b9bec6", "eef2f5", 0.25, 0.85], ["1d1d22", "4fd27a", 0.6, 0.0]][kind - 1]
-	var band := RoundKit.clay("outfit_watch_band_%d" % kind, colors[0], colors[2], colors[3])
-	MeshKit.mesh_node(holder, "WatchBand", RoundKit.ring_mesh("outfit_watch_band", WATCH_RADIUS, RoundKit.rounded_rect_profile(Vector2(0.008, 0.024), 0.003, 3), 20),
-		Vector3.ZERO, band)
-	var face_disc := RoundKit.lathe_mesh(PackedVector2Array([Vector2(0, -0.006), Vector2(0.021, -0.006), Vector2(0.021, 0.006), Vector2(0, 0.006)]), 20)
-	var case_node := MeshKit.mesh_node(holder, "WatchCase", face_disc, Vector3(0, 0, WATCH_RADIUS + 0.004), band)
-	case_node.rotation.x = PI / 2
-	var glass := MeshKit.mesh_node(holder, "WatchFace", RoundKit.sphere_mesh(0.016, 12), Vector3(0, 0, WATCH_RADIUS + 0.008),
-		RoundKit.clay("outfit_watch_face_%d" % kind, colors[1], 0.3, 0.0, 0.6 if kind == 3 else 0.0))
-	glass.scale = Vector3(1, 1, 0.3)

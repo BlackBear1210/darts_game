@@ -182,7 +182,7 @@ func _ready() -> void:
 	else:
 		_pose_hand(players[0] as AnimationPlayer)
 	# 캐릭터 메시(피부·소매)를 먼저 입힌다 → 오른팔 조각은 그 캐릭터 메시에서 골라낸다(손가락 모양도 그 메시로 만든다).
-	CharacterLooks.apply(model, character, false, PlayerOutfit.SHIRT_COLORS[shirt] if shirt > 0 and shirt < PlayerOutfit.SHIRT_COLORS.size() else null)
+	CharacterLooks.apply(model, character, false, PlayerOutfit.shirt_look(shirt))
 	if approved_grip:
 		CharacterLooks.wear_hand(model)
 	_show_arm_only(model, rig, approved_grip)

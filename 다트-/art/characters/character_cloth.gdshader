@@ -2,6 +2,7 @@
 // 정점이 쉬는 자세 좌표를 실어 온다: UV = (x, y), UV2.x = z  (정면 −Z, 캐릭터 오른쪽 +X, 바닥 y = 0).
 // 몸이 움직여도 무늬가 옷에 붙어 다닌다(좌표가 정점에 구워져 있으므로).
 // pattern: 0 = 한 색 · 1 = 준 상의 · 2 = 솜 상의 · 3 = 온 상의 · 4 = 신발(밑창 줄) · 5 = 바텐더 셔츠+조끼(2026-12-04)
+// 6~11 = 꾸미기 무늬 옷(2026-12-24, art/characters/outfit_shirts.gd): 줄무늬 티 · 체크 셔츠 · 하와이안 · 야구 점퍼 · 턱시도 · 산타 옷
 // 색 칸: c_main = 큰 면(꾸미기 "옷 색"을 고르면 이 칸만 바뀐다) · c_a·c_b = 덧색.
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
@@ -14,6 +15,8 @@ uniform vec4 c_a : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 uniform vec4 c_b : source_color = vec4(0.5, 0.5, 0.5, 1.0);
 // 신발: 이 높이(m) 아래는 밑창색(c_a).
 uniform float sole_line = 0.018;
+// 무늬 옷: 상의 밑단 높이(m). 솜은 짧은 상의라 0.865.
+uniform float hem = 0.779;
 
 // 거리 d(음수 = 안쪽)를 화면 한 칸 폭으로 부드럽게 0~1 로(경계 계단 없애기).
 float aa(float d) { float w = max(fwidth(d), 1e-6); return clamp(0.5 - d / w, 0.0, 1.0); }
@@ -80,6 +83,121 @@ vec3 bartender_top(vec3 p, float arm) {
 	return col;
 }
 
+// ── 무늬 옷(6~11) ──
+// 옷감 좌표: x = 둘레를 따라간 거리(m), y = 높이(소매는 어깨에서 소매 끝 쪽이 −). z = 소매면 1. 소매 끝은 어깨에서 0.20 m.
+const vec3 ARM_FROM = vec3(0.175, 1.208, 0.006);
+const vec3 ARM_WAY = vec3(0.6168, -0.7839, 0.0707);
+vec3 cloth_at(vec3 p) {
+	vec3 q = vec3(abs(p.x), p.y, p.z) - ARM_FROM;
+	float along = dot(q, ARM_WAY);
+	float sleeve = step(0.158 + 0.20 * max(p.y - 1.165, 0.0), abs(p.x)) * step(0.0, along + 0.06);
+	vec3 r = q - ARM_WAY * along;
+	vec2 torso = vec2(atan(p.x, -p.z) * 0.15, p.y);
+	vec2 arm = vec2(atan(dot(r, vec3(0.7839, 0.6168, 0.0)), -r.z) * 0.062, 1.208 - along);
+	return vec3(mix(torso, arm, sleeve), sleeve);
+}
+// 반복되는 띠: period 마다 폭 width.
+float band(float v, float period, float width) { return aa(abs(mod(v, period) - period * 0.5) - width * 0.5); }
+
+vec3 stripe_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	vec3 col = mix(c_main.rgb, c_a.rgb, band(c.y - 0.005, 0.060, 0.026));
+	return mix(col, c_a.rgb, aa(p.y - hem - 0.016) * (1.0 - c.z));
+}
+
+vec3 check_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	float across = band(c.y, 0.084, 0.042);
+	float down = band(c.x + 0.021, 0.0785, 0.039);
+	vec3 col = mix(c_main.rgb, c_a.rgb, 0.46 * across + 0.46 * down);
+	// 가는 밝은 줄.
+	col = mix(col, c_b.rgb, 0.40 * max(band(c.y + 0.042, 0.084, 0.0045), band(c.x + 0.060, 0.0785, 0.0045)));
+	// 앞섶과 단추.
+	float front = smoothstep(0.0, -0.04, p.z) * (1.0 - c.z);
+	col = mix(col, c_main.rgb * 0.62, aa(abs(abs(p.x) - 0.020) - 0.0016) * front);
+	col = mix(col, c_b.rgb, aa(length(vec2(p.x, mod(p.y - 0.02, 0.075) - 0.0375)) - 0.0068) * front);
+	return col;
+}
+
+float petal(vec2 q, float size, float turn) { float a = atan(q.y, q.x) + turn; return length(q) - size * (0.62 + 0.38 * abs(cos(a * 2.5))); }
+vec3 hawaii_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	vec3 col = c_main.rgb;
+	vec2 cell = vec2(0.0785, 0.086);
+	vec2 g = c.xy / cell;
+	g.x += 0.5 * mod(floor(g.y), 2.0);
+	vec2 id = floor(g);
+	vec2 q = (fract(g) - 0.5) * cell;
+	float pick = fract(sin(dot(id, vec2(12.99, 78.23))) * 437.58);
+	// 잎 둘 → 꽃 → 꽃술.
+	vec2 leaf = mat2(vec2(cos(pick * 6.3), sin(pick * 6.3)), vec2(-sin(pick * 6.3), cos(pick * 6.3))) * q;
+	col = mix(col, c_main.rgb * vec3(0.55, 0.78, 0.62), aa(length(vec2(leaf.x * 0.42, leaf.y * 1.5)) - 0.0165));
+	col = mix(col, pick > 0.45 ? c_a.rgb : c_b.rgb, aa(petal(q, 0.025, pick * 9.0)));
+	col = mix(col, vec3(0.86, 0.55, 0.12), aa(length(q) - 0.0058));
+	float front = smoothstep(0.0, -0.04, p.z) * (1.0 - c.z);
+	col = mix(col, c_main.rgb * 0.6, aa(abs(p.x - 0.014) - 0.0016) * front);
+	col = mix(col, c_a.rgb, aa(length(vec2(p.x, mod(p.y - 0.02, 0.080) - 0.040)) - 0.0068) * front);
+	return col;
+}
+
+vec3 varsity_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	vec3 col = mix(c_main.rgb, c_a.rgb, c.z);
+	float body = 1.0 - c.z;
+	float front = smoothstep(0.0, -0.04, p.z) * body;
+	// 소매 끝 · 밑단 시보리 띠.
+	float cuff = aa(c.y - 1.050) * c.z;
+	col = mix(col, c_main.rgb, cuff);
+	col = mix(col, c_b.rgb, aa(abs(1.208 - c.y - 0.172) - 0.005) * c.z);
+	float rib = p.y - hem;
+	col = mix(col, c_main.rgb * 0.8, aa(rib - 0.040) * body);
+	col = mix(col, c_b.rgb, aa(abs(rib - 0.020) - 0.0055) * body);
+	// 앞섶 · 똑딱단추 · 가슴 글자 D.
+	col = mix(col, c_main.rgb * 0.55, aa(abs(p.x) - 0.0018) * front);
+	col = mix(col, c_a.rgb, aa(length(vec2(p.x - 0.012, mod(p.y - 0.01, 0.070) - 0.035)) - 0.0070) * front);
+	vec2 q = p.xy - vec2(-0.080, 1.105);
+	q.x = -q.x;
+	float outer = max(length(vec2(max(q.x - 0.002, 0.0), q.y)) - 0.032, -q.x - 0.024);
+	outer = max(outer, abs(q.y) - 0.032);
+	float inner = max(length(vec2(max(q.x - 0.002, 0.0), q.y)) - 0.017, -q.x - 0.008);
+	col = mix(col, c_a.rgb, aa(outer - 0.005) * front);
+	col = mix(col, c_b.rgb, aa(max(outer, -inner)) * front);
+	return col;
+}
+
+vec3 tuxedo_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	float front = smoothstep(0.0, -0.04, p.z) * (1.0 - c.z);
+	float low = hem + 0.125;
+	float edge = max(0.0, p.y - low) * 0.27;
+	vec3 col = c_main.rgb;
+	// 깃(공단처럼 조금 밝은 띠) → 흰 셔츠 → 단추.
+	col = mix(col, c_main.rgb * 2.1 + 0.012, aa(abs(p.x) - edge - 0.028 * smoothstep(low, low + 0.10, p.y)) * aa(low - p.y) * front);
+	col = mix(col, c_a.rgb, aa(abs(p.x) - edge) * aa(low - p.y) * front);
+	col = mix(col, c_main.rgb, aa(length(vec2(p.x, mod(p.y - 0.03, 0.062) - 0.031)) - 0.0060) * aa(low + 0.02 - p.y) * front);
+	col = mix(col, c_main.rgb * 0.45, aa(abs(p.x) - 0.0016) * aa(p.y - low) * front);
+	col = mix(col, vec3(0.75, 0.56, 0.24), aa(length(p.xy - vec2(0.013, low - 0.028)) - 0.0078) * front);
+	// 가슴 손수건.
+	float cloth = max(abs(p.x + 0.095) - 0.020 + max(p.y - 1.118, 0.0) * 0.5, max(p.y - 1.136, 1.108 - p.y));
+	col = mix(col, c_b.rgb, aa(cloth) * front);
+	return mix(col, c_a.rgb, aa(0.178 - (1.208 - c.y)) * c.z);
+}
+
+vec3 santa_top(vec3 p) {
+	vec3 c = cloth_at(p);
+	float body = 1.0 - c.z;
+	float front = smoothstep(0.0, -0.04, p.z) * body;
+	vec3 col = mix(c_main.rgb, c_a.rgb, aa(abs(p.x) - 0.024) * front);
+	col = mix(col, c_a.rgb, aa(p.y - hem - 0.036) * body);
+	col = mix(col, c_a.rgb, aa(0.160 - (1.208 - c.y)) * c.z);
+	// 검은 허리띠와 금 버클.
+	float belt = hem + 0.092;
+	col = mix(col, c_b.rgb, aa(abs(p.y - belt) - 0.021) * body);
+	float buckle = sd_box(p.xy, vec2(0.0, belt), vec2(0.028, 0.026));
+	col = mix(col, vec3(0.80, 0.55, 0.16), aa(max(buckle, -(buckle + 0.0105))) * front);
+	return col;
+}
+
 void fragment() {
 	vec3 p = vec3(UV.x, UV.y, UV2.x);
 	vec3 col = c_main.rgb;
@@ -88,6 +206,12 @@ void fragment() {
 	else if (pattern == 3) col = on_top(p);
 	else if (pattern == 4) col = mix(c_a.rgb, c_main.rgb, aa(sole_line - p.y));
 	else if (pattern == 5) col = bartender_top(p, COLOR.a);
+	else if (pattern == 6) col = stripe_top(p);
+	else if (pattern == 7) col = check_top(p);
+	else if (pattern == 8) col = hawaii_top(p);
+	else if (pattern == 9) col = varsity_top(p);
+	else if (pattern == 10) col = tuxedo_top(p);
+	else if (pattern == 11) col = santa_top(p);
 	ALBEDO = col * COLOR.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.3;

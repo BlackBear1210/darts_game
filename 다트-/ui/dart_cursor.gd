@@ -48,6 +48,8 @@ var dart_color: Color = Style.PINK
 
 ## 여러 화면(로비 위 설정 창 등)이 겹쳐도 맨 위 포인터 하나만 보이고 동작한다.
 static var _stack: Array = []
+## 다트 부품 메시 → 외곽선 껍질(_shell).
+static var _shells: Dictionary = {}
 
 var _viewport: SubViewport
 var _container: SubViewportContainer
@@ -378,9 +380,26 @@ func _make_dart() -> Node3D:
 		# 반사할 하늘이 없는 화면이라 금속 재질은 검게 보인다 → 색을 살린 반광택으로 바꾼다.
 		look.metallic = 0.15
 		look.roughness = 0.45
-		look.next_pass = outline
 		mesh.material_override = look
+		var shell := MeshInstance3D.new()
+		shell.name = "Outline"
+		shell.mesh = _shell(mesh.mesh)
+		shell.material_override = outline
+		mesh.add_child(shell)
 	return dart
+
+
+## 외곽선 껍질: 같은 모양인데 모서리가 이어진 메시(2026-12-24). 각진 다트는 면마다 법선이 따로라 그대로 부풀리면 외곽선이 조각조각 벌어진다.
+static func _shell(mesh: Mesh) -> ArrayMesh:
+	if not _shells.has(mesh):
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for point: Vector3 in mesh.get_faces():
+			tool.add_vertex(point)
+		tool.generate_normals()
+		tool.index()
+		_shells[mesh] = tool.commit()
+	return _shells[mesh]
 
 
 ## 촉 끝(at)을 기준으로 꼬리 방향(tail)과 깃 회전(roll)을 맞춘다.

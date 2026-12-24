@@ -32,6 +32,8 @@ const PointHand = preload("res://art/characters/point_hand_shape.gd")
 const POINT_HAND: PointHand = preload("res://art/characters/point_hand_shape.res")
 const Joints = preload("res://art/characters/character_joints.gd")
 const Shoulders = preload("res://art/characters/character_shoulders.gd")
+const Head = preload("res://art/characters/outfit_head.gd")
+const Shirts = preload("res://art/characters/outfit_shirts.gd")
 ## 손바닥 좌표틀(손 두께 변형). 다트 쥐기 자세 파일의 PALM 과 같다.
 const PALM: Basis = preload("res://art/characters/approved_dart_grip.gd").PALM
 
@@ -61,7 +63,7 @@ const PUPIL := Color("141313")
 ## 피부는 셋이 한눈에 갈리게 밝기를 벌린다(2026-11-27 v2): 준 = 밝은 살구 · 솜 = 따뜻한 황갈 · 온 = 짙은 갈색.
 ## base = 기본 인형(기본 캐릭터에 다른 헤어를 골랐을 때) — 승인 모델 피부·머리 색 그대로, 옷은 승인 옷.
 const LOOKS: Dictionary = {
-	"base": {"skin": "e19461", "hair": "3d2216", "brow": "2b1810", "mouth": "4a2219"},
+	"base": {"skin": "e19461", "hair": "3d2216", "brow": "2b1810", "mouth": "4a2219", "shirt": "4c2a40"},
 	"jun": {"skin": "eba57a", "hair": "231f22", "brow": "231d20", "mouth": "4e2420",
 		"shirt": "4b2441", "inner": "eadfca", "accent": "d69a3c", "pants": "465068", "shoe": "5c2123", "sole": "cdb88f"},
 	"som": {"skin": "c18556", "hair": "232a48", "brow": "1b1d30", "mouth": "5a2627",
@@ -72,6 +74,7 @@ const LOOKS: Dictionary = {
 ## 옷 색 구역 셰이더 칸: 부위 → [무늬 번호, c_main 키, c_a 키, c_b 키, 밑창 줄 높이]. 신발은 면마다(0 = 몸통, 1 = 밑창).
 ## 무늬 번호는 character_cloth.gdshader 의 pattern 과 같다(0 한 색 · 1 준 상의 · 2 솜 상의 · 3 온 상의 · 4 밑창 줄).
 const CLOTH: Dictionary = {
+	"base": {"Top_01": [0, "shirt"]},
 	"jun": {"Top_01": [1, "shirt", "inner", "accent"], "Bottom_01": [0, "pants"],
 		"Shoes_01": [[4, "shoe", "sole", "", 0.018], [0, "sole"]]},
 	"som": {"Top_01": [2, "shirt", "panel", "pocket"], "Bottom_01": [0, "pants"],
@@ -87,22 +90,11 @@ const PART_NAMES: Array[String] = ["Body", "Top_01", "Bottom_01", "Shoes_01"]
 ## 원래 메시를 기억해 두는 메타 키 · 조각 노드 이름(1인칭 팔 first_person_arm.gd ARM_PARTS 도 이 이름을 본다).
 const BASE_META := &"character_base_mesh"
 const PARTS_NODE := "CharacterParts"
-## 모자를 쓰면 이 높이(m) 위의 헤어를 눌러 모자 속에 넣는다 = 승인 모델 모자 밑면(face_anchors.hat y 1.785).
-## 이보다 낮게 누르면 모자와 머리 사이가 떠 보인다(2026-11-27 1.73 → 1.785 로 고침). 옆·뒤 머리와 묶음머리는 그대로 보인다.
-const HAT_HAIR_LINE: float = 1.785
-const HAT_HAIR_SQUASH: float = 0.35
-## 모자 속으로 넣을 때 머리를 이 반지름(m, 머리 가운데 기준) 안으로 모은다.
-const HAT_HAIR_RADIUS: float = 0.135
-const HEAD_CENTER := Vector2(0.0, -0.055)
-## 모자 밑 머리를 부풀리는 띠(m): x 에서 시작해 y 에서 다 부푼다(_under_hat).
-const HAT_FIT_BAND := Vector2(1.72, 1.765)
-## 승인 모델(옛 곱슬머리 포함) 머리 바깥선 — 높이 → (가로 반지름, 앞뒤 반지름, 앞뒤 가운데 z). mesh 실측(2026-11-27).
-const HAT_FIT_OUTLINE: Array[Vector4] = [
-	Vector4(1.700, 0.156, 0.170, -0.075),
-	Vector4(1.730, 0.140, 0.157, -0.083),
-	Vector4(1.760, 0.117, 0.140, -0.085),
-	Vector4(1.785, 0.105, 0.118, -0.0925),
-]
+## 모자를 쓰면 이마선(outfit_head.gd hat_level) 위의 헤어를 모자 속으로 모은다(_under_hat).
+## 테 밑 이만큼(m) 아래부터 서서히 모으고, 모자 속에서는 위로 갈수록 HAT_HAIR_TOP 배까지 좁힌다. 높이는 HAT_HAIR_TALL 을 넘지 않는다.
+const HAT_HAIR_BAND: float = 0.032
+const HAT_HAIR_TOP: float = 0.66
+const HAT_HAIR_TALL: float = 0.088
 
 static var _data: LookData
 ## 만든 메시(키 "캐릭터/파츠/원본 메시 id" → ArrayMesh). 게임을 끌 때까지 남는다.
@@ -152,7 +144,7 @@ static func uses_doll(index: int, hair_index: int) -> bool:
 
 ## model(PlayerLook.character 로 만든 승인 캐릭터)에 캐릭터 index · 헤어 hair_index 를 입힌다. 이미 입은 것은 바꿔 끼운다.
 ##   hat_on  모자를 쓰는가(헤어 윗부분을 모자 속으로 눌러 넣는다)
-##   shirt   꾸미기 옷 색 번호(0 = 캐릭터 옷 그대로). 상의 색과 같은 색인 깃 조각도 같이 바꾼다.
+##   shirt_color   꾸미기 옷(player_outfit.gd shirt_look): null = 캐릭터 옷 그대로 · Color = 옷 색(같은 색인 깃 조각도 바꾼다) · 표 = 무늬 옷(outfit_shirts.gd).
 static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: Variant = null, hair_index: int = 0) -> void:
 	var id: String = id_at(index)
 	var hair: String = hair_id(index, hair_index)
@@ -171,13 +163,15 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 		if not instance.has_meta(BASE_META):
 			instance.set_meta(BASE_META, current.get_meta(PropGrip.SOURCE_META) if gripped else current)
 		var base: ArrayMesh = instance.get_meta(BASE_META)
-		# 기본 인형은 몸(머리)만 바꾸고 옷은 승인 옷 그대로.
+		# 기본 캐릭터는 몸(머리) · 바지 · 상의를 새 메시로, 신발은 승인 모델 그대로 쓴다.
 		var chosen: ArrayMesh = base
 		if doll and part_name == "Body" and _clean_body():
 			Joints.install(skeleton, instance)
-		if doll and part_name == "Bottom_01" and _clean_body():
+		if part_name == "Bottom_01" and (doll or id == "base") and _clean_body():
 			Joints.install_legs(skeleton, instance)
-		if doll and (id != "base" or part_name == "Body" or (part_name == "Bottom_01" and _clean_body())):
+		if id == "base" and ((part_name == "Top_01" and _own_top()) or (part_name == "Bottom_01" and _clean_body())):
+			chosen = part_mesh(id, part_name, base)
+		elif doll and (id != "base" or part_name == "Body"):
 			var bald: bool = part_name == "Body" and hair == "bald" and _data_resource().clean.has("balds")
 			chosen = part_mesh(id + BALD if bald else id, part_name, base)
 		elif part_name == "Body" and Shoulders.data() != null:
@@ -257,6 +251,12 @@ static func wear_hand(model: Node3D) -> void:
 		body.mesh = part_mesh("base", "Body", base)
 
 
+## 기본 캐릭터 상의도 새 자료(clean.tops.base)를 쓰는가(2026-12-24). 승인 상의 58,800면 → 1만 면: 모양은 같고 주름 · 큰 면을 구웠다.
+## 옷 무늬 셰이더(character_cloth.gdshader)를 쓰므로 무늬 셔츠도 입을 수 있다.
+static func _own_top() -> bool:
+	return _data_resource().clean.has("tops") and (_data_resource().clean.tops as Dictionary).has("base")
+
+
 ## 새 팔(보조 관절에 나눠 붙는 팔) 자료가 있는가.
 static func _clean_body() -> bool:
 	return _data_resource().clean.has("arms")
@@ -314,6 +314,10 @@ static func prewarm_step() -> bool:
 		for id: String in IDS.slice(1):
 			for part_name: String in _prewarm_base:
 				_prewarm_queue.append([id, part_name])
+		if _prewarm_base.has("Top_01") and _own_top():
+			_prewarm_queue.append(["base", "Top_01"])
+		if _prewarm_base.has("Bottom_01") and _clean_body():
+			_prewarm_queue.append(["base", "Bottom_01"])
 		# 기본 인형 = 기본 캐릭터 몸(머리만 인형) — 기본 캐릭터에 다른 헤어를 골랐을 때.
 		if _prewarm_base.has("Body"):
 			_prewarm_queue.append(["base", "Body"])
@@ -374,7 +378,7 @@ static func prewarm_step() -> bool:
 			return true
 		if job[0] == "shoulders":
 			var top: ArrayMesh = _prewarm_base["Top_01"]
-			if job[1] != "base":
+			if job[1] != "base" or _own_top():
 				top = part_mesh(job[1], "Top_01", top)
 			if not Shoulders.fits_top(top, job[1]) or Shoulders.is_fitted(top, job[1]):
 				continue
@@ -480,7 +484,7 @@ static func _assemble(key: String, part_name: String, base: ArrayMesh, surfaces:
 				material = _doll_head_material()
 			else:
 				material = _skin_material(id, surface, base.surface_get_material(surface))
-		elif id == "base":
+		elif id == "base" and part_name != "Top_01":
 			material = base.surface_get_material(surface)
 		else:
 			material = _cloth_material(id, part_name, surface)
@@ -760,7 +764,7 @@ static func _skin_material(id: String, surface: int, original: Material) -> Mate
 
 ## 옷: 체형을 같이 밀고, 쉬는 자세 좌표를 UV(x, y)·UV2(z, 면 번호)에 굽는다(character_cloth.gdshader 가 읽는다).
 static func _shape_cloth(id: String, part_name: String, surface: int, arrays: Array) -> void:
-	if _clean(id) and (id != "base" or part_name == "Bottom_01"):
+	if _clean(id) and (id != "base" or part_name == "Bottom_01" or (part_name == "Top_01" and _own_top())):
 		_clean_cloth(id, part_name, surface, arrays)
 		return
 	var verts: PackedVector3Array = _morph(id, part_name, arrays[Mesh.ARRAY_VERTEX])
@@ -1018,7 +1022,7 @@ static func _parts_mesh(id: String, hair: String, hat_on: bool, shirt_color: Var
 
 
 static func _parts_key(id: String, hair: String, hat_on: bool, shirt_color: Variant, skin: Skin) -> String:
-	var shirt_key: String = str(shirt_color) if shirt_color is Color else "-"
+	var shirt_key: String = str(shirt_color) if shirt_color is Color else (str(shirt_color.name) if shirt_color is Dictionary else "-")
 	return "parts/%s/%s/%s/%s/%s" % [id, hair, hat_on, shirt_key, _resource_key(skin)]
 
 
@@ -1095,12 +1099,19 @@ static func _clean_parts(id: String, hair: String, hat_on: bool, shirt_color: Va
 	var list: Array = (_data.clean.extras.get(id, []) as Array).duplicate()
 	if CLEAN_HAIR.has(hair):
 		list.append(_data.clean.hairs[CLEAN_HAIR[hair]])
-	for part: Dictionary in list:
+	for order in range(list.size()):
+		var part: Dictionary = list[order]
 		var is_hair: bool = not part.has("b")
 		var key: String = "hair" if is_hair else str(part.color)
 		var color := Color(str(look.get(key, HAIR_FIXED_COLORS.get(key, "ff00ff"))))
 		if key == "shirt" and shirt_color is Color:
 			color = shirt_color
+		elif shirt_color is Dictionary and not is_hair:
+			var dyed: Variant = Shirts.part_color(shirt_color, id, order)
+			if dyed is String:
+				continue
+			if dyed is Color:
+				color = dyed
 		var points: PackedVector3Array = part.v
 		if hat_on and is_hair:
 			points = _under_hat(points)
@@ -1135,52 +1146,26 @@ static func _parts_from_arrays(arrays: Array) -> ArrayMesh:
 	return mesh
 
 
-## 모자 밑으로 들어갈 머리:
-##   1) 모자 밑면 바로 아래 띠(1.72 ~ 1.785 m)는 승인 모델 옛 곱슬머리 바깥선(HAT_FIT_OUTLINE)에 맞춘다.
-##      모자 5종은 승인 모델 머리에 맞춰져 있어, 그보다 좁은 새 머리 위에서는 모자와 머리 사이가 떠 보였다(2026-11-27 v2) → 부풀린다.
-##      볼륨을 키운 헤어(2026-11-28 v4)는 바깥선보다 넓을 수 있다 → 모자 띠를 뚫지 않게 바깥선까지 좁힌다.
-##   2) HAT_HAIR_LINE 위는 낮게 누르고 머리 가운데로 모은다(모자 꼭대기를 뚫고 나오지 않게).
+## 모자 밑으로 들어갈 머리: 모자는 이마선에 비스듬히 걸친다(outfit_head.gd HAT_*). 그 면 위의 헤어는 모자 속 타원 안으로 모으고
+## 낮게 누른다. 면 아래의 옆 · 뒤 머리와 묶음머리는 그대로 보인다.
 static func _under_hat(points: PackedVector3Array) -> PackedVector3Array:
 	var result := points.duplicate()
 	for i in range(result.size()):
 		var p: Vector3 = result[i]
-		if p.y <= HAT_FIT_BAND.x:
+		var above: float = p.y - Head.hat_level(p.z)
+		if above <= -HAT_HAIR_BAND:
 			continue
-		var outline: Vector3 = _hat_outline(minf(p.y, HAT_HAIR_LINE))
-		var ex: float = p.x / outline.x
-		var ez: float = (p.z - outline.z) / outline.y
-		var e: float = sqrt(ex * ex + ez * ez)
-		if e > 0.05:
-			var grow: float = lerpf(1.0, 1.0 / e, smoothstep(HAT_FIT_BAND.x, HAT_FIT_BAND.y, p.y))
-			p.x *= grow
-			p.z = outline.z + (p.z - outline.z) * grow
-		var above: float = p.y - HAT_HAIR_LINE
-		if above <= 0.0:
-			result[i] = p
-			continue
-		p.y = HAT_HAIR_LINE + above * HAT_HAIR_SQUASH
-		var flat := Vector2(p.x, p.z) - HEAD_CENTER
+		var flat := Vector2(p.x / Head.HAT_RADII.x, (p.z - Head.HAT_Z) / Head.HAT_RADII.y)
 		var reach: float = flat.length()
-		var limit: float = lerpf(reach, minf(reach, HAT_HAIR_RADIUS), smoothstep(0.0, 0.02, above))
-		if reach > 0.0001:
-			flat = flat * (limit / reach)
-		p.x = HEAD_CENTER.x + flat.x
-		p.z = HEAD_CENTER.y + flat.y
+		var limit: float = lerpf(0.985, HAT_HAIR_TOP, clampf(above / HAT_HAIR_TALL, 0.0, 1.0))
+		if reach > limit:
+			flat *= lerpf(reach, limit, smoothstep(-HAT_HAIR_BAND, -0.004, above)) / reach
+		p.x = flat.x * Head.HAT_RADII.x
+		p.z = Head.HAT_Z + flat.y * Head.HAT_RADII.y
+		if above > 0.0:
+			p.y += HAT_HAIR_TALL * (1.0 - exp(-above / HAT_HAIR_TALL)) - above
 		result[i] = p
 	return result
-
-
-## 높이 y 의 승인 모델 머리 바깥선(HAT_FIT_OUTLINE 사이를 직선으로 잇는다) → (가로 반지름, 앞뒤 반지름, 가운데 z).
-static func _hat_outline(y: float) -> Vector3:
-	var rows: Array[Vector4] = HAT_FIT_OUTLINE
-	if y <= rows[0].x:
-		return Vector3(rows[0].y, rows[0].z, rows[0].w)
-	for k in range(1, rows.size()):
-		if y <= rows[k].x:
-			var t: float = (y - rows[k - 1].x) / (rows[k].x - rows[k - 1].x)
-			var a: Vector4 = rows[k - 1].lerp(rows[k], t)
-			return Vector3(a.y, a.z, a.w)
-	return Vector3(rows[-1].y, rows[-1].z, rows[-1].w)
 
 
 static func _parts_shared_material() -> StandardMaterial3D:

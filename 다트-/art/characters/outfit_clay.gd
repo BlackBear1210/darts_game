@@ -2,10 +2,16 @@ extends RefCounted
 ## [부품] 꾸미기 소품을 빚는 점토(outfit_extras.gd 가 쓴다). 디자인 담당 소유.
 ## 조각을 여러 개 더한 뒤 commit() 하면 **메시 하나**가 된다(색은 정점에 — 소품 하나에 드로우콜 1~2개).
 ## 마감: MATTE 무광 점토 · SHINY 금속·비닐 · GLOW 스스로 빛남 · GLASS 반투명.
+## [각] 2026-12-24 사용자 "디자인이 로우폴리라 모자·다트·병 같은 소품은 살짝 각이 살아 있어야 아기자기하다":
+##   commit() 이 삼각형마다 제 면의 법선을 준다(FACET 만큼, 나머지는 매끈한 법선) → 면이 보이되 접힌 종이처럼 날카롭지 않다.
+##   면이 너무 잘면 각이 안 보인다 → 공·관·돌림체의 기본 면 수도 줄였다. 큰 면은 rings() 로 직접 짠다.
 
 const RoundKit = preload("res://art/pub/round_kit.gd")
 
 enum { MATTE, SHINY, GLOW, GLASS, METAL }
+
+## 면 법선을 섞는 정도(0 = 매끈 · 1 = 완전히 꺾인 면).
+const FACET: float = 0.86
 
 static var _materials: Dictionary = {}
 static var _unit_balls: Dictionary = {}
@@ -49,13 +55,13 @@ func add(mesh: Mesh, at: Transform3D, color: Color, finish: int = MATTE) -> void
 func ball(center: Vector3, radii: Vector3, color: Color, finish: int = MATTE, turn: Basis = Basis.IDENTITY) -> void:
 	# 작은 알은 면을 줄인다(목걸이 구슬·꽃잎이 수십 개라 그대로면 삼각형이 3만 개를 넘는다).
 	var size: float = maxf(radii.x, maxf(radii.y, radii.z))
-	var sides: int = 8 if size < 0.016 else (12 if size < 0.04 else 16)
+	var sides: int = 6 if size < 0.016 else (8 if size < 0.04 else 10)
 	if not _unit_balls.has(sides):
 		_unit_balls[sides] = RoundKit.sphere_mesh(1.0, sides)
 	add(_unit_balls[sides], Transform3D(turn * Basis.from_scale(radii), center), color, finish)
 
 
-func lathe(profile: PackedVector2Array, at: Transform3D, color: Color, finish: int = MATTE, segments: int = 24) -> void:
+func lathe(profile: PackedVector2Array, at: Transform3D, color: Color, finish: int = MATTE, segments: int = 14) -> void:
 	add(RoundKit.lathe_mesh(profile, segments), at, color, finish)
 
 
@@ -70,7 +76,7 @@ func rod(a: Vector3, b: Vector3, radius: float, color: Color, finish: int = MATT
 
 ## 점들을 따라가는 관. radii = 점마다 반지름(하나면 모두 같다) · flat = 단면 (옆, 위) 비율 · up = 단면의 위쪽.
 ## closed = 고리. paint 가 있으면 paint.call(점 번호, 단면 각도) 가 색이다. round_ends = 끝을 둥글게 닫는다.
-func tube(points: PackedVector3Array, radii: Array, color: Color, finish: int = MATTE, closed: bool = false, sides: int = 12,
+func tube(points: PackedVector3Array, radii: Array, color: Color, finish: int = MATTE, closed: bool = false, sides: int = 8,
 		flat: Vector2 = Vector2.ONE, up: Vector3 = Vector3.UP, paint: Callable = Callable()) -> void:
 	var count: int = points.size()
 	var rings: Array = []
@@ -150,10 +156,49 @@ func sheet(rows: Array, color: Color, finish: int = MATTE) -> void:
 	_append(verts, normals, colors, order, finish)
 
 
+## 고리들을 이은 껍데기(모자·수염처럼 면을 하나하나 정하는 모양). rows = 같은 개수의 점 고리들.
+## 아래 고리에서 위 고리로 · 고리는 위에서 볼 때 앞(−Z) → 오른쪽(+X) → 뒤 차례로 준다(그러면 바깥이 앞면이다).
+## tints = 고리 사이 띠마다 밝기 배율(비우면 모두 1). close = 마지막 고리를 가운데 점으로 막는다.
+func rings(rows: Array, color: Color, finish: int = MATTE, close: bool = true, tints: Array = [], open_loop: bool = false) -> void:
+	var count: int = (rows[0] as PackedVector3Array).size()
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var order := PackedInt32Array()
+	for r in range(rows.size() - 1):
+		var tone: float = float(tints[r % tints.size()]) if not tints.is_empty() else 1.0
+		var shade := Color(color.r * tone, color.g * tone, color.b * tone, color.a)
+		for k in range(count - 1 if open_loop else count):
+			var l: int = (k + 1) % count
+			_facet(verts, normals, colors, order, rows[r][k], rows[r][l], rows[r + 1][l], shade)
+			_facet(verts, normals, colors, order, rows[r][k], rows[r + 1][l], rows[r + 1][k], shade)
+	if close:
+		var last: PackedVector3Array = rows[rows.size() - 1]
+		var middle := Vector3.ZERO
+		for p: Vector3 in last:
+			middle += p / count
+		for k in range(count):
+			_facet(verts, normals, colors, order, last[k], last[(k + 1) % count], middle, color)
+	_append(verts, normals, colors, order, finish)
+
+
+## 삼각형 하나(a → b → c 를 바깥에서 볼 때 시계 방향 = Godot 앞면). 법선 = 제 면.
+func _facet(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, order: PackedInt32Array, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
+	var out: Vector3 = (c - a).cross(b - a)
+	if out.length_squared() < 1e-14:
+		return
+	out = out.normalized()
+	for p: Vector3 in [a, b, c]:
+		order.append(verts.size())
+		verts.append(p)
+		normals.append(out)
+		colors.append(color)
+
+
 func commit() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	for finish: int in _parts:
-		var part: Array = _parts[finish]
+		var part: Array = _parts[finish] if finish == GLOW else _faceted(_parts[finish])
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = part[0]
@@ -163,6 +208,37 @@ func commit() -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _material(finish))
 	return mesh
+
+
+## 삼각형마다 점을 따로 두고 법선을 제 면 쪽으로 돌린다(FACET).
+static func _faceted(part: Array) -> Array:
+	var verts: PackedVector3Array = part[0]
+	var normals: PackedVector3Array = part[1]
+	var colors: PackedColorArray = part[2]
+	var order: PackedInt32Array = part[3]
+	var points := PackedVector3Array()
+	var facing := PackedVector3Array()
+	var tints := PackedColorArray()
+	var index := PackedInt32Array()
+	for t in range(0, order.size(), 3):
+		var a: Vector3 = verts[order[t]]
+		var b: Vector3 = verts[order[t + 1]]
+		var c: Vector3 = verts[order[t + 2]]
+		var out: Vector3 = (c - a).cross(b - a)
+		if out.length_squared() < 1e-16:
+			continue
+		out = out.normalized()
+		# 면마다 한 색: 줄무늬가 번지지 않고 또렷하게 끊긴다.
+		var tint: Color = colors[mini(order[t], mini(order[t + 1], order[t + 2]))]
+		for e in range(3):
+			var i: int = order[t + e]
+			# 매끈한 법선이 반대쪽을 보는 면(얇은 판 모서리)은 제 면만 쓴다.
+			var soft: Vector3 = normals[i] if normals[i].dot(out) > 0.0 else out
+			index.append(points.size())
+			points.append(verts[i])
+			facing.append(soft.lerp(out, FACET).normalized())
+			tints.append(tint)
+	return [points, facing, tints, index]
 
 
 func _append(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, order: PackedInt32Array, finish: int) -> void:
