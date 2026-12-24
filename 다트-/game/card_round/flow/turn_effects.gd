@@ -120,16 +120,6 @@ func restore() -> void:
 	_ctx.debuff.drowsy = false
 
 
-## 가림판 켜기/끄기: 다트 머신이 있으면 롤 셔터를 옆에서 밀어 닫고(촤라락), 없으면 예비 판자를 보인다.
-func _show_cover(closed: bool) -> void:
-	var machine: Node = _ctx.table.machine if _ctx.table != null else null
-	if machine != null:
-		machine.call("slide_shutter", closed)
-		_cover.visible = false
-	else:
-		_cover.visible = closed
-
-
 ## 사람을 맞힌 벌: thrower 의 차례가 끝날 때까지 취기·마우스·난시 중 하나(같은 확률, 내 화면일 때 보인다) + 목소리 변조.
 ## 2026-10-28 피드백: 예전 "화면 흐림"은 너무 뿌옇다 → 셋 중 무작위. 고른 벌 이름을 돌려준다(알림 글에 쓴다).
 func penalize(thrower: int) -> String:

@@ -17,7 +17,6 @@ extends CanvasLayer
 ##   화면 가장자리가 살짝 어두워진다 → 다트판과 머신 표시창만 또렷하게 남는다. 손을 떼면 다시 돌아온다(_update_focus).
 ## 글자 크기·색·카드 모양은 ui/lounge_style.gd 한 곳에서 온다. 모듈(score_list · kill_feed · round_banner)은 씬 없이 .new() 로 붙는다.
 const Style = preload("res://ui/lounge_style.gd")
-const ScoreList = preload("res://ui/score_list.gd")
 const KillFeed = preload("res://ui/kill_feed.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
@@ -36,6 +35,8 @@ const CardAlert = preload("res://ui/card_alert.gd")
 const DartFormula = preload("res://ui/dart_formula.gd")
 const MatchRoster = preload("res://ui/match_roster.gd")
 const TurnHud = preload("res://ui/turn_hud.gd")
+const TextWarmup = preload("res://ui/text_warmup.gd")
+const ResultPanel = preload("res://ui/result_panel.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 const CardAim = preload("res://ui/card_aim.gd")
 ## 조준점 아래 "좌클릭 → 민수 · 우클릭 → 나" 줄의 자리: 화면 가운데에서 아래로(px).
@@ -90,6 +91,7 @@ var _phase_detail: Label
 var _roster: MatchRoster
 ## [2026-12-17 고친 뒤] 경기 중 점수 목록 · 차례 알림 · 카드 날리기(ui/turn_hud.gd).
 var _turns: TurnHud
+var _text_warmup: TextWarmup
 var _effect_icons: EffectIcons
 var _alert: CardAlert
 var _formula: DartFormula
@@ -124,18 +126,7 @@ var _card_use: Label
 const Reticle = preload("res://ui/aim_reticle.gd")
 var _reticle: Reticle
 var _charge: ProgressBar
-var _result: PanelContainer
-var _result_rows: VBoxContainer
-## 결과 패널의 토큰 줄(2026-11-23).
-var _result_tokens: Label
-var _result_buttons: HBoxContainer
-## 결과판 아래 한 줄(손님 = 기다리는 중 · 방장 = 나가면 어떻게 되는지)과 단추들. 방장은 나가기를 누르면 한 번 더 묻는다.
-var _result_note: Label
-var _result_again: Button
-var _result_leave: Button
-var _result_cancel: Button
-var _leave_asked: bool = false
-var _result_key: String = ""
+var _result: ResultPanel
 var _overlay: Control
 var _time: float = 0.0
 ## 조준 집중 정도(0 = 평소, 1 = 충전 중). 손 부채(game.gd)도 이 값을 읽어 아래로 비켜 준다.
@@ -211,6 +202,9 @@ func _ready() -> void:
 	_turns.name = "TurnHud"
 	_turns.game = game
 	_root.add_child(_turns)
+	_text_warmup = TextWarmup.new()
+	_text_warmup.name = "TextWarmup"
+	_root.add_child(_text_warmup)
 	_build_room_corner()
 	_build_bottom()
 	_build_turn_popup()
@@ -219,7 +213,9 @@ func _ready() -> void:
 	_choice_picker.name = "ChoicePicker"
 	_choice_picker.visible = false
 	_root.add_child(_choice_picker)
-	_build_result()
+	_result = ResultPanel.new()
+	_result.game = game
+	_root.add_child(_result)
 
 
 # ─────────────────────────────── 만들기 ───────────────────────────────
@@ -514,59 +510,6 @@ func _build_turn_popup() -> void:
 	_turn_popup_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
-func _build_result() -> void:
-	_result = PanelContainer.new()
-	_result.add_theme_stylebox_override("panel", Style.card(Style.PANEL, Style.INK, Vector2(0, 10), 4, 22, 28))
-	_result.custom_minimum_size = Vector2(560, 0)
-	_root.add_child(_result)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	_result.add_child(column)
-	var title := Style.heading(column, "경기 종료", 46, Style.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var sub := Style.label(column, "좋은 한 판이었어요!", 18, Style.MUTED)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_rows = VBoxContainer.new()
-	_result_rows.add_theme_constant_override("separation", 8)
-	column.add_child(_result_rows)
-	# 토큰 정산(2026-11-23). 순위 줄 아래에 내 잔액과 이번 판 변화를 적는다.
-	_result_tokens = Style.heading(column, "", 24, Style.GOLD)
-	_result_tokens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_note = Style.label(column, "", 20, Style.CREAM)
-	_result_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_buttons = HBoxContainer.new()
-	_result_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	_result_buttons.add_theme_constant_override("separation", 14)
-	column.add_child(_result_buttons)
-	_result_again = Style.button(_result_buttons, "한 판 더  →", func() -> void: game.controller.restart())
-	_result_leave = Style.secondary(_result_buttons, "방 나가기", _leave_from_result)
-	_result_cancel = Style.secondary(_result_buttons, "취소", func() -> void: _leave_asked = false)
-
-
-## 결과판의 나가기. 방장이 나가면 방이 닫혀 모두 튕기므로 다른 사람이 있을 때는 한 번 묻고 나간다(2026-12-24).
-func _leave_from_result() -> void:
-	if _closes_room() and not _leave_asked:
-		_leave_asked = true
-		return
-	game.session.leave_room()
-
-
-## 지금 나가면 다른 사람까지 모두 나가게 되는가(내가 방을 연 컴퓨터이고 나 말고 사람이 더 있다).
-func _closes_room() -> bool:
-	return game.session.is_host() and game.session.human_count() > 1
-
-
-func _update_result_buttons(finished: bool) -> void:
-	var host: bool = game.session.is_room_host()
-	# 결과판을 벗어났거나 그사이 손님이 모두 나갔으면 묻던 것을 거둔다.
-	_leave_asked = _leave_asked and finished and _closes_room()
-	_result_again.visible = host and not _leave_asked
-	_result_cancel.visible = _leave_asked
-	_result_leave.text = "나가기" if _leave_asked else "방 나가기"
-	_result_note.visible = _leave_asked or not host
-	_result_note.text = "나가면 방이 닫히고 모두 나가게 돼요" if _leave_asked else "방장이 다음 판을 고르는 중이에요"
-
-
 # ─────────────────────────────── 매 프레임 ───────────────────────────────
 
 func _process(delta: float) -> void:
@@ -642,10 +585,7 @@ func _process(delta: float) -> void:
 	_ready_box.position = Vector2((width - _ready_box.size.x) / 2, height - 170)
 	_hint_toast.visible = _time < _hint_toast_until
 	_hint_toast.position = Vector2((width - _hint_toast.size.x) / 2, height - 92)
-	_result.visible = finished
-	if finished: _update_result()
-	_result.position = (Vector2(width, height) - _result.size) / 2
-	_update_result_buttons(finished)
+	_result.refresh(finished, Vector2(width, height))
 	# 충전 막대: 조준점 바로 아래.
 	var charge: float = -1.0
 	if game.throw_input.charging: charge = game.throw_input.timing
@@ -968,10 +908,15 @@ func _update_prompt() -> void:
 	_prompt_box.visible = stunned or (Preferences.show_key_hints and not pairs.is_empty() and _time >= _hint_toast_until)
 	if key == _prompt_key: return
 	_prompt_key = key
-	for child in _prompt_box.get_children():
-		child.queue_free()
-	for pair in pairs:
-		_prompt_box.add_child(_key_chip(str(pair[0]), str(pair[1])))
+	# 안내가 바뀔 때마다 글자 부품을 새로 만들면 한 번에 5ms 가 든다 → 만들어 둔 칩의 글만 바꾼다.
+	while _prompt_box.get_child_count() < pairs.size():
+		_prompt_box.add_child(_key_chip("", ""))
+	for index in range(_prompt_box.get_child_count()):
+		var chip := _prompt_box.get_child(index) as Control
+		chip.visible = index < pairs.size()
+		if chip.visible:
+			(chip.get_child(0) as Label).text = str(pairs[index][0])
+			(chip.get_child(1) as Label).text = str(pairs[index][1])
 
 
 ## 차례가 바뀌면 크게 알린다. 차례마다 한 번, TURN_POPUP_SECONDS 동안 커졌다가 사라진다.
@@ -1022,40 +967,12 @@ func _update_ready(room: RoomState, waiting: bool) -> void:
 	var joined := ",".join(key)
 	if joined == _ready_key: return
 	_ready_key = joined
+	for player in room.players: _text_warmup.add_name(player.display_name)
 	for child in _ready_box.get_children():
 		child.queue_free()
 	# 준비 현황: 바탕 없이 글자만(준비 = 청록 ✓, 아직 = 크림 ○).
 	for player in room.players:
 		Style.hud_label(_ready_box, ("✓ " if player.is_ready else "○ ") + player.display_name, 19, Style.MINT if player.is_ready else Style.CREAM)
-
-
-func _update_result() -> void:
-	var state: MatchState = game.controller.state
-	var rows: Array[Dictionary] = state.ranking()
-	var key := PackedStringArray()
-	for row: Dictionary in rows:
-		var each: MatchPlayer = row.player
-		key.append("%s|%.1f|%d|%d" % [each.display_name, each.score, each.punish_hits, each.punish_tokens])
-	key.append("%d|%d" % [PlayerWallet.tokens, game.token_change])
-	var joined := ",".join(key)
-	if joined == _result_key: return
-	_result_key = joined
-	for child in _result_rows.get_children():
-		child.queue_free()
-	for row: Dictionary in rows:
-		var rank: int = row.rank
-		var player: MatchPlayer = row.player
-		var line: HBoxContainer = ScoreList.row(player, rank == 1, player.peer_id == game.controller.local_peer_id, "%d위" % rank, 44.0)
-		# 토큰(2026-11-23): 점수 오른쪽에 이번 판 변화. 벌칙에 묶였던 사람은 맞은 횟수도 같이 적는다.
-		var change: int = PlayerWallet.match_reward(rank, player.peer_id == state.punished_id(), player.punish_tokens)
-		var text: String = "%+d토큰" % change
-		if player.peer_id == state.punish_target:
-			text = "벌칙 %d대(머리 %d)  %+d토큰" % [player.punish_hits, player.punish_heads, change]
-		var tag := Style.hud_label(line, text, 19, Style.PINK if change < 0 else Style.MINT)
-		tag.custom_minimum_size.x = 150
-		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_result_rows.add_child(line)
-	_result_tokens.text = "내 토큰 %d개  (이번 판 %+d)" % [PlayerWallet.tokens, game.token_change]
 
 
 # ─────────────────────────────── 장난 효과 덮개 ───────────────────────────────

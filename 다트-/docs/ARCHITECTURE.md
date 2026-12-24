@@ -8,6 +8,7 @@
 | 영역 | 현재 책임 |
 | --- | --- |
 | `app/boot.tscn`, `boot.gd` | 켜면 가장 먼저 뜨는 가벼운 장면(2026-12-21). 로딩창을 띄우고 `main.tscn` 을 뒤에서 읽어 `/root/Main` 으로 붙인 뒤 사라진다. 전용 서버·헤드리스는 바로 읽는다. 여기에 `preload` 를 더하지 않는다 |
+| `app/quick_exit.gd` | 끌 때 장면을 닫고 접속을 끊은 뒤 엔진의 마지막 청소 없이 바로 끝낸다(2026-12-24, Godot 4.6.3 버그 때문). 끌 때 할 일은 `_exit_tree` 에 넣는다 |
 | `app/main.tscn`, `main.gd` | 지속 연결과 로비/3D 대기실/경기/HUD 조립, 명시적 개발 실행 |
 | `network/network_session.gd` | ENet 방 생성·참가·거부 사유·로딩 장벽, 실제 발신자 ID가 붙은 메시지 전달 |
 | `lobby/room_state.gd`, `room_player.gd` | 최대 4인 자리/준비/로딩, 사람·봇 공개 신원 |
@@ -55,7 +56,7 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/match/floor_mines.gd`(2026-12-20): 바닥 지뢰 카드 하나에 필요한 것 전부 — 심을 자리 찾기 · [방장] 밟았는지 보기와 날려 보내기 · 모든 화면의 지뢰/폭발/그을음 · 내 화면의 자리 표시. `CardWorld` 의 자식이고, 깔린 지뢰는 `MatchState.mines`(스냅샷)에 있어 늦게 들어온 사람에게도 보인다.
 - `game/lounge/lounge_world.gd`: 모니터·주크박스·소품과 테마. 방장만 물체 소유권/거리/요청 제한/병 궤적/적중/취기·스턴을 갱신한다. 시계는 남은 시간으로 보내 서로 다른 PC의 단조 시계 차이를 피한다. 과거 match_id 이벤트는 무시한다.
 - `game/lounge/youtube_bridge.gd`, `youtube_player.html`: 외부 브라우저 공식 임베드. 루프백에 /player·/state 읽기 전용 경로만 제공하고 헤더 크기·시간·동시 요청 수를 제한한다. 영상·전원·볼륨을 전달하고 파일/명령 실행 엔드포인트는 제공하지 않는다.
-- `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다.
+- `ui/lounge_hud.gd`: 짧은 효과 피드·준비 인원·카드 키·상호작용·공동 순위. 기존 `GameHUD`는 legacy 예시/서버 검증 경로에 남긴다. 경기 결과판은 `ui/result_panel.gd`(2026-12-24 분리), 큰 글자 미리 새기기는 `ui/text_warmup.gd`.
 - 점수는 경기 중 화면에 겹쳐 그리지 않는다(2026-11-27). 화면 왼쪽 위는 라운지·경기 모두 이름 목록(`ui/match_roster.gd`, 2026-12-03)이고 `ui/score_list.gd`는 경기 결과 창 줄(`ScoreList.row`)에만 쓴다. 점수는 과녁 벽 점수판(`game/table/score_wall.gd`)이 맡는다.
 - `ui/round_banner.gd`: 화면 위 가운데 라운드 점(◆)·남은 초(내 차례 = 크게, 아니면 점 옆 작게)·단계가 바뀔 때 가운데 판. `MatchState` 를 읽기만 한다. 차례·남은 다트는 다트 머신 LED·다트 창이 맡는다(2026-12-03 HUD 시안).
 - `ui/match_roster.gd`(2026-12-03): 왼쪽 위 이름 목록 — 라운지(던지는 사람 없음)·경기 공통(자리 기호 + 이름, 던지는 사람 금색, 내 이름 옆 "나"). 점수는 넣지 않는다.
@@ -275,3 +276,5 @@ TextureRect와 안내 Label은 마우스 입력을 무시하고 SubViewport.gui_
 - `character_seat_pose.gd`: 앉은 다리·윗몸·손. `CharacterPoseLayer.seat_pose` 로 불린다. 발 높이는 `RoomKit.SEATED_SOLE_DROP`(0.319m)과 같다.
 - `outfit_extras.gd` + `outfit_clay.gd`: 꾸미기 소품 31개. 입은 메시의 바깥선을 재서 얹고 소품 하나 = 메시 하나. 칸 `ears·neck·waist·back` 이 새로 생겼다.
 - 삼각형(몸 전체): 준 95,326 · 솜 101,044 · 온 98,538.
+- **목과 옷(2026-12-24)**: 목에 붙는 밴드 조각이 네 캐릭터 모두에 있다(`clean.extras`, 기본 캐릭터는 이 조각 하나만). 기본 캐릭터의 목은 `_soften` 이 밑동 자리(`clean.neck_tuck`)와 뼈 무게(`clean.neck_weights`)를 바꿔 끼운다. 정점 수가 다른 모델이면 아무것도 바꾸지 않는다.
+- **꺾인 모서리(2026-12-25)**: 코와 아랫입술의 모서리는 면마다 점을 따로 갖는다(같이 쓰면 빛이 옆 면으로 번져 톱니처럼 보인다). 준 · 솜 · 온은 `clean.heads` · `clean.balds` 안에 이미 나뉘어 있고, 기본 캐릭터는 `_split_edges` 가 `clean.edge_split` 표를 보고 맨 뒤에 점을 붙인다. 붙인 뒤의 점 개수가 `approved_head_parts.res` 와 같아야 눈꺼풀과 표정이 붙는다.

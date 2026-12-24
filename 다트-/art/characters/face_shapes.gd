@@ -56,6 +56,10 @@ const OPEN: float = 0.026
 const OPEN_IN: float = 0.0085
 const SMILE: float = 0.0115
 const MOUTH_HALF: float = 0.043
+## 승인 모델은 머리와 목이 다른 면이고 턱 밑에서 맞닿는다. 벌릴 때 턱은 그 테두리 앞에서부터 이 길이(m)에 걸쳐 내려간다.
+## 테두리 깊이(−z) [가운데, 옆]. 테두리까지 같이 내리면 목은 그대로라 턱 밑이 최대 16mm 벌어졌다(2026-12-24).
+const JAW_RIM := Vector2(0.121, 0.143)
+const JAW_RAMP: float = 0.062
 ## 입 띠를 재는 가로 칸 [한 칸 폭(m), 한쪽 칸 수].
 const SLOT: float = 0.002
 const SLOTS: int = 22
@@ -248,7 +252,7 @@ static func shapes(arrays: Array, keys: PackedByteArray) -> Array[Array]:
 				var inner: float = 1.0 - smoothstep(0.028, 0.100, ax)
 				moved[Shape.BROW_UP][i] += Vector3(0.0, BROW_UP * (0.80 + 0.20 * sin(PI * clampf((ax - 0.028) / 0.072, 0.0, 1.0))), 0.0015) * pull
 				moved[Shape.BROW_ANGRY][i] += Vector3(-0.004 * inner * side, (-BROW_ANGRY.x * inner + BROW_ANGRY.y * (1.0 - inner)) * (BROW_DOWN if welded else 1.0), 0.0) * pull
-	_mouth(rest, keys, moved[Shape.OPEN], moved[Shape.SMILE])
+	_mouth(rest, keys, moved[Shape.OPEN], moved[Shape.SMILE], welded)
 	var out: Array[Array] = []
 	for i in range(NAMES.size()):
 		var shape: Array = []
@@ -295,7 +299,7 @@ static func _fill_gaps(line: PackedVector2Array) -> PackedVector2Array:
 	return line
 
 
-static func _mouth(rest: PackedVector3Array, keys: PackedByteArray, open: PackedVector3Array, smile: PackedVector3Array) -> void:
+static func _mouth(rest: PackedVector3Array, keys: PackedByteArray, open: PackedVector3Array, smile: PackedVector3Array, welded: bool) -> void:
 	var line: PackedVector2Array = _mouth_line(rest, keys)
 	for i in range(keys.size()):
 		var p: Vector3 = rest[i]
@@ -307,6 +311,7 @@ static func _mouth(rest: PackedVector3Array, keys: PackedByteArray, open: Packed
 		var here: Vector2 = line[int(at)].lerp(line[mini(int(at) + 1, SLOTS * 2)], at - int(at))
 		var middle: float = (here.x + here.y) * 0.5
 		var part: int = keys[i]
+		var rim: float = lerpf(JAW_RIM.x, JAW_RIM.y, smoothstep(0.034, 0.060, ax))
 		# 벌리기: 입 띠의 아래 줄과 그 밑(아랫입술 · 턱)이 내려가고 윗입술은 조금 올라간다. 입꼬리는 가운데로 모인다.
 		var wide: float = maxf(0.0, 1.0 - pow(ax / MOUTH_HALF, 2.0))
 		var under: float = 0.0
@@ -315,7 +320,8 @@ static func _mouth(rest: PackedVector3Array, keys: PackedByteArray, open: Packed
 			under = wide * clampf((here.y - p.y) / maxf(here.y - here.x, 0.0005), 0.0, 1.0)
 			over = wide - under
 		elif part == Part.LIP_LOW or (part == Part.SKIN and p.y < middle):
-			var chin: float = smoothstep(1.300, 1.350, p.y) * smoothstep(0.050, 0.115, -p.z)
+			var chin: float = smoothstep(1.300, 1.350, p.y)
+			chin *= smoothstep(rim, rim + JAW_RAMP, -p.z) if welded else smoothstep(0.050, 0.115, -p.z)
 			var near: float = 1.0 - smoothstep(0.0, 0.055, middle - p.y)
 			under = lerpf(0.62 * (1.0 - smoothstep(0.035, 0.115, ax)), wide, near) * chin
 		else:
@@ -323,6 +329,8 @@ static func _mouth(rest: PackedVector3Array, keys: PackedByteArray, open: Packed
 		open[i].y += -OPEN * under + OPEN * 0.13 * over
 		open[i].z += OPEN * 0.16 * under
 		var corner: float = exp(-(pow((ax - MOUTH_HALF) / 0.021, 2.0) + pow((p.y - middle) / 0.024, 2.0)))
+		if welded:
+			corner *= smoothstep(rim, rim + JAW_RAMP * 0.5, -p.z)
 		open[i].x -= OPEN_IN * side * corner
 		open[i].z -= OPEN_IN * 0.55 * corner
 		# 웃기: 입꼬리가 위 · 바깥으로, 볼이 조금 부푼다. 가운데는 살짝 내려가 곡선이 된다.

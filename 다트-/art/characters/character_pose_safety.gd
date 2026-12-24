@@ -193,16 +193,30 @@ func _bounds(model:Node3D,bone:int,part:String="Body") -> Array:
 	return _bounds_cache[key].get(bone,[])
 
 func _measure(mesh:Mesh,skin:Skin) -> Dictionary:
+	return boxes_of(_surfaces(mesh),bind_table(_rig,skin))
+
+static func _surfaces(mesh:Mesh) -> Array:
+	var surfaces:Array=[]
+	for surface in range(mesh.get_surface_count()):surfaces.append(mesh.surface_get_arrays(surface))
+	return surfaces
+
+## 스킨 번호마다 [뼈 번호(보조 관절은 주인 뼈), 그 뼈 쉬는 자세의 역행렬]. 메인 스레드에서 한 번 만들고 일꾼 스레드는 읽기만 한다.
+static func bind_table(rig:Skeleton3D,skin:Skin) -> Array:
 	var owners:=PackedInt32Array()
 	var inverses:Dictionary={}
+	for i in range(skin.get_bind_count()):
+		var bone:int=rig.find_bone(Joints.owner_of(str(skin.get_bind_name(i))))
+		owners.append(bone)
+		if bone>=0:inverses[bone]=rig.get_bone_global_rest(bone).affine_inverse()
+	return [owners,inverses]
+
+## 뼈마다 따라 움직이는 면을 감싸는 상자의 점 12개. 배열만 다룬다(스레드에서 불러도 된다).
+static func boxes_of(surfaces:Array,table:Array) -> Dictionary:
+	var owners:PackedInt32Array=table[0]
+	var inverses:Dictionary=table[1]
 	var lower:Dictionary={}
 	var upper:Dictionary={}
-	for i in range(skin.get_bind_count()):
-		var bone:int=_rig.find_bone(Joints.owner_of(str(skin.get_bind_name(i))))
-		owners.append(bone)
-		if bone>=0:inverses[bone]=_rig.get_bone_global_rest(bone).affine_inverse()
-	for surface in range(mesh.get_surface_count()):
-		var a:Array=mesh.surface_get_arrays(surface)
+	for a:Array in surfaces:
 		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var ids:PackedInt32Array=a[Mesh.ARRAY_BONES]
 		var weights:PackedFloat32Array=a[Mesh.ARRAY_WEIGHTS]
@@ -227,40 +241,56 @@ func _measure(mesh:Mesh,skin:Skin) -> Dictionary:
 		boxes[bone]=points
 	return boxes
 
+## [2026-12-24 렉] 캐릭터 메시를 미리 만들 때(character_looks.gd 일꾼 스레드) 함께 잰 값을 적어 둔다.
+## 안 적어 두면 그 차림이 처음 쓰러지는 순간 몸 메시를 그래픽카드에서 되읽어 재느라 사람마다 화면이 35~50ms 멈췄다.
+static func keep_boxes(mesh:Mesh,boxes:Dictionary) -> void:
+	if not boxes.is_empty() and not _bounds_cache.has(mesh.get_instance_id()):_bounds_cache[mesh.get_instance_id()]=boxes
+
 ## 신발에서 이 뼈를 따라 움직이는 점들 가운데 바깥쪽 점(사방 26방향으로 가장 먼 점)만 추린다 — 어떻게 누워도 가장 낮은 점이 이 안에 있다.
 func _outline(model:Node3D,bone:int) -> PackedVector3Array:
-	var mesh:=model.find_child("Shoes_01",true,false) as MeshInstance3D
-	var key:String=str(mesh.mesh.get_instance_id())+":"+str(bone)
-	if _sole_cache.has(key):return _sole_cache[key]
-	var inverse:Transform3D=_rig.get_bone_global_rest(bone).affine_inverse()
-	var matches:=PackedByteArray()
-	for i in range(mesh.skin.get_bind_count()):
-		matches.append(int(_rig.find_bone(Joints.owner_of(str(mesh.skin.get_bind_name(i))))==bone))
-	var points:=PackedVector3Array()
-	for surface in range(mesh.mesh.get_surface_count()):
-		var a:Array=mesh.mesh.surface_get_arrays(surface)
+	var shoes:=model.find_child("Shoes_01",true,false) as MeshInstance3D
+	var key:int=shoes.mesh.get_instance_id()
+	if not _sole_cache.has(key):
+		# 발 · 발끝 네 뼈를 한 번에 잰다(뼈마다 메시를 되읽지 않게).
+		var feet:=PackedInt32Array()
+		for side:String in ["L","R"]:
+			feet.append(_rig.find_bone("foot."+side))
+			feet.append(_rig.find_bone("toe."+side))
+		_sole_cache[key]=outlines_of(_surfaces(shoes.mesh),bind_table(_rig,shoes.skin),feet)
+	return _sole_cache[key].get(bone,PackedVector3Array())
+
+static func keep_outlines(mesh:Mesh,outlines:Dictionary) -> void:
+	if not outlines.is_empty() and not _sole_cache.has(mesh.get_instance_id()):_sole_cache[mesh.get_instance_id()]=outlines
+
+## 뼈마다 바깥쪽 점. 배열만 다룬다(스레드에서 불러도 된다).
+static func outlines_of(surfaces:Array,table:Array,bones:PackedInt32Array) -> Dictionary:
+	var owners:PackedInt32Array=table[0]
+	var points:Dictionary={}
+	for bone:int in bones:points[bone]=PackedVector3Array()
+	for a:Array in surfaces:
 		var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var ids:PackedInt32Array=a[Mesh.ARRAY_BONES]
 		var weights:PackedFloat32Array=a[Mesh.ARRAY_WEIGHTS]
 		var influences:int=ids.size()/v.size()
 		for i in range(v.size()):
-			for j in range(influences):
-				if weights[i*influences+j]>0.5 and matches[ids[i*influences+j]]:points.append(inverse*v[i])
-	var outer:={}
-	for x in [-1,0,1]:
-		for y in [-1,0,1]:
-			for z in [-1,0,1]:
-				var way:=Vector3(x,y,z)
-				var best:=-INF
-				var far:=Vector3.ZERO
-				for p:Vector3 in points:
-					if p.dot(way)>best:
-						best=p.dot(way)
-						far=p
-				if best>-INF and way!=Vector3.ZERO:outer[far]=true
-	var kept:=PackedVector3Array(outer.keys())
-	_sole_cache[key]=kept
-	return kept
+			for o in range(i*influences,(i+1)*influences):
+				if weights[o]>0.5 and points.has(owners[ids[o]]):
+					points[owners[ids[o]]].append(table[1][owners[ids[o]]]*v[i])
+	for bone:int in bones:
+		var outer:={}
+		for x in [-1,0,1]:
+			for y in [-1,0,1]:
+				for z in [-1,0,1]:
+					var way:=Vector3(x,y,z)
+					var best:=-INF
+					var far:=Vector3.ZERO
+					for p:Vector3 in points[bone]:
+						if p.dot(way)>best:
+							best=p.dot(way)
+							far=p
+					if best>-INF and way!=Vector3.ZERO:outer[far]=true
+		points[bone]=PackedVector3Array(outer.keys())
+	return points
 
 func _protect_foot(leg:Dictionary,other:Dictionary) -> bool:
 	var thigh:int=leg.bones[0]

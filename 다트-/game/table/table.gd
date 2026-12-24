@@ -164,6 +164,9 @@ const StaticBatch = preload("res://art/static_batch.gd")
 ## 이만큼보다 작은 소품은 그림자를 만들지 않는다(2026-11-24). 어두운 펍에서 20cm 짜리 물건의 그림자는 보이지 않는데
 ## 그림자 패스에는 큰 벽과 똑같이 한 번씩 올라간다. 다트머신 부품의 절반, 방 소품의 1/5 이 여기 해당한다.
 const SHADOW_MIN_SIZE: float = 0.2
+## 그림자를 면에서 띄우는 정도(엔진 처음 값 1.0). 빛이 비스듬히 스치는 얼굴 · 턱에는 부드러운 그림자의 점무늬가
+## 자기 그림자로 얹혀 볼이 물고기 비늘처럼 보였다(2026-12-25). 4 면 무늬가 사라지고, 위에서 바로 비추는 테이블 그림자는 그대로다.
+const SHADOW_LIFT: float = 4.0
 ## 아수라장 다트 머신 몸체(셔터·테두리 조명·상태 화면). 과녁 그림(BoardView)은 그대로 $Board 가 그린다.
 ## class_name 을 새로 만들지 않고 preload 로 부른다(열린 편집기가 새 class_name 을 못 읽어 파스 오류가 나는 함정).
 const DartMachine = preload("res://art/dart_machine/dart_machine.gd")
@@ -388,7 +391,7 @@ func _ready() -> void:
 	lounge_scores = ScoreWall.new()
 	lounge_scores.name = "LoungeScoreWall"
 	lounge_scores.board_scale = LOUNGE_SCORES_SCALE
-	lounge_scores.resolution = 1.0
+	lounge_scores.twin = scores
 	lounge_scores.anchor = Vector3(LOUNGE_SCORES_X, LOUNGE_SCORES_Y, LOUNGE.end.y - half_wall - 0.19 * LOUNGE_SCORES_SCALE)
 	lounge_scores.facing = PI
 	add_child(lounge_scores)
@@ -524,6 +527,9 @@ func _prepare_pub() -> void:
 		else: StaticBatch.optimize(pub)
 		# 다트머신·방 소품까지 한 번에 본다(그림자 조명은 Pub/Lights 아래에 있다).
 		trim_shadow_casters(self)
+		for light: Light3D in _find_lights(self, []):
+			if light.shadow_enabled:
+				light.shadow_normal_bias = SHADOW_LIFT
 
 
 ## 다트 홀 가운데에 매달린 등을 묶기에서 뺀다 → 경기 마무리 무대가 숨길 수 있다(StaticBatch.STAGE_LAMP).

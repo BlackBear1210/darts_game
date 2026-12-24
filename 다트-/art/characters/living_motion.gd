@@ -383,17 +383,6 @@ func _pick() -> void:
 	_still = 0.0
 
 
-## 밖에서 버릇 하나를 시킨다(시험 · 로비).
-func play_fidget(name: String, side: int = 0) -> void:
-	for entry: Array in FIDGETS:
-		if entry[0] == name:
-			_fidget = name
-			_fidget_span = entry[1]
-			_fidget_time = 0.0
-			_fidget_side = side
-			_still = FIDGET_AFTER
-
-
 func _fidget_neck(p: BodyPose, w: float, t: float, side: int) -> void:
 	var out: float = 1.0 if side == 0 else -1.0
 	var a: float = smoothstep(0.1, 2.1, t) * TAU

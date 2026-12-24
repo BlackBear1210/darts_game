@@ -143,6 +143,8 @@ const REFILL_IDLE: float = 10.0
 const REFILL_BROKEN_DELAY: float = 1.0
 ## 바텐더가 못 놓았을 때(테마 전환 · 보복 중 끊김) 이 초가 지나면 방장이 그냥 제자리에 돌려놓는다.
 const REFILL_FALLBACK: float = 18.0
+## 바 위 소품을 살펴보는 간격(초). 매 물리 프레임 소품 전부를 볼 일이 아니다.
+const REFILL_LOOK: float = 0.2
 ## 다트에 맞은 바텐더·직원의 말풍선.
 const NPC_HIT_LINES: Array[String] = ["아야! 누가 쐈어!", "어이, 조심해!", "으악!"]
 ## NPC 몸 판정 캡슐 반지름(m). NPC 는 물리 몸이 없어(art/pub/npc_idle.gd — 충돌 없음) 방장이 선분-캡슐 거리로 잰다.
@@ -172,6 +174,7 @@ var _npc_cache_theme: int = -2
 ## 채우기 번호(바텐더가 채우러 가는 바 소품마다 하나씩 늘린다) · 소품 번호 → 채우기를 시작한 시각(방장만).
 var _refill_ticket: int = 0
 var _refill_started: Dictionary = {}
+var _refill_looked: float = -1.0
 
 const FEED_ICONS := {"bottle": "bottle", "mug": "bottle", "ball": "hoop", "cue": "cue", "hoop_ball": "hoop", "plush": "plush", "capsule": "capsule",
 	"burger": "food", "fries": "food", "hotdog": "food", "donut": "food", "pie": "food", "slushie": "food"}
@@ -516,6 +519,9 @@ func bar_service() -> Node:
 ## [2026-12-04] 바 위 소품이 자리를 비우면(깨짐 · 터짐 · 다른 곳에 놓인 채 REFILL_IDLE 초) 채우기 번호를 붙인다.
 ## 채우는 중에 누가 그 소품을 다시 집으면 채우기를 그만둔다. 바텐더가 못 놓으면 REFILL_FALLBACK 초 뒤 그냥 제자리로.
 func _step_refill(time: float) -> void:
+	if absf(time - _refill_looked) < REFILL_LOOK:
+		return
+	_refill_looked = time
 	var service: Node = bar_service()
 	for index in range(objects.size()):
 		var object: Dictionary = objects[index]

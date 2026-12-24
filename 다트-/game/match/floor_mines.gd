@@ -274,7 +274,7 @@ func _show(id: int, at: Vector3, by: int) -> Dictionary:
 	body.mesh = mesh()
 	node.add_child(body)
 	var lamp := MeshInstance3D.new()
-	lamp.mesh = CardGear._mesh("floor_mine_lamp", func(clay: CardGear.Clay) -> void: clay.ball(Vector3(0.0, 0.094, 0.0), Vector3(0.034, 0.026, 0.034), LAMP_ON, CardGear.Clay.GLOW))
+	lamp.mesh = _lamp_mesh()
 	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lamp.visible = false
 	node.add_child(lamp)
@@ -297,6 +297,23 @@ static func mesh() -> ArrayMesh:
 			clay.rod(way * 0.138 + Vector3.UP * 0.058, way * 0.200 + Vector3.UP * 0.054, 0.010, OLIVE_DARK)
 		clay.tube(PackedVector3Array([Vector3(0.222, 0.030, -0.052), Vector3(0.268, 0.034, -0.044), Vector3(0.280, 0.034, 0.0), Vector3(0.268, 0.034, 0.044), Vector3(0.222, 0.030, 0.052)]), [0.009], Color("3c3f33"), CardGear.Clay.MATTE, false, 8)
 		clay.ball(Vector3(0.0, 0.086, 0.0), Vector3(0.030, 0.022, 0.030), LAMP_OFF, CardGear.Clay.SHINY))
+
+
+static func _lamp_mesh() -> ArrayMesh:
+	return CardGear._mesh("floor_mine_lamp", func(clay: CardGear.Clay) -> void: clay.ball(Vector3(0.0, 0.094, 0.0), Vector3(0.034, 0.026, 0.034), LAMP_ON, CardGear.Clay.GLOW))
+
+
+## 지뢰 메시와 바닥 그을음 그림을 하나씩 미리 만든다(app/asset_warmup.gd). 남은 것이 있으면 true.
+static func prewarm_step() -> bool:
+	if not CardGear.has_mesh("floor_mine"):
+		mesh()
+	elif not CardGear.has_mesh("floor_mine_lamp"):
+		_lamp_mesh()
+	elif _scorch == null:
+		_scorch_texture()
+	else:
+		return false
+	return true
 
 
 ## 손에서 던져져 바닥에 놓이고, 켜진 뒤 불이 깜빡인다.

@@ -19,11 +19,23 @@ static var _ink: StandardMaterial3D
 
 func _init(sector: int) -> void:
 	name = "Ink_%d" % sector
-	var shape: int = sector * 7 % SHAPES
+	mesh = _shape_mesh(sector * 7 % SHAPES)
+	material_override = _wet_ink()
+
+
+static func _shape_mesh(shape: int) -> ArrayMesh:
 	if not _meshes.has(shape):
 		_meshes[shape] = _splash(shape)
-	mesh = _meshes[shape]
-	material_override = _wet_ink()
+	return _meshes[shape]
+
+
+## 얼룩 모양 하나를 미리 빚는다(app/asset_warmup.gd). 남은 것이 있으면 true.
+## 안 하면 먹물 카드를 처음 쓸 때 네 모양을 한 프레임에 빚느라 화면이 30ms 멈춘다(2026-12-24 실측).
+static func prewarm_step() -> bool:
+	if _meshes.size() >= SHAPES:
+		return false
+	_shape_mesh(_meshes.size())
+	return true
 
 
 ## 방금 뿌려졌다: 작은 방울이 부딪혀 넓게 퍼지고 살짝 되돌아온다.

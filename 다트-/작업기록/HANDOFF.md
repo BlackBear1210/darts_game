@@ -1,3 +1,17 @@
+# 2026-12-24 · 면 뭉개기 · 최적화 · 코드 정리
+
+- **경기 중 처음 나오는 소품은 미리 만든다.** `prewarm_step()` 을 만들어 `app/asset_warmup.gd _prepare_rest` 에 더한다. 갑자기 뜨는 큰 글자는 `ui/text_warmup.gd TEXTS` 에 더한다.
+- **끌 때 할 일은 `_exit_tree` 에만 넣는다.** `app/quick_exit.gd` 가 그 뒤에 바로 끝내므로 `NOTIFICATION_PREDELETE` 는 불리지 않는다. 엔진을 4.7 로 올리면 이 파일을 지워도 된다.
+- 새 꾸미기와 소품은 면마다 빛을 따로 받게 하지 않는다. `outfit_clay.gd` 로 만들면 이웃한 면이 저절로 이어진다.
+- 캐릭터 자료 `.res` 세 개와 소품 `.res` 는 디자인 담당 PC 의 도구로 굽는다. 손으로 고치지 않는다.
+- **상의마다 목밴드 조각이 있다**(`outfit_shirts.gd ROLES` 의 `neck`, 기본 캐릭터와 온은 이번에 생겼다). 새 무늬 옷을 만들 때 `neck` 색을 같이 정한다. `clean.neck_tuck` · `clean.neck_weights` 는 승인 모델의 정점 번호로 적혀 있으므로 모델을 다시 내보내면 함께 다시 굽는다.
+- **그림자를 만드는 등을 새로 달면 `shadow_normal_bias` 를 `table.gd SHADOW_LIFT` 로 맞춘다**(방 안의 등은 `_prepare_pub` 이 저절로 맞춘다). 엔진 처음 값으로 두면 얼굴에 비늘 같은 점무늬가 생긴다.
+- 기본 캐릭터 머리의 점 개수는 `clean.edge_split` 만큼 늘어난다. 그 표와 `approved_head_parts.res` 는 늘 같이 굽는다.
+- `_build_…` · `_move_…` · `_act_…` · `_fidget_…` 함수는 이름을 글자로 이어 부른다. 안 쓰는 것처럼 보여도 지우지 않는다.
+- 상세 = `작업기록/2026-12-24_면뭉개기_최적화_코드정리.md`.
+
+---
+
 # 2026-12-24 · 의상 · 꾸미기 (새 의상 14개)
 
 - **꾸미기 번호는 네트워크와 저장 파일로 간다.** 새 물건은 `player_outfit.gd SLOTS` 의 그 칸 맨 뒤에만 붙이고 `player_wallet.gd PRICES` 도 같은 자리에 값을 더한다. 중간에 끼우면 남의 차림이 바뀐다.

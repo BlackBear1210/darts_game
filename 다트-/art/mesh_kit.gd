@@ -7,6 +7,8 @@ extends RefCounted
 static var materials: Dictionary = {}
 ## 펍 색표(art/pub/pub_colors.gd)가 덮는 색: 재질 이름 → 색 글자 또는 [색, 금속성, 거칠기].
 static var _tints: Dictionary = {}
+## 다트판 칸 메시(모양 숫자 다섯 개 → ArrayMesh, sector_mesh).
+static var _sectors: Dictionary = {}
 
 
 ## 단색 재질. metal > 0 이면 금속, glow > 0 이면 스스로 빛나는 재질(전구·선반 조명).
@@ -242,8 +244,19 @@ static func label(parent: Node, name_: String, text_: String, pos: Vector3, size
 ## 다트판의 부채꼴 한 칸(링 하나 × 숫자 구역 하나). 각도는 12시가 0, 시계 방향으로 증가한다.
 ## 앞면 법선은 +Z(Vector3.BACK) — 팀 과녁 규칙(앞면 XY, 법선 +Z)과 같다.
 static func sector(parent: Node, name_: String, inner: float, outer: float, start: float, end: float, z: float, mat: Material) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 양면 렌더: 다른 툴로 내보내도 앞뒤 방향 실수로 판이 사라지지 않게 한다.
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return mesh_node(parent, name_, sector_mesh(inner, outer, start, end, z), Vector3.ZERO, mat)
+
+
+## 칸 메시. 같은 모양은 한 번만 만들어 같이 쓴다 — 링 확장 카드가 켜지고 꺼질 때마다 칸 약 390개를 새로 만들어 33ms 씩 멈췄다(2026-12-24 실측).
+## 만든 메시는 고치지 않는다(색은 노드의 재질로 바꾼다).
+static func sector_mesh(inner: float, outer: float, start: float, end: float, z: float) -> ArrayMesh:
+	var key: Array = [inner, outer, start, end, z]
+	if _sectors.has(key):
+		return _sectors[key]
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var steps := 5
 	for i in range(steps):
 		var a := lerpf(start, end, float(i) / steps)
@@ -252,13 +265,17 @@ static func sector(parent: Node, name_: String, inner: float, outer: float, star
 		var q := Vector3(sin(a) * outer, cos(a) * outer, z)
 		var r := Vector3(sin(b) * outer, cos(b) * outer, z)
 		var s := Vector3(sin(b) * inner, cos(b) * inner, z)
-		for v in [p, q, r, p, r, s]:
-			st.set_normal(Vector3.BACK)
-			st.add_vertex(v)
-	var mesh := st.commit()
-	# 양면 렌더: 다른 툴로 내보내도 앞뒤 방향 실수로 판이 사라지지 않게 한다.
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return mesh_node(parent, name_, mesh, Vector3.ZERO, mat)
+		points.append_array([p, q, r, p, r, s])
+	normals.resize(points.size())
+	normals.fill(Vector3.BACK)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_sectors[key] = mesh
+	return mesh
 
 
 ## 씬으로 저장하기 전에 모든 자식의 owner 를 root 로 지정한다(owner 가 없으면 .tscn 에 저장되지 않는다).

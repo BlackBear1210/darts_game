@@ -149,8 +149,12 @@ var _clock := 0.0
 var _tick := 0.0
 ## 차례 테두리(전구) 층 — 이 노드의 자식이라 판 위에 같은 좌표로 그려진다.
 var _bulbs: _Bulbs
-## 이 판이 지금 카메라에 들어와 있는가(엔진이 알려 준다).
-var _on_screen: VisibleOnScreenNotifier3D
+## 이 판이 지금 카메라에 들어와 있는가(엔진이 알려 준다). 같은 그림을 같이 쓰는 다른 벽의 화면도 여기 들어온다(mirror).
+var _on_screen: Array[VisibleOnScreenNotifier3D] = []
+## 다시 그리기까지 남은 프레임(0 = 안 기다림). 차례가 바뀌는 프레임에는 전광판 · 차례 배너 · 키 안내가 한꺼번에 새로 그려진다 →
+## 벽 점수판은 REDRAW_WAIT 프레임 뒤에 그려 한 프레임에 몰리지 않게 한다(2026-12-24 렉: 차례마다 25~40ms 멈칫).
+const REDRAW_WAIT := 2
+var _redraw_wait := 0
 ## 전구 한 알 그림(흰 동그라미, 가장자리 1px 부드럽게). 색은 그릴 때 곱한다. 모든 점수 화면이 같이 쓴다.
 static var _disk: ImageTexture
 ## 영문 간판 글꼴(logo + 자간). 처음 한 번만 만든다.
@@ -176,7 +180,20 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float =
 	_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 	parent.add_child(_surface)
 	_surface.add_child(self)
-	var material := crisp_material(_surface)
+	_glass(parent, at, dimensions, crisp_material(_surface))
+
+
+## 다른 벽의 점수판(source)과 같은 그림을 그대로 비춘다 — 그림판을 따로 두지 않는다.
+## [2026-12-24 렉] 과녁 벽과 라운지 벽이 같은 점수판을 각자 그려서, 차례가 바뀔 때마다 5ms 를 두 번씩 썼다.
+func mirror(source: Node2D, parent: Node3D, at: Vector3, dimensions: Vector2) -> void:
+	# 이 노드는 줄(rows)만 들고 있고 그리지 않는다(노드가 같이 지워지게 자식으로만 둔다).
+	visible = false
+	parent.add_child(self)
+	source._on_screen.append(_glass(parent, at, dimensions, crisp_material(source._surface)))
+
+
+## 화면 유리(그림을 붙이는 판)를 세우고, 카메라에 들어왔는지 알려 주는 부품을 돌려준다.
+func _glass(parent: Node3D, at: Vector3, dimensions: Vector2, material: ShaderMaterial) -> VisibleOnScreenNotifier3D:
 	var screen := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = dimensions
@@ -186,9 +203,11 @@ func mount(parent: Node3D, at: Vector3, dimensions: Vector2, resolution: float =
 	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	screen.position = at
 	parent.add_child(screen)
-	_on_screen = VisibleOnScreenNotifier3D.new()
-	_on_screen.aabb = AABB(Vector3(-dimensions.x * 0.5, -dimensions.y * 0.5, -0.05), Vector3(dimensions.x, dimensions.y, 0.1))
-	screen.add_child(_on_screen)
+	var notifier := VisibleOnScreenNotifier3D.new()
+	notifier.aabb = AABB(Vector3(-dimensions.x * 0.5, -dimensions.y * 0.5, -0.05), Vector3(dimensions.x, dimensions.y, 0.1))
+	screen.add_child(notifier)
+	_on_screen.append(notifier)
+	return notifier
 
 
 ## 2D 그림판 그림을 멀리서도 지글거리지 않게 붙이는 재질(CRISP_SHADER). 남은 다트 창(dart_counter.gd)도 같이 쓴다.
@@ -209,14 +228,16 @@ func present(next: Array[Dictionary]) -> void:
 	if rows == next:
 		return
 	rows = next
-	_redraw()
-	set_process(shown and _active_index() >= 0)
+	if _surface == null: return
+	_redraw_wait = REDRAW_WAIT
+	set_process(shown)
 
 
 ## 점수판을 보이거나 숨길 때 부른다. 다시 보이면 숨어 있던 동안의 점수를 한 번 그리고 차례 테두리를 다시 돌린다.
 func set_shown(next: bool) -> void:
 	shown = next
-	set_process(shown and _active_index() >= 0)
+	_redraw_wait = 0
+	set_process(shown and _surface != null and _active_index() >= 0)
 	if shown:
 		_redraw()
 
@@ -233,12 +254,18 @@ func _ready() -> void:
 
 ## 차례 테두리가 있는 동안만 조금씩(MARQUEE_FPS) 다시 그린다 — 전구 층만(판 전체는 rows 가 바뀔 때만).
 func _process(delta: float) -> void:
+	if _redraw_wait > 0:
+		_redraw_wait -= 1
+		if _redraw_wait == 0:
+			_redraw()
+			set_process(_active_index() >= 0)
+		return
 	_clock += delta
 	_tick += delta
 	if _tick >= 1.0 / MARQUEE_FPS:
 		_tick = 0.0
 		# 등 뒤에 있는 판의 전구는 돌리지 않는다(점수가 바뀌면 _redraw 가 안 보여도 그려 둔다).
-		if _on_screen != null and not _on_screen.is_on_screen():
+		if not _on_screen.any(func(notifier: VisibleOnScreenNotifier3D) -> bool: return is_instance_valid(notifier) and notifier.is_on_screen()):
 			return
 		if _bulbs != null:
 			_bulbs.queue_redraw()

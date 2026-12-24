@@ -55,7 +55,7 @@ static func make(kind: String, variant: int) -> Node3D:
 	return node
 
 
-## [2026-12-24 사용자 "다트·병 같은 소품은 살짝 각이 살아 있어야"] 병 · 맥주잔의 부품을 큰 면으로 다시 짠 메시로 바꾼다.
+## [2026-12-24] 병 · 맥주잔의 부품을 가벼운 메시로 바꾼다. 면은 크지만 빛 방향을 이어 구워 매끈해 보인다(사용자: "면들을 뭉개는 식으로").
 ## 재질 · 색 · 자리는 GLB 것 그대로다. art/props/faceted/<종류>_<부품>.res 가 없는 부품은 원래 모양으로 둔다.
 static func _facet(model: Node3D, kind: String) -> void:
 	for found in model.find_children("*", "MeshInstance3D", true, false):

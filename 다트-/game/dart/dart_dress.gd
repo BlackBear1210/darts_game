@@ -234,10 +234,7 @@ func _add_dynamite() -> void:
 	_dynamite.name = "Dynamite"
 	for k in range(FUSE_BITS):
 		var bit := MeshInstance3D.new()
-		bit.mesh = _mesh("fuse_bit", func() -> Mesh:
-			var clay := Clay.new()
-			clay.rod(Vector3(0.0, 0.0, -0.0032), Vector3(0.0, 0.0, 0.0032), 0.0017, CREAM)
-			return clay.commit())
+		bit.mesh = _mesh("fuse_bit", _make_fuse_bit)
 		bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var here: Vector3 = _fuse_path((k + 0.5) / FUSE_BITS)
 		var ahead: Vector3 = _fuse_path((k + 1.0) / FUSE_BITS) - _fuse_path(float(k) / FUSE_BITS)
@@ -249,6 +246,12 @@ func _add_dynamite() -> void:
 	_spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_dynamite.add_child(_spark)
 	_burn_fuse()
+
+
+static func _make_fuse_bit() -> Mesh:
+	var clay := Clay.new()
+	clay.rod(Vector3(0.0, 0.0, -0.0032), Vector3(0.0, 0.0, 0.0032), 0.0017, CREAM)
+	return clay.commit()
 
 
 ## 심지 모양(0 = 다이너마이트 쪽 · 1 = 끝). 뒤로 나와 위로 말린다.
@@ -287,6 +290,16 @@ func land() -> void:
 		_dynamite.hide()
 		_dynamite = null
 	set_process(_spinner != null or not _fire.is_empty())
+
+
+## 특수 다트 장식 하나를 미리 빚는다(app/asset_warmup.gd — 그 다트를 처음 들 때 30ms 멈추던 것). 남은 것이 있으면 true.
+static func prewarm_step() -> bool:
+	for piece: Array in [["card", _make_card], ["drill", _make_drill], ["rubber", _make_rubber], ["magnet", _make_magnet], ["weight", _make_weight],
+			["swirl", _make_swirl], ["flame", _make_flame], ["dynamite", _make_dynamite], ["fuse_bit", _make_fuse_bit], ["fuse_spark", _make_spark]]:
+		if not _meshes.has(piece[0]):
+			_mesh(piece[0], piece[1])
+			return true
+	return false
 
 
 static func _mesh(key: String, maker: Callable) -> Mesh:

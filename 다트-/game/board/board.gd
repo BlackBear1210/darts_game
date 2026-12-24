@@ -229,26 +229,17 @@ func show_layout(data: BoardLayout) -> void:
 	_shown_values = values
 	_ring_prints.clear()
 	_primary.clear()
-	if is_equal_approx(_art_ring_scale, layout.ring_scale):
-		# [2026-12-04 렉] 칸 모양이 같으면(링 크기 그대로) 칸은 두고 숫자·고정 점수·막힌 칸 색만 바꾼다.
+	if is_nan(_art_ring_scale):
+		BoardArt.build(_spin, layout.numbers, BoardLayout.RADIUS, GLOW, NUMBER_SCALE, _groups, layout.ring_scale)
+		_build_bulls()
+	else:
+		# [2026-12-04 렉] 칸은 처음 한 번만 만들고, 판 배치가 바뀌면 숫자·고정 점수·막힌 칸 색만 바꾼다.
 		# 예전에는 차례가 넘어가 사람마다 다른 판(숫자 섞기·막기·먹물)으로 바뀔 때마다 칸 약 390개를 새로 만들어
 		# 한 번에 110~180ms 멈췄다(칸 70ms + 입체 숫자 95ms). 숫자 메시는 RaisedText._mesh_cache 를 다시 쓴다.
+		if not is_equal_approx(_art_ring_scale, layout.ring_scale):
+			BoardArt.resize_rings(_groups, BoardLayout.RADIUS, layout.ring_scale)
 		_refresh_numbers()
-	else:
-		# 조각 노드와 거기 꽂힌 다트는 남기고 칸·숫자 그림만 지운다(숫자 섞기가 차례 도중에 와도 다트가 사라지지 않게).
-		for child in _spin.get_children():
-			if child in _groups or child in _bull_groups:
-				for part in child.get_children():
-					if not part.has_meta(PINNED_META):
-						child.remove_child(part)
-						part.queue_free()
-			elif not child.has_meta(PINNED_META) and child.name != VICTIM_NAME:
-				_spin.remove_child(child)
-				child.queue_free()
-		BoardArt.build(_spin, layout.numbers, BoardLayout.RADIUS, GLOW, NUMBER_SCALE, _groups, layout.ring_scale)
-		_art_ring_scale = layout.ring_scale
-		_choice_marks.clear()
-		_build_bulls()
+	_art_ring_scale = layout.ring_scale
 	_selected_sector = -2
 	_build_badges()
 	_spill_ink(inked_before)

@@ -12,6 +12,7 @@ extends Node
 
 const LoadingScreen = preload("res://ui/loading_screen.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
+const QuickExit = preload("res://app/quick_exit.gd")
 const MAIN_SCENE := "res://app/main.tscn"
 ## 이만큼(0~1) 읽었으면 첫 다트를 던진다 — 다 읽은 뒤에 던지면 본 게임을 붙이는 순간(약 0.3초)과 겹쳐 날아가다 멈춘다.
 const FIRST_DART_PROGRESS: float = 0.5
@@ -22,6 +23,7 @@ func _ready() -> void:
 	if dedicated or DisplayServer.get_name() == "headless":
 		_open.call_deferred(load(MAIN_SCENE), null)
 		return
+	get_tree().root.add_child.call_deferred(QuickExit.new())
 	# 저장된 창 크기 · 전체 화면을 먼저 맞춘다(로딩 도중 창이 바뀌지 않게).
 	Preferences.load_saved()
 	var screen: LoadingScreen = LoadingScreen.new()

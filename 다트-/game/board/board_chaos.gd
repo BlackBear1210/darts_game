@@ -43,7 +43,12 @@ const MOVE_AMPLITUDE: float = 0.45
 const MOVE_PERIOD: float = 1.5
 const LARGE_RADIUS: float = 0.06
 const AREA_SAMPLES: int = 4096
-static var _area_points := PackedVector2Array()
+## [2026-12-24 렉] 큰 다트가 꽂히는 프레임이 14~92ms 멈췄다(점 4096개를 하나씩 되돌려 채점) → 먼저 AREA_ROUGH 개로 세고,
+## 1등과 2등이 AREA_CLOSE 보다 가까울 때만 4096개로 다시 센다. 512개로 셀 때 넓이 오차는 AREA_CLOSE 보다 작아 결과가 같다.
+const AREA_ROUGH: int = 512
+const AREA_CLOSE: float = 0.04
+## 점 개수 → 원 안에 고르게 뿌린 점들(반지름 1). 처음 쓸 때 만든다.
+static var _area_points: Dictionary = {}
 
 ## 과녁 배율(실제 다트판 = 1). 판 · 머신 구동부 · 가림막 · 판정이 모두 이 값 하나를 쓴다.
 ## 2026-12-18 사전 테스터 의견 "다트판이 잘 안 보인다" → 2.5 에서 10% 키웠다(득점 원 지름 1.50 → 1.65m).
@@ -280,13 +285,9 @@ static func score(point: Vector2, shape: Dictionary, layout: BoardLayout) -> int
 
 ## 큰 다트 원 안의 고해상도 면적 점유율. 동률은 방장의 난수로 고른다.
 static func area_result(point: Vector2, shape: Dictionary, layout: BoardLayout, random: RandomNumberGenerator) -> Dictionary:
-	if _area_points.is_empty():
-		for index in range(AREA_SAMPLES):
-			_area_points.append(Vector2.from_angle(index * 2.399963229728653) * sqrt((index + 0.5) / AREA_SAMPLES))
-	var counts: Dictionary = {}
-	for sample in _area_points:
-		var region: int = BoardScorer.region_at(locate(point + sample * LARGE_RADIUS, shape), layout.ring_scale)
-		counts[region] = int(counts.get(region, 0)) + 1
+	var counts: Dictionary = _area_counts(point, shape, layout.ring_scale, AREA_ROUGH)
+	if _lead(counts) < AREA_CLOSE * AREA_ROUGH:
+		counts = _area_counts(point, shape, layout.ring_scale, AREA_SAMPLES)
 	var best: int = 0
 	var choices: Array[int] = []
 	for region: int in counts:
@@ -296,3 +297,30 @@ static func area_result(point: Vector2, shape: Dictionary, layout: BoardLayout, 
 		if counts[region] == best: choices.append(region)
 	var winner: int = choices[random.randi_range(0, choices.size() - 1)]
 	return {"points": layout.region_score(winner), "region": winner}
+
+
+## 원 안에 점 samples 개를 고르게 뿌려 칸마다 몇 개가 들어가는지 센다(칸 번호 → 개수).
+static func _area_counts(point: Vector2, shape: Dictionary, ring_scale: float, samples: int) -> Dictionary:
+	if not _area_points.has(samples):
+		var made := PackedVector2Array()
+		for index in range(samples):
+			made.append(Vector2.from_angle(index * 2.399963229728653) * sqrt((index + 0.5) / samples))
+		_area_points[samples] = made
+	var counts: Dictionary = {}
+	for sample: Vector2 in _area_points[samples]:
+		var region: int = BoardScorer.region_at(locate(point + sample * LARGE_RADIUS, shape), ring_scale)
+		counts[region] = int(counts.get(region, 0)) + 1
+	return counts
+
+
+## 가장 많은 칸이 그다음 칸보다 몇 개 앞서는가.
+static func _lead(counts: Dictionary) -> int:
+	var first: int = 0
+	var second: int = 0
+	for count: int in counts.values():
+		if count > first:
+			second = first
+			first = count
+		elif count > second:
+			second = count
+	return first - second

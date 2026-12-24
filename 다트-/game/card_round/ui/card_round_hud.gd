@@ -321,12 +321,6 @@ func show_results(text: String) -> void:
 	_results.visible = true
 
 
-## 결과·발표 창을 닫는다.
-func hide_overlays() -> void:
-	_results.visible = false
-	_announce.visible = false
-
-
 # --- 만들기 ---
 
 ## 왼쪽 위 점수판(승리 조건 + 자리별 줄)을 만든다.

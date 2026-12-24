@@ -28,6 +28,7 @@ const PropGrip = preload("res://art/characters/character_prop_grip.gd")
 const LegWeights = preload("res://art/characters/leg_weights.gd")
 const HandShapes = preload("res://art/characters/character_hand_shapes.gd")
 const FaceShapes = preload("res://art/characters/face_shapes.gd")
+const PoseSafety = preload("res://art/characters/character_pose_safety.gd")
 const PointHand = preload("res://art/characters/point_hand_shape.gd")
 const POINT_HAND: PointHand = preload("res://art/characters/point_hand_shape.res")
 const Joints = preload("res://art/characters/character_joints.gd")
@@ -110,7 +111,7 @@ static var _prewarm_state: int = 0
 ## 파츠별 원본 면 배열(미리 만들기 동안만 들고 있다 — 캐릭터 셋이 같은 원본을 쓰므로 한 번만 꺼낸다).
 static var _prewarm_arrays: Dictionary = {}
 ## 지금 일꾼 스레드가 정점을 계산 중인 일(WorkerThreadPool 번호, 없으면 −1)과 그 일의
-## [캐릭터, 파츠, 원본, 결과 면 배열, 손가락 변환 결과(몸만)].
+## [캐릭터, 파츠, 원본, 결과 면 배열, 손가락 변환 결과(몸만), 뼈마다 감싸는 상자(몸 · 신발), 신발 바깥 점].
 static var _prewarm_task: int = -1
 static var _prewarm_job: Array = []
 ## 다음 프레임에 붙일 손가락 변환본 [원래 메시, PropGrip.grip_surfaces 결과].
@@ -121,6 +122,9 @@ static var _prewarm_rests: Array = []
 ## 조각 메시를 일꾼 스레드에서 만들 때 쓰는 뼈 이름 → 스킨 번호 표(_bind_table).
 static var _prewarm_binds: Dictionary = {}
 static var _prewarm_cloth: Skin
+## 쓰러질 때 쓰는 몸 · 신발 치수를 일꾼 스레드에서 함께 재기 위한 표(파츠 → PoseSafety.bind_table)와 발 뼈 번호.
+static var _prewarm_tables: Dictionary = {}
+static var _prewarm_feet := PackedInt32Array()
 ## 손 두께 변형(_morph_hands)에 쓰는 손바닥 좌표틀 [오른손 → 손바닥, 손바닥 → 오른손, 왼손 → 손바닥, 손바닥 → 왼손].
 ## 승인 모델 뼈의 쉬는 자세에서 한 번 구한다(_hand_frames, 메인 스레드). 스레드는 읽기만 한다.
 static var _palm: Array = []
@@ -202,13 +206,14 @@ static func apply(model: Node3D, index: int, hat_on: bool = false, shirt_color: 
 	model.set_meta("character", id)
 	model.set_meta("hair", hair if doll else "")
 	var body := model.find_child("Body", true, false) as MeshInstance3D
-	if not doll or body == null or body.skin == null:
+	# 승인 모델 그대로인 기본 캐릭터도 목밴드 조각은 두른다(목과 옷 사이가 벌어져 보이던 것, 2026-12-24).
+	if body == null or body.skin == null or not (doll or _data_resource().clean.extras.has(id)):
 		return
 	var parts := MeshInstance3D.new()
 	parts.name = PARTS_NODE
 	# 소맷단은 소매 뼈를 따라간다(어깨 자료가 이 상의와 맞을 때만).
 	var skin: Skin = Shoulders.cloth_skin(body.skin, skeleton) if sleeved else body.skin
-	parts.mesh = _parts_mesh(id, hair, hat_on, shirt_color, skin)
+	parts.mesh = _parts_mesh(id, hair if doll else "", hat_on, shirt_color, skin)
 	skeleton.add_child(parts)
 	parts.skin = skin
 	parts.skeleton = parts.get_path_to(skeleton)
@@ -308,6 +313,12 @@ static func prewarm_step() -> bool:
 			# 조각은 apply() 와 똑같이 보조 뼈를 더한 스킨으로 만들어야 뼈 번호와 캐시 키가 맞는다.
 			if _clean_body():
 				Joints.install(skeleton, body)
+			_prewarm_tables["Body"] = PoseSafety.bind_table(skeleton, body.skin)
+			var shoes := model.find_child("Shoes_01", true, false) as MeshInstance3D
+			if shoes != null and shoes.skin != null:
+				_prewarm_tables["Shoes_01"] = PoseSafety.bind_table(skeleton, shoes.skin)
+				for foot: String in ["foot.L", "toe.L", "foot.R", "toe.R"]:
+					_prewarm_feet.append(skeleton.find_bone(foot))
 			_prewarm_cloth = Shoulders.cloth_skin(body.skin, skeleton)
 			_prewarm_binds = _bind_table(_prewarm_cloth)
 		model.free()
@@ -358,6 +369,8 @@ static func prewarm_step() -> bool:
 		if not _meshes.has(key):
 			_meshes[key] = _assemble(job[0], job[1], job[2], job[3])
 		var source: ArrayMesh = _meshes[key]
+		PoseSafety.keep_boxes(source, job[5])
+		PoseSafety.keep_outlines(source, job[6])
 		if not (job[4] as Array).is_empty():
 			# 손가락 변환본은 다음 프레임에 붙인다(한 프레임에 무거운 일 하나).
 			_prewarm_grip = [source, job[4]]
@@ -391,7 +404,7 @@ static func prewarm_step() -> bool:
 			continue
 		if not _prewarm_arrays.has(job[1]):
 			_prewarm_arrays[job[1]] = _surface_arrays(base)
-		_prewarm_job = [job[0], job[1], base, [], []]
+		_prewarm_job = [job[0], job[1], base, [], [], {}, {}]
 		_prewarm_task = WorkerThreadPool.add_task(_prewarm_work.bind(_prewarm_job, _prewarm_arrays[job[1]], grip), false, "캐릭터 메시 미리 만들기")
 		return true
 	# 다 만들었다 — 원본 배열·스킨은 놓아 준다(메모리).
@@ -402,6 +415,7 @@ static func prewarm_step() -> bool:
 	_prewarm_cloth = null
 	_prewarm_rests = []
 	_prewarm_binds = {}
+	_prewarm_tables = {}
 	return false
 
 
@@ -415,6 +429,10 @@ static func _prewarm_work(job: Array, source: Array, grip: bool) -> void:
 		arrays[Mesh.ARRAY_VERTEX] = (source[surface][Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
 		out.append(arrays)
 	_shape(job[0], job[1], out)
+	if _prewarm_tables.has(job[1]):
+		job[5] = PoseSafety.boxes_of(out, _prewarm_tables[job[1]])
+		if job[1] == "Shoes_01":
+			job[6] = PoseSafety.outlines_of(out, _prewarm_tables[job[1]], _prewarm_feet)
 	if grip:
 		job[4] = PropGrip.grip_surfaces(out, _prewarm_skin, _prewarm_rests)
 
@@ -453,6 +471,7 @@ static func _surface_arrays(base: ArrayMesh) -> Array:
 static func _shape(key: String, part_name: String, surfaces: Array) -> void:
 	var id: String = key.trim_suffix(BALD)
 	if id == APPROVED:
+		_soften(part_name, surfaces)
 		if Shoulders.fits_arm(surfaces[0]):
 			surfaces[0] = Shoulders.refit_arm(surfaces[0])
 		# 승인 머리에도 눈꺼풀(평소에는 접혀 안 보인다).
@@ -466,6 +485,68 @@ static func _shape(key: String, part_name: String, surfaces: Array) -> void:
 			_shape_body(id, surface, surfaces[surface], id != key)
 		else:
 			_shape_cloth(id, part_name, surface, surfaces[surface])
+
+
+## 승인 모델 면의 빛 방향값을 부드럽게 구운 것(clean.soft)으로 바꾼다. 점 자리는 그대로라 모양은 안 변한다.
+static func _soften(part_name: String, surfaces: Array) -> void:
+	var soft: Array = (_data.clean.get("soft", {}) as Dictionary).get(part_name, [])
+	var same: bool = soft.size() == surfaces.size()
+	for surface in range(mini(soft.size(), surfaces.size())):
+		if (soft[surface] as PackedVector3Array).size() == (surfaces[surface][Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+			surfaces[surface][Mesh.ARRAY_NORMAL] = soft[surface]
+		else:
+			same = false
+	# 아래 두 표는 정점 번호로 적혀 있다. 모델이 다시 나와 점 수가 달라졌으면 쓰지 않는다.
+	if part_name != "Body" or not same:
+		return
+	# 목 피부의 들쭉날쭉한 밑동을 목밴드 속으로 넣는다(clean.neck_tuck: 면 번호 → [정점 번호, 새 자리]).
+	var tuck: Dictionary = _data.clean.get("neck_tuck", {})
+	for surface: int in tuck:
+		var verts: PackedVector3Array = surfaces[surface][Mesh.ARRAY_VERTEX]
+		var order: PackedInt32Array = tuck[surface][0]
+		for k in range(order.size()):
+			verts[order[k]] = tuck[surface][1][k]
+		surfaces[surface][Mesh.ARRAY_VERTEX] = verts
+	# 턱 밑에서 머리 뼈와 목 뼈가 뚝 갈리던 것을 고르게 잇는다(고개를 숙이면 그 줄이 찢어졌다).
+	# clean.neck_weights: 면 번호 → [정점 번호, 뼈 번호 4개씩, 무게 4개씩].
+	var weigh: Dictionary = _data.clean.get("neck_weights", {})
+	for surface: int in weigh:
+		var bones: PackedInt32Array = surfaces[surface][Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = surfaces[surface][Mesh.ARRAY_WEIGHTS]
+		var ids: PackedInt32Array = weigh[surface][0]
+		for k in range(ids.size()):
+			for q in range(4):
+				bones[ids[k] * 4 + q] = weigh[surface][1][k * 4 + q]
+				weights[ids[k] * 4 + q] = weigh[surface][2][k * 4 + q]
+		surfaces[surface][Mesh.ARRAY_BONES] = bones
+		surfaces[surface][Mesh.ARRAY_WEIGHTS] = weights
+	# 코 · 아랫입술의 꺾인 모서리는 면마다 점을 따로 갖는다. 점 하나를 같이 쓰면 앞면 빛이 옆면으로 번져 모서리가 톱니처럼 보였다.
+	var split: Dictionary = _data.clean.get("edge_split", {})
+	for surface: int in split:
+		_split_edges(surfaces[surface], split[surface])
+
+
+## 점을 베껴 맨 뒤에 붙이고(앞 번호는 그대로) 삼각형 꼭짓점 몇 개를 새 점으로 돌린다. 모양은 안 변한다.
+## split = [베낄 점 번호, 바꿀 삼각형 꼭짓점 자리, 그 자리의 새 번호, 새 점의 빛 방향].
+static func _split_edges(arrays: Array, split: Array) -> void:
+	var from: PackedInt32Array = split[0]
+	var count: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	for slot: int in range(Mesh.ARRAY_INDEX):
+		if arrays[slot] == null:
+			continue
+		var values: Variant = arrays[slot]
+		if slot == Mesh.ARRAY_NORMAL:
+			values = values.duplicate()
+			values.append_array(split[3])
+		else:
+			var stride: int = values.size() / count
+			for source: int in from:
+				values.append_array(values.slice(source * stride, (source + 1) * stride))
+		arrays[slot] = values
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for k in range((split[1] as PackedInt32Array).size()):
+		index[split[1][k]] = split[2][k]
+	arrays[Mesh.ARRAY_INDEX] = index
 
 
 ## 계산한 배열로 메시를 붙이고 재질을 단다(메인 스레드).
@@ -658,38 +739,13 @@ static func _clean_arms(id: String, arrays: Array) -> void:
 	var grip: Array = Shoulders.arm_weights(arm.b, arm.w)
 	arrays[Mesh.ARRAY_BONES] = grip[0]
 	arrays[Mesh.ARRAY_WEIGHTS] = grip[1]
-	arrays[Mesh.ARRAY_NORMAL] = _welded_normals(verts, arm.i)
+	arrays[Mesh.ARRAY_NORMAL] = arm.n
 	var ao: PackedFloat32Array = arm.ao[id]
 	var colors := PackedColorArray()
 	colors.resize(ao.size())
 	for i in range(ao.size()):
 		colors[i] = _shade(ao[i], SHADE_SKIN)
 	arrays[Mesh.ARRAY_COLOR] = colors
-
-
-static func _welded_normals(verts: PackedVector3Array, index: PackedInt32Array) -> PackedVector3Array:
-	var ids: Dictionary = {}
-	var weld := PackedInt32Array()
-	weld.resize(verts.size())
-	for i in range(verts.size()):
-		var key := Vector3i((verts[i] * 20000.0).round())
-		if not ids.has(key):
-			ids[key] = ids.size()
-		weld[i] = ids[key]
-	var sums := PackedVector3Array()
-	sums.resize(ids.size())
-	for t in range(0, index.size(), 3):
-		var a: Vector3 = verts[index[t]]
-		var b: Vector3 = verts[index[t + 1]]
-		var c: Vector3 = verts[index[t + 2]]
-		var n: Vector3 = (c - a).cross(b - a)
-		for k in range(3):
-			sums[weld[index[t + k]]] += n
-	var normals := PackedVector3Array()
-	normals.resize(verts.size())
-	for i in range(verts.size()):
-		normals[i] = sums[weld[i]].normalized()
-	return normals
 
 
 static func _clean_cloth(id: String, part_name: String, surface: int, arrays: Array) -> void:
@@ -1126,15 +1182,25 @@ static func _clean_parts(id: String, hair: String, hat_on: bool, shirt_color: Va
 		out[1].append_array(part.n)
 		out[2].append_array(shades)
 		if is_hair:
-			for i in range(points.size()):
-				out[3].append_array([head_bind, 0, 0, 0])
-				out[4].append_array([1.0, 0.0, 0.0, 0.0])
+			# 머리카락은 모두 머리 뼈 하나에 붙는다(빈 배열은 0 으로 채워진다).
+			var binds_of := PackedInt32Array()
+			var weights_of := PackedFloat32Array()
+			binds_of.resize(points.size() * 4)
+			weights_of.resize(points.size() * 4)
+			for i in range(0, binds_of.size(), 4):
+				binds_of[i] = head_bind
+				weights_of[i] = 1.0
+			out[3].append_array(binds_of)
+			out[4].append_array(weights_of)
 		else:
 			var grip: Array = Shoulders.cuff_weights(part.b, part.w, binds)
 			out[3].append_array(grip[0])
 			out[4].append_array(grip[1])
-		for k: int in part.i:
-			out[5].append(first + k)
+		var order_of: PackedInt32Array = (part.i as PackedInt32Array).duplicate()
+		if first > 0:
+			for i in range(order_of.size()):
+				order_of[i] += first
+		out[5].append_array(order_of)
 
 
 ## 면 배열 → 메시(메인 스레드).

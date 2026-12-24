@@ -2,16 +2,15 @@ extends RefCounted
 ## [부품] 꾸미기 소품을 빚는 점토(outfit_extras.gd 가 쓴다). 디자인 담당 소유.
 ## 조각을 여러 개 더한 뒤 commit() 하면 **메시 하나**가 된다(색은 정점에 — 소품 하나에 드로우콜 1~2개).
 ## 마감: MATTE 무광 점토 · SHINY 금속·비닐 · GLOW 스스로 빛남 · GLASS 반투명.
-## [각] 2026-12-24 사용자 "디자인이 로우폴리라 모자·다트·병 같은 소품은 살짝 각이 살아 있어야 아기자기하다":
-##   commit() 이 삼각형마다 제 면의 법선을 준다(FACET 만큼, 나머지는 매끈한 법선) → 면이 보이되 접힌 종이처럼 날카롭지 않다.
-##   면이 너무 잘면 각이 안 보인다 → 공·관·돌림체의 기본 면 수도 줄였다. 큰 면은 rings() 로 직접 짠다.
+## [면] 2026-12-24 사용자 "면이 너무 많고 하나하나 그림자가 져서 대충 만든 캐릭터 같다. 면을 뭉개자":
+##   모양(점)은 큰 면 그대로 두고 빛만 이웃 면과 이어 준다. 크게 꺾인 모서리(모자챙 끝 등)만 또렷하게 남는다(CREASE).
 
 const RoundKit = preload("res://art/pub/round_kit.gd")
 
 enum { MATTE, SHINY, GLOW, GLASS, METAL }
 
-## 면 법선을 섞는 정도(0 = 매끈 · 1 = 완전히 꺾인 면).
-const FACET: float = 0.86
+## 두 면이 이보다 덜 꺾였으면(도) 한 면처럼 이어서 빛을 받는다. rings() 로 짠 껍데기에 쓴다.
+const CREASE: float = 64.0
 
 static var _materials: Dictionary = {}
 static var _unit_balls: Dictionary = {}
@@ -22,18 +21,18 @@ var _parts: Dictionary = {}
 ## 메시 하나를 자리(at)에 더한다.
 func add(mesh: Mesh, at: Transform3D, color: Color, finish: int = MATTE) -> void:
 	var flip: bool = at.basis.determinant() < 0.0
-	var turn: Basis = at.basis.inverse().transposed()
+	# [2026-12-24 렉] 점은 엔진이 한꺼번에 옮긴다(하나씩 옮기면 소품 하나에 수십 ms). 고르게 키운 것은 법선도 그대로 한꺼번에 돌린다.
+	var even: bool = at.basis.is_conformal()
+	var turn: Basis = at.basis.orthonormalized() if even else at.basis.inverse().transposed()
 	for surface in range(mesh.get_surface_count()):
 		var arrays: Array = mesh.surface_get_arrays(surface)
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var points := PackedVector3Array()
-		var facing := PackedVector3Array()
-		points.resize(verts.size())
-		facing.resize(verts.size())
-		for i in range(verts.size()):
-			points[i] = at * verts[i]
-			facing[i] = (turn * normals[i]).normalized()
+		var points: PackedVector3Array = at * verts
+		var facing: PackedVector3Array = Transform3D(turn, Vector3.ZERO) * normals
+		if not even:
+			for i in range(facing.size()):
+				facing[i] = facing[i].normalized()
 		var order := PackedInt32Array()
 		if arrays[Mesh.ARRAY_INDEX] != null:
 			order = (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).duplicate()
@@ -162,43 +161,73 @@ func sheet(rows: Array, color: Color, finish: int = MATTE) -> void:
 func rings(rows: Array, color: Color, finish: int = MATTE, close: bool = true, tints: Array = [], open_loop: bool = false) -> void:
 	var count: int = (rows[0] as PackedVector3Array).size()
 	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
+	var spots := PackedInt32Array()
 	var colors := PackedColorArray()
-	var order := PackedInt32Array()
+	# 띠의 밝기는 고리에서 만나는 두 띠의 가운데 값으로 이어 준다(가로줄이 층지지 않게).
+	var shades := PackedColorArray()
+	for r in range(rows.size()):
+		var tone: float = 1.0
+		if not tints.is_empty():
+			tone = (float(tints[maxi(r - 1, 0) % tints.size()]) + float(tints[mini(r, rows.size() - 2) % tints.size()])) * 0.5
+		shades.append(Color(color.r * tone, color.g * tone, color.b * tone, color.a))
 	for r in range(rows.size() - 1):
-		var tone: float = float(tints[r % tints.size()]) if not tints.is_empty() else 1.0
-		var shade := Color(color.r * tone, color.g * tone, color.b * tone, color.a)
+		var low: int = r * count
+		var high: int = low + count
 		for k in range(count - 1 if open_loop else count):
 			var l: int = (k + 1) % count
-			_facet(verts, normals, colors, order, rows[r][k], rows[r][l], rows[r + 1][l], shade)
-			_facet(verts, normals, colors, order, rows[r][k], rows[r + 1][l], rows[r + 1][k], shade)
+			_face(verts, spots, colors, [rows[r][k], rows[r][l], rows[r + 1][l]], [low + k, low + l, high + l], [shades[r], shades[r], shades[r + 1]])
+			_face(verts, spots, colors, [rows[r][k], rows[r + 1][l], rows[r + 1][k]], [low + k, high + l, high + k], [shades[r], shades[r + 1], shades[r + 1]])
 	if close:
 		var last: PackedVector3Array = rows[rows.size() - 1]
+		var first: int = (rows.size() - 1) * count
 		var middle := Vector3.ZERO
 		for p: Vector3 in last:
 			middle += p / count
 		for k in range(count):
-			_facet(verts, normals, colors, order, last[k], last[(k + 1) % count], middle, color)
-	_append(verts, normals, colors, order, finish)
+			_face(verts, spots, colors, [last[k], last[(k + 1) % count], middle], [first + k, first + (k + 1) % count, first + count], [color, color, color])
+	_append(verts, _creased(verts, spots), colors, PackedInt32Array(range(verts.size())), finish)
 
 
-## 삼각형 하나(a → b → c 를 바깥에서 볼 때 시계 방향 = Godot 앞면). 법선 = 제 면.
-func _facet(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, order: PackedInt32Array, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
-	var out: Vector3 = (c - a).cross(b - a)
-	if out.length_squared() < 1e-14:
+## 삼각형 하나(a → b → c 를 바깥에서 볼 때 시계 방향 = Godot 앞면). ids = 점마다 고리에서의 자리 번호.
+func _face(verts: PackedVector3Array, spots: PackedInt32Array, colors: PackedColorArray, corners: Array, ids: Array, tints: Array) -> void:
+	if ((corners[2] - corners[0]) as Vector3).cross(corners[1] - corners[0]).length_squared() < 1e-14:
 		return
-	out = out.normalized()
-	for p: Vector3 in [a, b, c]:
-		order.append(verts.size())
-		verts.append(p)
-		normals.append(out)
-		colors.append(color)
+	for k in range(3):
+		verts.append(corners[k])
+		spots.append(ids[k])
+		colors.append(tints[k])
+
+
+## 모서리마다: 같은 자리에 모인 면 가운데 CREASE 보다 덜 꺾인 면끼리 넓이만큼 섞은 법선.
+static func _creased(verts: PackedVector3Array, spots: PackedInt32Array) -> PackedVector3Array:
+	var faces: Dictionary = {}
+	var wide := PackedVector3Array()
+	var facing := PackedVector3Array()
+	for i in range(0, verts.size(), 3):
+		var out: Vector3 = (verts[i + 2] - verts[i]).cross(verts[i + 1] - verts[i])
+		for k in range(3):
+			if not faces.has(spots[i + k]):
+				faces[spots[i + k]] = PackedInt32Array()
+			faces[spots[i + k]].append(wide.size())
+		wide.append(out)
+		facing.append(out.normalized())
+	var limit: float = cos(deg_to_rad(CREASE))
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for i in range(verts.size()):
+		var mine: Vector3 = facing[i / 3]
+		var sum := Vector3.ZERO
+		for f: int in faces[spots[i]]:
+			if facing[f].dot(mine) > limit:
+				sum += wide[f]
+		normals[i] = sum.normalized()
+	return normals
 
 
 func commit() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	for finish: int in _parts:
-		var part: Array = _parts[finish] if finish == GLOW else _faceted(_parts[finish])
+		var part: Array = _parts[finish] if finish == GLOW else _split(_parts[finish])
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = part[0]
@@ -210,8 +239,8 @@ func commit() -> ArrayMesh:
 	return mesh
 
 
-## 삼각형마다 점을 따로 두고 법선을 제 면 쪽으로 돌린다(FACET).
-static func _faceted(part: Array) -> Array:
+## 삼각형마다 점을 따로 둔다(줄무늬 색이 면 경계에서 또렷하게 끊기게). 법선은 매끈한 것을 그대로 쓴다.
+static func _split(part: Array) -> Array:
 	var verts: PackedVector3Array = part[0]
 	var normals: PackedVector3Array = part[1]
 	var colors: PackedColorArray = part[2]
@@ -219,26 +248,46 @@ static func _faceted(part: Array) -> Array:
 	var points := PackedVector3Array()
 	var facing := PackedVector3Array()
 	var tints := PackedColorArray()
-	var index := PackedInt32Array()
+	points.resize(order.size())
+	facing.resize(order.size())
+	tints.resize(order.size())
+	var count: int = 0
 	for t in range(0, order.size(), 3):
-		var a: Vector3 = verts[order[t]]
-		var b: Vector3 = verts[order[t + 1]]
-		var c: Vector3 = verts[order[t + 2]]
+		var i0: int = order[t]
+		var i1: int = order[t + 1]
+		var i2: int = order[t + 2]
+		var a: Vector3 = verts[i0]
+		var b: Vector3 = verts[i1]
+		var c: Vector3 = verts[i2]
 		var out: Vector3 = (c - a).cross(b - a)
 		if out.length_squared() < 1e-16:
 			continue
 		out = out.normalized()
-		# 면마다 한 색: 줄무늬가 번지지 않고 또렷하게 끊긴다.
-		var tint: Color = colors[mini(order[t], mini(order[t + 1], order[t + 2]))]
-		for e in range(3):
-			var i: int = order[t + e]
-			# 매끈한 법선이 반대쪽을 보는 면(얇은 판 모서리)은 제 면만 쓴다.
-			var soft: Vector3 = normals[i] if normals[i].dot(out) > 0.0 else out
-			index.append(points.size())
-			points.append(verts[i])
-			facing.append(soft.lerp(out, FACET).normalized())
-			tints.append(tint)
-	return [points, facing, tints, index]
+		# 색이 크게 다른 면은 한 색으로: 줄무늬가 번지지 않고 또렷하게 끊긴다. 비슷한 색(그늘)은 그대로 이어진다.
+		var tint: Color = colors[mini(i0, mini(i1, i2))]
+		var striped: bool = _far(tint, colors[i0]) or _far(tint, colors[i1]) or _far(tint, colors[i2])
+		# 매끈한 법선이 반대쪽을 보는 면(얇은 판 모서리)은 제 면만 쓴다.
+		var n0: Vector3 = normals[i0]
+		var n1: Vector3 = normals[i1]
+		var n2: Vector3 = normals[i2]
+		points[count] = a
+		points[count + 1] = b
+		points[count + 2] = c
+		facing[count] = n0 if n0.dot(out) > 0.0 else out
+		facing[count + 1] = n1 if n1.dot(out) > 0.0 else out
+		facing[count + 2] = n2 if n2.dot(out) > 0.0 else out
+		tints[count] = tint if striped else colors[i0]
+		tints[count + 1] = tint if striped else colors[i1]
+		tints[count + 2] = tint if striped else colors[i2]
+		count += 3
+	points.resize(count)
+	facing.resize(count)
+	tints.resize(count)
+	return [points, facing, tints, PackedInt32Array(range(count))]
+
+
+static func _far(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) > 0.3
 
 
 func _append(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, order: PackedInt32Array, finish: int) -> void:
@@ -249,8 +298,13 @@ func _append(verts: PackedVector3Array, normals: PackedVector3Array, colors: Pac
 	part[0].append_array(verts)
 	part[1].append_array(normals)
 	part[2].append_array(colors)
-	for i in range(order.size()):
-		part[3].append(first + order[i])
+	if first == 0:
+		part[3].append_array(order)
+		return
+	var moved: PackedInt32Array = order.duplicate()
+	for i in range(moved.size()):
+		moved[i] += first
+	part[3].append_array(moved)
 
 
 func _quad(verts: PackedVector3Array, normals: PackedVector3Array, order: PackedInt32Array, a: int, b: int, c: int, d: int) -> void:

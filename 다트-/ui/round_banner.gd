@@ -161,7 +161,10 @@ func _draw() -> void:
 func _draw_seconds(font: Font, baseline_center: Vector2, font_size: int, color: Color, urgent: bool) -> void:
 	var beat: float = 1.0 - (_left - floorf(_left))
 	var pop: float = 1.0 + 0.25 * exp(-beat * 8.0) if urgent and _left > 0.0 else 1.0
-	_draw_centered(font, baseline_center, "%d" % ceili(_left), int(font_size * pop), color)
+	# 글자 크기를 바꾸면 크기마다 글자를 새로 새긴다 → 배율로 키운다.
+	draw_set_transform(baseline_center, 0.0, Vector2.ONE * pop)
+	_draw_centered(font, Vector2.ZERO, "%d" % ceili(_left), font_size, color)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_centered(font: Font, baseline_center: Vector2, text: String, font_size: int, color: Color) -> void:

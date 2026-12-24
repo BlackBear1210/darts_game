@@ -87,7 +87,7 @@ static func load_saved() -> void:
 		visual_effects = bool(file.get_value("display", "visual_effects", true))
 		reduced_motion = bool(file.get_value("display", "reduced_motion", false))
 		fullscreen = bool(file.get_value("display", "fullscreen", false))
-		quality = clampi(int(file.get_value("display", "quality", 1)), 0, 2)
+		quality = clampi(int(file.get_value("display", "quality", _first_quality())), 0, 2)
 		smooth_aa = bool(file.get_value("display", "smooth_aa", false))
 		shadows = clampi(int(file.get_value("display", "shadows", 2)), 0, 3)
 		frame_limit = int(file.get_value("display", "frame_limit", 0))
@@ -116,7 +116,27 @@ static func load_saved() -> void:
 		light_corner = clampf(float(file.get_value("display", "light_corner", 1.0)), 0.0, 2.5)
 		light_warmth = clampf(float(file.get_value("display", "light_warmth", 0.0)), -1.0, 1.0)
 		light_glow = clampf(float(file.get_value("display", "light_glow", 1.0)), 0.0, 2.5)
+	else:
+		quality = _first_quality()
 	apply()
+
+
+## 화질을 고른 적이 없는 사람의 처음 화질. 그래픽 카드가 따로 없는(내장) PC 는 가벼움으로 시작한다 — 설정에서 언제든 바꾼다.
+## [2026-12-24] 내장 그래픽(Iris Xe)에서 "기본"은 평균 19 ms(초당 52장)라 60장을 못 지켰다.
+static func _first_quality() -> int:
+	return 0 if is_built_in_gpu(RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_type()) else 1
+
+
+## 내장 그래픽인가. 윈도우(D3D12)의 엔진은 내장도 "따로 달린 카드"로 알려 주므로 이름도 본다.
+## 인텔은 Arc 말고 모두, AMD 는 모델 이름에 RX·Pro 가 없는 "Radeon … Graphics" 가 내장이다.
+static func is_built_in_gpu(gpu_name: String, type: int) -> bool:
+	var words: String = gpu_name.to_lower()
+	if type == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		return true
+	if words.contains("intel"):
+		return not words.contains("arc")
+	return words.contains("radeon") and words.contains("graphics") and not words.contains(" rx ") and not words.contains(" pro ")
+
 
 ## 화질(가벼움·기본·높음)별 계단선 방지(2026-11-30 지글거림 점검 → 2026-12-05 다시 고침).
 ## 2026-11-30: 계단선 방지가 꺼져 있어 가는 물체·다트판 철사가 깜빡였다 → 기본·높음 = TAA 로 했다.
@@ -130,9 +150,10 @@ static func load_saved() -> void:
 const SCREEN_AA: Array[Viewport.ScreenSpaceAA] = [Viewport.SCREEN_SPACE_AA_FXAA, Viewport.SCREEN_SPACE_AA_SMAA, Viewport.SCREEN_SPACE_AA_SMAA]
 const MSAA: Array[Viewport.MSAA] = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_4X]
 const RENDER_SCALE: Array[float] = [0.65, 1.0, 1.0]
-## 그림자 단계별 그림자 그림 크기(본 화면, 픽셀)와 가장자리 다듬기. 기본 = 엔진 처음 값이라 예전과 같다. 크기 0 = 그림자를 안 그린다.
+## 그림자 단계별 그림자 그림 크기(본 화면, 픽셀)와 가장자리 다듬기. 크기 0 = 그림자를 안 그린다.
+## 기본의 가장자리는 엔진 처음 값(SOFT_LOW)보다 한 단계 위다: 그 값은 목 · 볼의 흐린 그림자에 점무늬를 남겼고, 화면 비용은 같다(2026-12-25).
 const SHADOW_ATLAS: Array[int] = [0, 2048, 4096, 8192]
-const SHADOW_FILTER: Array[RenderingServer.ShadowQuality] = [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
+const SHADOW_FILTER: Array[RenderingServer.ShadowQuality] = [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH]
 
 ## 메뉴의 3D 배경과 옷장도 경기에서 고른 렌더 해상도를 따른다. 2D 글자는 원 해상도로 남는다.
 ## turning_preview: 옷장 미리보기처럼 캐릭터가 빙글 도는 작은 화면 — TAA 잔상이 남지 않게 늘 SMAA 를 쓴다.

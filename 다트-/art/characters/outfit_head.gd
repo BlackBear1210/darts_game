@@ -27,20 +27,44 @@ const EAR_X: float = 0.138
 const EAR_TOP: float = 1.618
 
 static var _clouds: Dictionary = {}
+## 모자 받침을 잰 결과(머리 모양 → 자리). 2026-12-24 렉: 모자를 쓴 사람은 옷을 입힐 때마다 머리 점 수만 개를 다시 훑어 25~35 ms 가 들었다.
+static var _seats: Dictionary = {}
 
 
 ## 머리 겉면의 점들. hair = 헤어까지(거짓이면 얼굴 · 두피만). 같은 메시는 한 번만 꺼낸다.
 static func cloud(skeleton: Skeleton3D, hair: bool = true) -> PackedVector3Array:
 	var all := PackedVector3Array()
-	for path: String in ["Body", "Body/BodyHead", "Body/BodyFace"] + (["Hair_01", "CharacterParts"] if hair else []):
-		var node := skeleton.get_node_or_null(path) as MeshInstance3D
-		if node == null or node.mesh == null:
-			continue
-		var key: int = node.mesh.get_instance_id()
+	for mesh: Mesh in _head_meshes(skeleton, hair):
+		var key: int = mesh.get_instance_id()
 		if not _clouds.has(key):
-			_clouds[key] = _head_points(node.mesh)
+			_clouds[key] = _head_points(mesh)
 		all.append_array(_clouds[key])
 	return all
+
+
+static func _head_meshes(skeleton: Skeleton3D, hair: bool) -> Array[Mesh]:
+	var found: Array[Mesh] = []
+	for path: String in ["Body", "Body/BodyHead", "Body/BodyFace"] + (["Hair_01", "CharacterParts"] if hair else []):
+		var node := skeleton.get_node_or_null(path) as MeshInstance3D
+		if node != null and node.mesh != null:
+			found.append(node.mesh)
+	return found
+
+
+## 머리 모양 이름표: 같은 메시들로 된 머리는 같은 값 → 잰 결과를 다시 쓴다. more = 재는 방법(모자 종류).
+static func _shape_key(skeleton: Skeleton3D, more: Array) -> Array:
+	var key: Array = more.duplicate()
+	for mesh: Mesh in _head_meshes(skeleton, true):
+		key.append(mesh.get_instance_id())
+	return key
+
+
+static func _seat_node(head: Node3D, at: Transform3D) -> Node3D:
+	var seat := Node3D.new()
+	seat.name = "Approved_hat"
+	head.add_child(seat)
+	seat.transform = at * Transform3D(Basis.IDENTITY, -(NpcOutfit.HEAD_AXIS + Vector3(0, NpcOutfit.HAT_BASE_Y, 0)))
+	return seat
 
 
 ## 메시에서 머리 높이의 점만 고른다. 면이 큰 헤어는 모서리를 6 mm 마다 나눈 점도 넣는다.
@@ -183,6 +207,13 @@ static func hat_level(z: float) -> float:
 
 ## 모자 받침: 지금 머리(헤어 포함) 둘레에 맞춘 자리 · 기울기 · 크기. 모자는 이 받침 아래에서 예전처럼 HEAD_AXIS · HAT_BASE_Y 에 만든다.
 static func hat_seat(skeleton: Skeleton3D, head: Node3D) -> Node3D:
+	var key: Array = _shape_key(skeleton, ["테"])
+	if not _seats.has(key):
+		_seats[key] = _measure_rim(skeleton)
+	return _seat_node(head, _seats[key])
+
+
+static func _measure_rim(skeleton: Skeleton3D) -> Transform3D:
 	var low := Vector2(-0.12, -0.20)
 	var high := Vector2(0.12, 0.05)
 	var rim := PackedVector2Array()
@@ -200,24 +231,22 @@ static func hat_seat(skeleton: Skeleton3D, head: Node3D) -> Node3D:
 	half = half * minf(over, 1.10) + Vector2.ONE * HAT_GAP
 	var fit := Vector3(clampf(half.x / HAT_BORE, 0.78, 1.12), 1.0, clampf(half.y / HAT_BORE, 0.82, 1.16))
 	fit.y = clampf(sqrt(fit.x * fit.z), 0.92, 1.05)
-	var seat := Node3D.new()
-	seat.name = "Approved_hat"
-	head.add_child(seat)
-	var turn := Basis(Vector3.RIGHT, atan(HAT_SLOPE)) * Basis.from_scale(fit)
-	seat.transform = Transform3D(turn, Vector3(0, hat_level(middle.y), middle.y)) * Transform3D(Basis.IDENTITY, -(NpcOutfit.HEAD_AXIS + Vector3(0, NpcOutfit.HAT_BASE_Y, 0)))
-	return seat
+	return Transform3D(Basis(Vector3.RIGHT, atan(HAT_SLOPE)) * Basis.from_scale(fit), Vector3(0, hat_level(middle.y), middle.y))
 
 
 ## 머리 위에 얹는 모자(파티 고깔)의 받침: 정수리에서 side 만큼 옆 · radius 만한 둘레가 헤어에 닿는 높이.
 static func top_seat(skeleton: Skeleton3D, head: Node3D, side: float, radius: float) -> Node3D:
+	var key: Array = _shape_key(skeleton, ["정수리", side, radius])
+	if not _seats.has(key):
+		_seats[key] = _measure_top(skeleton, side, radius)
+	return _seat_node(head, _seats[key])
+
+
+static func _measure_top(skeleton: Skeleton3D, side: float, radius: float) -> Transform3D:
 	var at := Vector2(side, -0.065)
 	var level: float = 1.70
 	for p: Vector3 in cloud(skeleton):
 		var away: float = Vector2(p.x, p.z).distance_to(at)
 		if away > radius * 0.75 and away < radius * 1.05:
 			level = maxf(level, p.y)
-	var seat := Node3D.new()
-	seat.name = "Approved_hat"
-	head.add_child(seat)
-	seat.transform = Transform3D(Basis(Vector3.BACK, -side * 5.0), Vector3(at.x, level - 0.010, at.y)) * Transform3D(Basis.IDENTITY, -(NpcOutfit.HEAD_AXIS + Vector3(0, NpcOutfit.HAT_BASE_Y, 0)))
-	return seat
+	return Transform3D(Basis(Vector3.BACK, -side * 5.0), Vector3(at.x, level - 0.010, at.y))

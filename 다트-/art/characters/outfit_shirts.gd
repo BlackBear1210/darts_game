@@ -18,9 +18,10 @@ const LIST: Array[Dictionary] = [
 ]
 ## 캐릭터 자료 clean.extras 의 조각 순서 → 역할. 여기 없는 조각(바짓단 · 발목 고리)은 캐릭터 색 그대로다.
 const ROLES: Dictionary = {
+	"base": ["neck"],
 	"jun": ["collar", "neck", "pocket", "pocket", "cuff", "cuff"],
 	"som": ["neck", "pocket", "pocket", "cuff", "", "cuff", ""],
-	"on": ["collar", "cuff", "pocket", "", "cuff", "pocket", ""],
+	"on": ["collar", "cuff", "pocket", "", "cuff", "pocket", "", "neck"],
 }
 ## 목 둘레를 속 고리가 막아 주는 캐릭터는 티셔츠에서 깃을 뗀다.
 const COLLAR_OFF: Dictionary = {"줄무늬 티": ["jun"]}

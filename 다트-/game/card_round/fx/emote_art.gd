@@ -112,6 +112,16 @@ static func draw(canvas: CanvasItem, index: int, center: Vector2, radius: float)
 			canvas.draw_string(font, center + Vector2(-width * 0.5, 0.28 * u), "GG", HORIZONTAL_ALIGNMENT_LEFT, -1, size, INK)
 
 
+## 효과음 하나를 미리 합성한다(app/asset_warmup.gd). 남은 것이 있으면 true.
+## 안 하면 감정표현을 처음 쓸 때마다 화면이 4~10ms 씩 늦는다(2026-12-24 실측).
+static func prewarm_step() -> bool:
+	for index in range(COUNT):
+		if not _sounds.has(index):
+			sound(index)
+			return true
+	return false
+
+
 ## index 감정의 효과음(처음 한 번 만들고 다시 쓴다).
 static func sound(index: int) -> AudioStreamWAV:
 	if _sounds.has(index):

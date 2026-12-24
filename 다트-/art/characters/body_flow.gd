@@ -110,7 +110,6 @@ var _arm_length: float
 ## 손목에서 손끝까지 · 새끼손가락에서 집게손가락까지(손뼈 좌표).
 var _tip_in_hand: Array[Vector3] = []
 var _across: Array[Vector3] = []
-var _quiet := PackedInt32Array([0, 0])
 ## 지난 프레임에 손목을 끌리게 했는가 [오른손, 왼손].
 var _trailing := [false, false]
 

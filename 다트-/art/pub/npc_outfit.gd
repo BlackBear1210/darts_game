@@ -101,10 +101,6 @@ static func cap(head: Node3D, accent: Color) -> void:
 	_cap(head, accent)
 
 
-static func beanie(head: Node3D, accent: Color) -> void:
-	_beanie(head, accent)
-
-
 static func glasses(head: Node3D) -> void:
 	_glasses(head)
 
@@ -191,20 +187,6 @@ static func _cap(head: Node3D, accent: Color) -> void:
 	var visor := MeshKit.mesh_node(root, "CapVisor", RoundKit.rounded_slab_mesh(Vector2(0.26, 0.2), 0.012, 0.07), Vector3(0, 0.0, -0.25), cloth)
 	visor.rotation.x = -0.22
 	MeshKit.mesh_node(root, "CapButton", RoundKit.sphere_mesh(0.016, 10), Vector3(0, 0.155, 0), cloth)
-
-
-## 비니(털모자): 둥근 머리 + 접은 단 + 방울.
-static func _beanie(head: Node3D, accent: Color) -> void:
-	var root := Node3D.new()
-	root.name = "Beanie"
-	root.position = HEAD_AXIS + Vector3(0, HAT_BASE_Y - 0.05, 0.0)
-	root.scale = Vector3(1.03, 1, HAT_DEPTH_SCALE)
-	head.add_child(root)
-	var knit := RoundKit.clay("outfit_beanie_" + accent.to_html(false), accent.to_html(false), 0.97)
-	var dome := RoundKit.rounded_profile(PackedVector2Array([Vector2(0, 0), Vector2(0.195, 0), Vector2(0.19, 0.08), Vector2(0.15, 0.16), Vector2(0, 0.19)]), 0.04, 3)
-	RoundKit.lathe(root, "BeanieDome", dome, Vector3.ZERO, knit, 32)
-	MeshKit.mesh_node(root, "BeanieCuff", RoundKit.ring_mesh("outfit_beanie_cuff", 0.197, RoundKit.rounded_rect_profile(Vector2(0.03, 0.06), 0.012, 3), 32), Vector3(0, 0.03, 0), knit)
-	MeshKit.mesh_node(root, "BeaniePom", RoundKit.sphere_mesh(0.045, 12), Vector3(0, 0.2, 0), _clay("beanie_pom", "f1ece0", 0.98))
 
 
 ## 둥근 안경: 테 두 개 + 코다리 + 다리(귀 쪽으로).

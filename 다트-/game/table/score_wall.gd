@@ -42,6 +42,8 @@ var anchor := Vector3.INF
 var facing := 0.0
 var board_scale := SCALE
 var resolution := RESOLUTION
+## 같은 점수를 보이는 다른 벽의 점수판. 정하면 그 그림을 그대로 비추고 따로 그리지 않는다(resolution 은 안 쓴다).
+var twin: ScoreWall
 
 
 func _ready() -> void:
@@ -54,7 +56,10 @@ func _ready() -> void:
 		position = Vector3(RIGHT_EDGE - (SIZE.x * 0.5 + SIDE) * board_scale, CENTER_Y, wall_z + WALL_GAP * board_scale)
 	var half := SIZE * 0.5
 	_build_wood(half)
-	face.mount(self, Vector3(0, 0, 0.033), SIZE, resolution)
+	if twin != null:
+		face.mirror(twin.face, self, Vector3(0, 0, 0.033), SIZE)
+	else:
+		face.mount(self, Vector3(0, 0, 0.033), SIZE, resolution)
 	# 유리: 화면 위 아주 옅은 반사막(방 조명이 유리에 비친다).
 	var glass := MeshInstance3D.new()
 	glass.name = "MonitorGlass"

@@ -164,11 +164,6 @@ func tray(side: int, face: Vector3, tips: Vector3, amount: float) -> void:
 	motion._layer.prop_grip.tray(side, face, tips, amount)
 
 
-## 쥔 물건의 지금 자리(월드).
-func held_at(side: int) -> Transform3D:
-	return rig.global_transform * motion._layer.prop_grip.held_pose(side)
-
-
 ## 머리에 쓴 꾸미기를 이 막 동안만 감춘다(소품과 겹친다). kinds = "hat"(모자 · 머리띠) · "eyes"(안경) · "ears"(귀걸이 · 헤드폰).
 func take_off(kinds: Array[String]) -> void:
 	const NAMES: Dictionary = {"hat": ["_hat", "Hat", "Cap", "Beanie", "Headband"], "eyes": ["_eyes", "EyeWear"], "ears": ["EarWear"]}

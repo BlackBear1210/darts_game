@@ -624,7 +624,12 @@ func _arrive(kind: String, at: Vector3, victim_id: int, thrower: PlayerView = nu
 func _rope_bundle() -> Node3D:
 	var bundle := Node3D.new()
 	bundle.name = "RopeBundle"
-	var mesh := CardGear._mesh("rope_bundle", func(clay: CardGear.Clay) -> void:
+	bundle.add_child(_still(_rope_mesh()))
+	return bundle
+
+
+static func _rope_mesh() -> ArrayMesh:
+	return CardGear._mesh("rope_bundle", func(clay: CardGear.Clay) -> void:
 		for k in range(3):
 			var loop := PackedVector3Array()
 			for i in range(28):
@@ -634,8 +639,15 @@ func _rope_bundle() -> Node3D:
 		for side: float in [-1.0, 1.0]:
 			clay.tube(PackedVector3Array([Vector3(0.14 * side, 0.0, 0.0), Vector3(0.22 * side, 0.0, 0.06 * side), Vector3(0.30 * side, 0.0, 0.16 * side)]), [0.013], CardGear.ROPE_LIGHT, CardGear.Clay.MATTE, false, 8)
 			clay.ball(Vector3(0.31 * side, 0.0, 0.18 * side), Vector3.ONE * 0.045, Color("41474f"), CardGear.Clay.METAL))
-	bundle.add_child(_still(mesh))
-	return bundle
+
+
+## 날아가는 소품 메시 하나를 미리 빚는다(app/asset_warmup.gd — 처음 쓸 때 10~20ms 멈추던 것). 남은 것이 있으면 true.
+static func prewarm_step() -> bool:
+	for piece: Array in [["rope_bundle", _rope_mesh], ["lure", _lure_mesh]]:
+		if not CardGear.has_mesh(piece[0]):
+			(piece[1] as Callable).call()
+			return true
+	return FloorMines.prewarm_step()
 
 
 static func _still(mesh: Mesh) -> MeshInstance3D:
@@ -661,7 +673,12 @@ var _ropes: Array[Dictionary] = []
 func _lure() -> Node3D:
 	var lure := Node3D.new()
 	lure.name = "Lure"
-	lure.add_child(_still(CardGear._mesh("lure", func(clay: CardGear.Clay) -> void:
+	lure.add_child(_still(_lure_mesh()))
+	return lure
+
+
+static func _lure_mesh() -> ArrayMesh:
+	return CardGear._mesh("lure", func(clay: CardGear.Clay) -> void:
 		clay.ball(Vector3(0.0, 0.028, 0.0), Vector3(0.056, 0.046, 0.056), Color("d8402f"), CardGear.Clay.SHINY)
 		clay.ball(Vector3(0.0, 0.004, 0.0), Vector3(0.054, 0.040, 0.054), Color("fff6e3"), CardGear.Clay.SHINY)
 		clay.rod(Vector3(0.0, 0.06, 0.0), Vector3(0.0, 0.10, 0.0), 0.008, Color("41474f"), CardGear.Clay.METAL)
@@ -670,8 +687,7 @@ func _lure() -> Node3D:
 			var a: float = PI * k / 8.0
 			bend.append(Vector3(0.042 - cos(a) * 0.042, -0.12 - sin(a) * 0.042, 0.0))
 		bend.append(Vector3(0.084, -0.088, 0.0))
-		clay.tube(bend, [0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.009, 0.004], Color("c3ccd3"), CardGear.Clay.METAL, false, 8))))
-	return lure
+		clay.tube(bend, [0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.010, 0.009, 0.004], Color("c3ccd3"), CardGear.Clay.METAL, false, 8))
 
 
 ## 찌가 닿았다: 걸린 사람이 있으면 줄이 그 사람 허리에 이어진 채 끌려오는 동안 남고, 빗나가면 잠깐 뒤 걷힌다.

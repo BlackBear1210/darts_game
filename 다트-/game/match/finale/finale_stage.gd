@@ -279,10 +279,6 @@ func receive(data: Dictionary) -> void:
 		_act.event(data)
 
 
-func actor_of(peer_id: int) -> Actor:
-	return _actors.get(peer_id)
-
-
 ## 나간 사람의 배우를 뺀다. 결과 화면 뒤에서 마지막 장면이 이어지는 동안에도 부른다(빌린 몸이 사라졌는데 계속 움직이면 매 프레임 오류가 난다).
 func _drop_missing(state: MatchState) -> void:
 	var again: bool = false

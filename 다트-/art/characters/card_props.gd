@@ -214,6 +214,10 @@ static func _mesh(key: String, build: Callable) -> ArrayMesh:
 	return _shared[key]
 
 
+static func has_mesh(key: String) -> bool:
+	return _shared.has(key)
+
+
 static func _add(parent: Node3D, mesh: Mesh, at: Vector3 = Vector3.ZERO, material: Material = null) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh

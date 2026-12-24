@@ -130,7 +130,7 @@ func equip(seat: int, shirt: int, character: int = 0) -> void:
 		add_child(_viewport)
 		_pose = _viewport.get_node("Pose")
 		_camera = _viewport.get_node("Camera")
-		var eye := get_parent() as Camera3D
+		var eye: Camera3D = _eye()
 		if eye != null:
 			_camera.fov = eye.fov
 		_light = HandLight.new(_viewport, _camera)
@@ -150,13 +150,21 @@ func equip(seat: int, shirt: int, character: int = 0) -> void:
 		_build_arm(seat, shirt, character)
 	arm.set_shirt(shirt)
 	held.paint(PlayerLook.COLORS[seat])
-	_redraw()
+	_warm()
 
 
 ## 방의 등이 새로 생겼다(game.gd refresh_lights).
 func light_from(lights: Array[Light3D], world: WorldEnvironment) -> void:
 	if _light != null:
 		_light.collect(lights, world)
+		_light.follow(_eye(), 0.0)
+		_warm()
+
+
+## 손이 안 보여도 한 번 그려 둔다. 방에 들어오는 동안 해 두지 않으면 첫 차례에 손이 처음 그려지는 순간 40~50ms 멈춘다(2026-12-24 실측).
+func _warm() -> void:
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## 손이 보이는 동안 매 프레임: 내가 선 자리의 빛을 손에 옮긴다(game.gd _animate_hand).
@@ -247,6 +255,10 @@ func _sync_visibility() -> void:
 		_redraw()
 	else:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func _eye() -> Camera3D:
+	return get_parent() as Camera3D
 
 
 func _redraw() -> void:

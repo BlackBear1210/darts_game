@@ -73,8 +73,11 @@ var _trail_at := Vector3.INF
 var _trail_next: int = 0
 var _soot_parts: Array[MeshInstance3D] = []
 var _soot: ShaderMaterial
-static var _glow_code: Shader
-static var _soot_code: Shader
+## 미리 만들기(prewarm_step)가 쓰는 안 보이는 몸 · 소품 부품 · 아직 안 만든 소품 이름.
+static var _warm_model: Node3D
+static var _warm_gear: RefCounted
+static var _warm_names: Array[String] = []
+static var _warm_started: bool = false
 
 
 func _wants() -> Dictionary:
@@ -115,6 +118,50 @@ func rod_tip() -> Vector3:
 ## 손바닥 자리(월드).
 func palm(bone: String) -> Vector3:
 	return _on_bone(bone).global_transform * Vector3(-0.575 if bone == "hand.L" else 0.575, 0.645, -0.06)
+
+
+static func _overlay_shader(key: String, code: String) -> Shader:
+	if not _shared.has(key):
+		var shader := Shader.new()
+		shader.code = code
+		_shared[key] = shader
+	return _shared[key]
+
+
+## [2026-12-24 렉] 소품은 처음 걸리는 순간 한 번 빚는다(하나에 10~70ms) → 카드를 처음 쓸 때마다 화면이 멈췄다.
+## 타이틀 화면에서 안 보이는 몸에 한 번씩 만들어 메시 창고(_shared)를 채워 둔다. 한 번 부를 때 하나만 만든다.
+## app/asset_warmup.gd 가 캐릭터 메시를 다 만든 뒤에 부른다. 남은 것이 있으면 true.
+## 새 소품은 _build_<이름> 을 쓰기만 하면 저절로 여기 들어온다.
+static func prewarm_step(host: Node) -> bool:
+	if host == null or not host.is_inside_tree():
+		return false
+	if not _warm_started:
+		_warm_started = true
+		_overlay_shader("glow_shader", GLOW_SHADER)
+		_overlay_shader("soot_shader", SOOT_SHADER)
+		_warm_model = PlayerLook.character(0)
+		_warm_model.name = "PropWarmup"
+		_warm_model.visible = false
+		_warm_model.process_mode = Node.PROCESS_MODE_DISABLED
+		host.add_child(_warm_model)
+		_warm_gear = (load("res://art/characters/card_gear.gd") as GDScript).new(_warm_model, CharacterMotion.new(_warm_model))
+		for method: Dictionary in _warm_gear.get_method_list():
+			var title: String = str(method.name)
+			if title.begins_with("_build_") and not _warm_names.has(title.trim_prefix("_build_")):
+				_warm_names.append(title.trim_prefix("_build_"))
+		return true
+	for number: int in PLATE_NUMBERS:
+		if not _shared.has("plate_number_%d" % number):
+			_plate_number(number)
+			return true
+	if not _warm_names.is_empty():
+		_warm_gear.call("_make", _warm_names.pop_back())
+		return true
+	if is_instance_valid(_warm_model):
+		_warm_model.queue_free()
+	_warm_model = null
+	_warm_gear = null
+	return false
 
 
 func advance(delta: float) -> void:
@@ -240,16 +287,9 @@ static func _make_plate(clay: Clay) -> void:
 		_sector(clay, 0.585, 0.725, from, to, -0.014, field)
 		_sector(clay, 0.725, 0.81, from, to, -0.015, ring)
 		_sector(clay, 0.81, 0.97, from, to, -0.014, PLATE_BLACK)
-		var number := TextMesh.new()
-		number.font = load(FONT)
-		number.font_size = 64
-		number.pixel_size = 1.0 / 64.0
-		number.depth = 0.02
-		number.curve_step = 6.0
-		number.text = str(PLATE_NUMBERS[k])
 		# 앞에서 볼 때 위가 20, 시계 방향으로 1 · 18 · 4 …
 		var a: float = TAU * k / 20.0
-		clay.add(number, Transform3D(Basis(Vector3.UP, PI).scaled_local(Vector3(0.125, 0.125, 0.3)), Vector3(-sin(a) * 0.892, cos(a) * 0.892, -0.018)), PLATE_CREAM, Clay.MATTE)
+		clay.add(_plate_number(PLATE_NUMBERS[k]), Transform3D(Basis(Vector3.UP, PI).scaled_local(Vector3(0.125, 0.125, 0.3)), Vector3(-sin(a) * 0.892, cos(a) * 0.892, -0.018)), PLATE_CREAM, Clay.MATTE)
 	# 쇠줄: 칸과 고리 사이.
 	for radius: float in [0.25, 0.50, 0.585, 0.725, 0.81]:
 		var wire := PackedVector3Array()
@@ -260,6 +300,22 @@ static func _make_plate(clay: Clay) -> void:
 	# 뒤쪽 손잡이 두 개.
 	for x: float in [-0.22, 0.22]:
 		clay.tube(PackedVector3Array([Vector3(x, 0.10, 0.035), Vector3(x, 0.09, 0.085), Vector3(x, 0.27, 0.085), Vector3(x, 0.26, 0.035)]), [0.018], Color("2e2622"), Clay.MATTE, false, 8)
+
+
+## 판 숫자 한 개의 글자 메시. 하나에 2~4ms 라 미리 만들기(prewarm_step)가 나눠 만들 수 있게 따로 둔다.
+static func _plate_number(number: int) -> TextMesh:
+	var key: String = "plate_number_%d" % number
+	if not _shared.has(key):
+		var text := TextMesh.new()
+		text.font = load(FONT)
+		text.font_size = 64
+		text.pixel_size = 1.0 / 64.0
+		text.depth = 0.02
+		text.curve_step = 6.0
+		text.text = str(number)
+		text.surface_get_arrays(0)
+		_shared[key] = text
+	return _shared[key]
 
 
 ## 고리 한 칸(앞면만).
@@ -400,11 +456,8 @@ func _shine(delta: float) -> void:
 		return
 	if _glow_parts.is_empty():
 		if _glow == null:
-			if _glow_code == null:
-				_glow_code = Shader.new()
-				_glow_code.code = GLOW_SHADER
 			_glow = ShaderMaterial.new()
-			_glow.shader = _glow_code
+			_glow.shader = _overlay_shader("glow_shader", GLOW_SHADER)
 		for mesh: Node in _rig.find_children("*", "MeshInstance3D", true, false):
 			if not String(mesh.name).begins_with("CardFx"):
 				_glow_parts.append(mesh)
@@ -777,11 +830,8 @@ func _blacken() -> void:
 		return
 	if _soot_parts.is_empty():
 		if _soot == null:
-			if _soot_code == null:
-				_soot_code = Shader.new()
-				_soot_code.code = SOOT_SHADER
 			_soot = ShaderMaterial.new()
-			_soot.shader = _soot_code
+			_soot.shader = _overlay_shader("soot_shader", SOOT_SHADER)
 		for mesh: Node in _rig.find_children("*", "MeshInstance3D", true, false):
 			var title := String(mesh.name)
 			if title.begins_with("CardFx") or title.begins_with("Eye") or title.begins_with("Pupil") or title.begins_with("Teeth") or title.begins_with("Mouth"):

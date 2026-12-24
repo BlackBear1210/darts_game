@@ -63,23 +63,19 @@ static func build(parent: Node3D, numbers: Array[int], scoring_radius: float, gl
 		var backing := MeshKit.cylinder(parent, "Backing", scoring_radius * BACKING_RATIO, 0.04, Vector3(0, 0, -0.022), dark, 64)
 		backing.rotation.x = PI / 2
 	var outer_bull := BoardLayout.OUTER_BULL * scoring_radius
-	var edges: Vector3 = BoardLayout.ring_edges(ring_scale)
-	var triple_in := edges.x * scoring_radius
-	var triple_out := edges.y * scoring_radius
-	var double_in := edges.z * scoring_radius
+	var bands: Dictionary = _bands(scoring_radius, ring_scale)
 	for i in range(20):
 		var number: int = numbers[i]
 		# BoardLayout 규칙: 0번 칸이 12시, 시계 방향으로 증가.
 		var angle := i * TAU / 20.0
-		var start := angle - PI / 20.0 + WIRE_GAP
-		var end := angle + PI / 20.0 - WIRE_GAP
 		var single := mats[i % 2]
 		var special := mats[2 + i % 2]
 		var pieces: int = 2 if sector_groups.size() == 40 else 1
 		for piece in range(pieces):
 			var holder: Node3D = sector_groups[i * pieces + piece] if pieces == 2 else (sector_groups[i * sector_groups.size() / 20] if not sector_groups.is_empty() else parent)
-			var from_angle: float = start if piece == 0 else angle
-			var to_angle: float = end if piece == pieces - 1 else angle
+			var span: Vector2 = _span(i, piece, pieces)
+			var from_angle: float = span.x
+			var to_angle: float = span.y
 			if pieces == 2:
 				_carrier(holder, outer_bull, scoring_radius * BACKING_RATIO, from_angle, to_angle, dark)
 				MeshKit.sector(holder, "BeveledRim", scoring_radius * 1.276, scoring_radius * 1.322, from_angle + 0.002, to_angle - 0.002, -0.0014, MeshKit.material("BoardRim", "8b6a48", 0.33))
@@ -88,10 +84,9 @@ static func build(parent: Node3D, numbers: Array[int], scoring_radius: float, gl
 				if piece == 0:
 					MeshKit.sector(holder, "BrassIndex", scoring_radius * 1.252, scoring_radius * 1.319, angle - 0.009, angle + 0.009, -0.0008, MeshKit.material("BoardIndexBrass", "cba471", 0.42))
 
-			MeshKit.sector(holder, "SingleInner_%s" % number, outer_bull, triple_in, from_angle, to_angle, 0, single)
-			MeshKit.sector(holder, "Triple_%s" % number, triple_in, triple_out, from_angle, to_angle, 0.0003 * k, special)
-			MeshKit.sector(holder, "SingleOuter_%s" % number, triple_out, double_in, from_angle, to_angle, 0, single)
-			MeshKit.sector(holder, "Double_%s" % number, double_in, scoring_radius, from_angle, to_angle, 0.0003 * k, special)
+			for band: String in bands:
+				var size: Vector3 = bands[band]
+				MeshKit.sector(holder, "%s_%s" % [band, number], size.x, size.y, from_angle, to_angle, size.z, special if band in ["Triple", "Double"] else single)
 		if sector_groups.size() != 40:
 			var holder: Node3D = sector_groups[i * sector_groups.size() / 20] if not sector_groups.is_empty() else parent
 			var label := MeshKit.label(holder, "Number_%s" % number, str(number),
@@ -104,8 +99,46 @@ static func build(parent: Node3D, numbers: Array[int], scoring_radius: float, gl
 	inner.rotation.x = PI / 2
 
 
+## 점수 칸 네 겹의 [안쪽 반지름, 바깥 반지름, 앞으로 나온 정도]. 판정과 같은 BoardLayout.ring_edges 로 정한다.
+static func _bands(scoring_radius: float, ring_scale: float) -> Dictionary:
+	var lift: float = 0.0003 * scoring_radius / REAL_SCORING_RADIUS
+	var edges: Vector3 = BoardLayout.ring_edges(ring_scale) * scoring_radius
+	return {"SingleInner": Vector3(BoardLayout.OUTER_BULL * scoring_radius, edges.x, 0.0), "Triple": Vector3(edges.x, edges.y, lift),
+		"SingleOuter": Vector3(edges.y, edges.z, 0.0), "Double": Vector3(edges.z, scoring_radius, lift)}
+
+
+## 섹터 i 를 pieces 조각으로 나눈 piece 번째의 [시작, 끝] 각(라디안).
+static func _span(i: int, piece: int, pieces: int) -> Vector2:
+	var angle: float = i * TAU / 20.0
+	return Vector2(angle - PI / 20.0 + WIRE_GAP if piece == 0 else angle, angle + PI / 20.0 - WIRE_GAP if piece == pieces - 1 else angle)
+
+
+## 링 두께만 바꾼다(링 확장 카드). 노드 · 색 · 숫자 · 꽂힌 다트는 그대로 두고 칸 메시만 갈아 끼운다 —
+## 예전에는 판을 통째로 다시 만들어 카드가 켜지고 꺼질 때마다 33ms 씩 멈췄다(2026-12-24 실측).
+static func resize_rings(sector_groups: Array[Node3D], scoring_radius: float, ring_scale: float) -> void:
+	var bands: Dictionary = _bands(scoring_radius, ring_scale)
+	var pieces: int = sector_groups.size() / 20
+	for fragment in range(sector_groups.size()):
+		var span: Vector2 = _span(fragment / pieces, fragment % pieces, pieces)
+		for part in sector_groups[fragment].get_children():
+			var band: String = str(part.name).get_slice("_", 0)
+			if part is MeshInstance3D and bands.has(band):
+				var size: Vector3 = bands[band]
+				(part as MeshInstance3D).mesh = MeshKit.sector_mesh(size.x, size.y, span.x, span.y, size.z)
+
+
 ## 두께가 있는 교체식 점수 타일. 같은 칸의 두 하위 메시가 경첩 기준선 양쪽에서 같은 타일로 움직인다.
 static func _carrier(parent: Node3D, inner: float, outer: float, start: float, end: float, material: StandardMaterial3D) -> void:
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var key: Array = [inner, outer, start, end]
+	if not _carriers.has(key):
+		_carriers[key] = _carrier_mesh(inner, outer, start, end)
+	MeshKit.mesh_node(parent,"TileCarrier",_carriers[key],Vector3.ZERO,material)
+
+
+## 타일 메시. 같은 모양은 한 번만 만든다(MeshKit.sector_mesh 와 같은 이유 — 판을 다시 놓을 때마다 40개를 새로 만들었다).
+static var _carriers: Dictionary = {}
+static func _carrier_mesh(inner: float, outer: float, start: float, end: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var step := (end - start) / 5.0
@@ -134,5 +167,4 @@ static func _carrier(parent: Node3D, inner: float, outer: float, start: float, e
 			for vertex: Vector3 in [v+Vector3.BACK*z_front,u+Vector3.BACK*z_front,u+Vector3.BACK*z_rear,v+Vector3.BACK*z_front,u+Vector3.BACK*z_rear,v+Vector3.BACK*z_rear]:
 				st.set_normal(n)
 				st.add_vertex(vertex)
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	MeshKit.mesh_node(parent,"TileCarrier",st.commit(),Vector3.ZERO,material)
+	return st.commit()
