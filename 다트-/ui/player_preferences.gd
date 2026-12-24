@@ -1,6 +1,7 @@
 extends RefCounted
 ## 개인 표시 설정은 방 규칙과 분리한다. 화면 효과를 꺼도 점수·스턴 판정은 바뀌지 않는다.
 const Mixer = preload("res://art/audio/sfx_mixer.gd")
+const SaveGuard = preload("res://app/save_guard.gd")
 static var master: float = 0.8
 static var music: float = 0.5
 ## 소품·장난 효과음(병 깨짐·통통 튐·음식 철퍽 — 라운지 소품). 예전 이름 "상호작용 효과음"이라 저장 키는 sfx 그대로다.
@@ -245,7 +246,10 @@ static func person_muted(person: String) -> bool:
 static func set_person(person: String, volume: float, muted: bool) -> void:
 	voice_people[person] = [clampf(volume, 0.0, 2.0), muted]
 
+## 시험(--script)에서는 쓰지 않는다 — 실제 설정을 덮어쓰지 않게(app/save_guard.gd).
 static func save() -> void:
+	if not SaveGuard.can_write():
+		return
 	var file := ConfigFile.new()
 	file.set_value("audio", "master", master)
 	file.set_value("audio", "music", music)
