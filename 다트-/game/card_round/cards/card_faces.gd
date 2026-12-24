@@ -17,6 +17,9 @@ static var _faces: Dictionary = {}
 static var _back: Texture2D
 ## 굽는 중(두 곳에서 동시에 bake 를 불러도 한 번만 굽고, 늦게 부른 쪽은 끝날 때까지 기다린다).
 static var _baking: bool = false
+## 다 구웠는가. _back 이 있는지로 판단하지 않는다 — 굽기 전에 back() 을 부르면 임시 단색이 들어가 있다.
+## (2026-12-25: 첫 화면의 소품 미리 만들기가 뒷면을 먼저 불러서 굽기를 통째로 건너뛰고 카드가 모두 단색으로 나왔다.)
+static var _baked: bool = false
 
 
 ## 굵은 한글 글꼴. HUD 제목도 같이 쓴다.
@@ -39,11 +42,16 @@ static func back() -> Texture2D:
 	return _back
 
 
+## 진짜 그림이 준비됐는가. false 면 face() · back() 이 임시 단색을 준다 → 그때 만든 재질은 모아 두고 다시 쓰지 않는다.
+static func is_baked() -> bool:
+	return _baked
+
+
 ## host 아래에 SubViewport 를 잠깐 만들어 그린 뒤 텍스처로 바꾼다. 이미 구웠으면 바로 끝난다.
 static func bake(host: Node) -> void:
 	while _baking:
 		await RenderingServer.frame_post_draw
-	if _back != null:
+	if _baked:
 		return
 	_baking = true
 	var jobs: Dictionary = {}
@@ -74,6 +82,7 @@ static func bake(host: Node) -> void:
 		else:
 			_faces[key] = texture
 		viewport.queue_free()
+	_baked = true
 	_baking = false
 
 
