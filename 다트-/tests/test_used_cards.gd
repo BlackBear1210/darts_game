@@ -120,7 +120,7 @@ func _run() -> void:
 	await _frames()
 	check(hud._formula.showing() and str(math_icon.label) in str(result.formula), "카드가 바꾼 한 발은 계산 줄이 뜬다: %s" % result.formula)
 
-	# 카드를 꺼내 들면 오른쪽 아래 설명판: 이름 · 한 줄 · → 대상 · [좌클릭].
+	# 카드를 꺼내 들면 오른쪽 아래 설명판: 이름 · 한 줄 · 좌클릭 = 겨눈 사람 · 우클릭 = 나(2026-12-25).
 	var seat: int = cards.peers.find(me)
 	cards.rules.seats[seat].slots[0] = cards.rules.new_card(wind)
 	cards.rules.lift(seat, 0, controller._now())
@@ -129,7 +129,31 @@ func _run() -> void:
 	await _frames()
 	check(hud._card_panel.visible, "카드를 꺼내 들면 설명판이 보인다")
 	check(hud._card_name.text == str(Catalog.card(wind).name) and hud._card_line.text == Catalog.short_text(wind), "이름과 한 줄 효과")
-	check(hud._card_target.text == "겨눈 사람" and hud._card_target_seat == -1, "아무도 안 겨누면 대상 칩은 '겨눈 사람'(자리 기호 없음): %s" % hud._card_target.text)
+	var left: Control = hud._card_target
+	var right: Control = hud._card_self
+	check(left.text == "겨눈 사람" and left.seat == -1 and not left.ready_now, "아무도 안 겨누면 좌클릭 칸은 흐린 '겨눈 사람'(자리 기호 없음): %s" % left.text)
+	check(right.visible and right.text == "나" and right.seat == controller.state.find_player(me).seat and right.ready_now, "우클릭 칸은 나(내 자리 기호)")
+	# 사람을 겨누면 좌클릭 칸이 그 사람 이름 · 자리 기호로 바뀐다(조준은 매 프레임 다시 잡히므로 값을 넣고 바로 그린다).
+	var aimed: MatchPlayer = controller.state.find_player(bots[0])
+	var panel := func(type: int, target: int) -> void:
+		var holder: MatchPlayer = controller.state.find_player(me)
+		holder.pending_card = type
+		hud._aim.target = target
+		hud._show_card_panel(holder)
+	panel.call(wind, aimed.peer_id)
+	check(left.text == aimed.display_name and left.seat == aimed.seat and left.ready_now, "좌클릭 칸 = 겨눈 사람: %s" % left.text)
+	game.lights_out = true
+	panel.call(wind, aimed.peer_id)
+	check(left.text == "누군가" and left.seat == -1, "정전 중에는 누구인지 알려 주지 않는다: %s" % left.text)
+	game.lights_out = false
+	# 남에게만 쓰는 카드 · 과녁 카드 · 대상 없는 카드는 우클릭 칸이 없다.
+	for id: String in ["tackle", "vertical_split", "times_0"]:
+		panel.call(Catalog.type_of(id), aimed.peer_id)
+		check(not right.visible, "우클릭으로 나에게 못 쓰는 카드에는 우클릭 칸이 없다: %s" % id)
+	check(left.text == "모두" and left.seat == -1, "대상 없는 카드는 '모두': %s" % left.text)
+	panel.call(Catalog.type_of("vertical_split"), aimed.peer_id)
+	check(left.text == "과녁" and left.seat == -1, "과녁 카드는 '과녁'(자리 기호 없음): %s" % left.text)
+	panel.call(wind, 0)
 	cards.rules.lower(seat)
 	cards._sync()
 	controller._publish()

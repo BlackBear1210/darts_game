@@ -176,17 +176,6 @@ func _build(card: int, seat: int, value: String) -> Control:
 	return holder
 
 
-## 카드 타이밍 기호(설명판·알림 공용): 다음 한 발 = 다트 · 이번 차례 = 3칸 고리 · 이번 라운드 = ◆ · 즉시 = 없음.
-static func draw_unit(item: CanvasItem, center: Vector2, timing: int, color: Color) -> void:
-	match timing:
-		Catalog.Timing.NEXT_DART:
-			EffectIcons.draw_dart_glyph(item, center, 11.0, color)
-		Catalog.Timing.TURN:
-			EffectIcons.draw_ring_segments(item, center, 12.0, 3, 3, color, Color(0, 0, 0, 0), 4.0)
-		Catalog.Timing.ROUND:
-			EffectIcons.draw_diamond(item, center, 9.0, EffectIcons.GOOD)
-
-
 ## 줄에 있는 카드: order 번째 칸으로 옮겨 가며(빈 칸이 생겼을 때만 움직인다) 팝업 크기로.
 func _place(alert: Dictionary, order: int, delta: float) -> void:
 	var node: Control = alert.node

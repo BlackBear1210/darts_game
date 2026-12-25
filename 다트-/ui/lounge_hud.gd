@@ -39,6 +39,7 @@ const TextWarmup = preload("res://ui/text_warmup.gd")
 const ResultPanel = preload("res://ui/result_panel.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 const CardAim = preload("res://ui/card_aim.gd")
+const ClickTarget = preload("res://ui/click_target.gd")
 ## 조준점 아래 "좌클릭 → 민수 · 우클릭 → 나" 줄의 자리: 화면 가운데에서 아래로(px).
 const AIM_LABEL_BELOW: float = 56.0
 ## 경기 중 카드 고르기 키 안내를 보여 줄 횟수(카드를 꺼내 들 때마다 하나씩 준다).
@@ -49,9 +50,9 @@ const CARD_PANEL_BOTTOM: float = 80.0
 const CARD_PANEL_WIDTH: float = 490.0
 ## 첫 판 안내(좌클릭 = 다트 / 카드)를 붙이는 라운드 수(_prompt_for).
 const FIRST_GUIDE_ROUNDS: int = 1
-## 대상 칩 안 자리 기호: 칩 왼쪽 끝에서 기호 가운데까지(px) · 반지름.
-const TARGET_BADGE_LEFT: float = 20.0
-const TARGET_BADGE_RADIUS: float = 10.0
+## 설명판 대상 이름의 가장 긴 너비(px): 우클릭 칸이 같이 보일 때 · 좌클릭 칸만 보일 때.
+const TARGET_NAME_WIDTH: float = 230.0
+const TARGET_NAME_WIDTH_ALONE: float = 350.0
 ## 다음 한 발 효과 아이콘이 쓰일 때 날아갈 자리: 과녁 가운데에서 오른쪽으로 과녁 반지름의 몇 배인가.
 const FLIGHT_BOARD_GAP: float = 1.6
 ## 계산 줄 자리: 과녁 가운데에서 아래로 과녁 반지름의 몇 배인가. 과녁이 안 보이면 화면 비율 FORMULA_FALLBACK.
@@ -117,12 +118,9 @@ var _card_panel: PanelContainer
 var _card_name: Label
 var _card_line: Label
 var _choice_label: Label
-var _card_unit: Control
-var _card_unit_timing: int = -1
-var _card_target: Label
-## 대상 칩 앞에 그릴 자리 기호(이름 목록과 같은 ●▲■◆). -1 = 모두·조준·없음(기호 없음).
-var _card_target_seat: int = -1
-var _card_use: Label
+## 좌클릭 = 누구에게 · 우클릭 = 나에게(ui/click_target.gd).
+var _card_target: ClickTarget
+var _card_self: ClickTarget
 const Reticle = preload("res://ui/aim_reticle.gd")
 var _reticle: Reticle
 var _charge: ProgressBar
@@ -332,8 +330,8 @@ func _build_bottom() -> void:
 	_root.add_child(_ready_box)
 
 
-## 오른쪽 아래 카드 설명판(2026-12-03 HUD 시안): 이름 · 한 줄 효과 · [단위 기호] 대상 [● 이름] ··· [좌클릭].
-## 대상 칩 색: 금색 = 지금 빛나는 사람 · 과녁 · 크림 = 아직 안 겨눔 · 모두.
+## 오른쪽 아래 카드 설명판(2026-12-03 HUD 시안): 이름 · 한 줄 효과 · [좌클릭 그림] [● 겨눈 사람]  [우클릭 그림] [● 나].
+## 2026-12-25 사용자: 어느 단추가 누구에게 쓰는지 여기서 알려 준다("대상" 글자 · 단위 기호 · [좌클릭] 딱지를 대신한다).
 func _build_card_panel() -> void:
 	_card_panel = PanelContainer.new()
 	_card_panel.add_theme_stylebox_override("panel", Style.flat(EffectIcons.PLATE, Color(0, 0, 0, 0), 0, 16, 26, 18))
@@ -349,34 +347,11 @@ func _build_card_panel() -> void:
 	_card_line = Style.hud_label(column, "", 24, EffectIcons.SOFT)
 	_choice_label = Style.hud_label(column, "", 18, Style.GOLD)
 	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 10)
+	chips.add_theme_constant_override("separation", 30)
 	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(chips)
-	_card_unit = Control.new()
-	_card_unit.custom_minimum_size = Vector2(30, 30)
-	_card_unit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card_unit.draw.connect(func() -> void: CardAlert.draw_unit(_card_unit, _card_unit.size * 0.5, _card_unit_timing, EffectIcons.SOFT))
-	chips.add_child(_card_unit)
-	# "대상" 글자(작고 흐리게) + 칩[자리 기호 · 이름] — 2026-12-03 사용자 결정: 화살표("→ 이름")보다 "대상"이 한눈에 읽힌다.
-	Style.hud_label(chips, "대상", 16, Color(EffectIcons.SOFT, 0.75))
-	_card_target = Style.hud_label(chips, "", 22, Style.CREAM)
-	_card_target.draw.connect(func() -> void:
-		if _card_target_seat >= 0:
-			EffectIcons.draw_seat_badge(_card_target, Vector2(TARGET_BADGE_LEFT, _card_target.size.y * 0.5), _card_target_seat, TARGET_BADGE_RADIUS))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chips.add_child(spacer)
-	_card_use = _key_cap(chips, "좌클릭")
-
-
-## 크림색 키캡 하나(설명판의 [좌클릭]).
-static func _key_cap(parent: Node, key: String) -> Label:
-	var cap := Style.label(parent, key, 17, Style.INK)
-	cap.add_theme_stylebox_override("normal", Style.card(Style.CREAM, Style.INK, Vector2(0, 2), 0, 7, 9))
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.custom_minimum_size = Vector2(34, 0)
-	return cap
+	_card_target = ClickTarget.make(chips, false)
+	_card_self = ClickTarget.make(chips, true)
 
 
 ## 구역 고르기 팝업(2026-11-24 사용자 요청). 구역을 고르는 카드를 꺼내 들고 클릭하면 다트판을 띄운다(2026-11-26).
@@ -833,22 +808,7 @@ func _show_card_panel(me: MatchPlayer) -> void:
 	var state: MatchState = game.controller.state
 	_card_panel.visible = true
 	_card_name.text = str(Catalog.card(type).name)
-	var timing: int = int(Catalog.card(type).timing)
-	if timing != _card_unit_timing:
-		_card_unit_timing = timing
-		_card_unit.queue_redraw()
-	_card_unit.visible = timing != Catalog.Timing.INSTANT
-	var label: String = _target_label(state, me)
-	var who: MatchPlayer = state.find_player(_aim.target)
-	var color: Color = Style.GOLD if who != null or Catalog.reach(type) == Catalog.Reach.BOARD else Style.CREAM
-	var seat: int = who.seat if who != null and not game.lights_out else -1
-	_card_target.text = label
-	var chip: StyleBoxFlat = Style.flat(Color(color, 0.24), color, 2, 15, 12, 2)
-	if seat >= 0: chip.content_margin_left = TARGET_BADGE_LEFT + TARGET_BADGE_RADIUS + 8.0
-	_card_target.add_theme_stylebox_override("normal", chip)
-	if seat != _card_target_seat:
-		_card_target_seat = seat
-		_card_target.queue_redraw()
+	_show_click_targets(state, me)
 	_card_line.text = Catalog.short_text(type)
 	_choice_label.visible = false
 	var choice_kind: String = str(Catalog.card(type).get("choice", ""))
@@ -866,6 +826,21 @@ func _show_card_panel(me: MatchPlayer) -> void:
 			_choice_label.text = "◎ %d" % board[choice]
 		else:
 			_choice_label.text = "◎ 과녁 칸 조준"
+
+
+## 설명판 아래 줄: 좌클릭하면 누구에게, 우클릭하면 나에게. 지금 눌러도 카드가 안 나가는 쪽은 흐리다(use_lifted_card 와 같은 조건).
+## 우클릭 칸은 나에게 쓸 수 있는 카드에만 보인다(과녁 · 모두 · 바닥 카드와 남에게만 쓰는 카드는 좌클릭 하나).
+func _show_click_targets(state: MatchState, me: MatchPlayer) -> void:
+	# 소품을 들고 있으면 좌클릭 = 마시기 · 우클릭 = 던지기라 카드가 나가지 않는다(GameView 입력 순서).
+	var hands_full: bool = game.lounge != null and game.lounge.held(me.peer_id) >= 0
+	var who: MatchPlayer = state.find_player(_aim.target) if Catalog.reach(me.pending_card) in [Catalog.Reach.ANYONE, Catalog.Reach.OTHERS] else null
+	var target: int = _click_target(me, false)
+	var both: bool = Catalog.reach(me.pending_card) == Catalog.Reach.ANYONE
+	_card_target.show_target(_target_label(state, me), who.seat if who != null and not game.lights_out else -1,
+		not hands_full and target != 0 and _blocked_card_reason(me, target).is_empty(), TARGET_NAME_WIDTH if both else TARGET_NAME_WIDTH_ALONE)
+	_card_self.visible = both
+	if both:
+		_card_self.show_target("나", me.seat, not hands_full and _blocked_card_reason(me, me.peer_id).is_empty(), TARGET_NAME_WIDTH)
 
 
 ## 든 카드를 target(peer ID)에게 지금 쓸 수 없는 이유(쓸 수 있으면 빈 글자). 방장(MatchCards._use)과 같은 조건이다.
