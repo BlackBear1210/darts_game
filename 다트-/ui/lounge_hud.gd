@@ -40,8 +40,6 @@ const ResultPanel = preload("res://ui/result_panel.gd")
 const HandFan = preload("res://game/card_round/cards/hand_fan.gd")
 const CardAim = preload("res://ui/card_aim.gd")
 const ClickTarget = preload("res://ui/click_target.gd")
-## 조준점 아래 "좌클릭 → 민수 · 우클릭 → 나" 줄의 자리: 화면 가운데에서 아래로(px).
-const AIM_LABEL_BELOW: float = 56.0
 ## 경기 중 카드 고르기 키 안내를 보여 줄 횟수(카드를 꺼내 들 때마다 하나씩 준다).
 const CARD_HINT_TIMES: int = 3
 ## 카드 설명판: 화면 오른쪽·아래와의 거리 · 너비.
@@ -163,8 +161,6 @@ var _use_after_target: int = 0
 var _choice_picker: ChoicePicker
 ## 겨눈 사람 고르기와 금색 표시(2026-12-19). HUD 배율이 걸리지 않게 _root 바깥, 맨 아래에 둔다.
 var _aim: CardAim
-var _aim_label: Label
-var _aim_note: Label
 ## 구역 카드를 든 동안 조준점이 가리키는 과녁 칸(0~19, -1 = 과녁 칸이 아님). 2026-11-28 사용자 요청
 ## "구역 고르는 HUD 가 불편하다" → 과녁의 칸을 조준하면 그 칸이 파랗게 켜지고 클릭으로 바로 쓴다(판 팝업 없이).
 var aim_sector: int = -1
@@ -309,12 +305,6 @@ func _build_bottom() -> void:
 	_charge.size = Vector2(180, 10)
 	_root.add_child(_charge)
 	_build_card_panel()
-	_aim_label = Style.hud_label(_root, "", 22, Style.CREAM)
-	_aim_note = Style.hud_label(_root, "", 18, Style.GOLD)
-	for line: Label in [_aim_label, _aim_note]:
-		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		line.add_theme_constant_override("outline_size", 10)
-		line.visible = false
 	_hint_toast = Style.hud_label(_root, "", 20, Style.CREAM)
 	_hint_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_toast.visible = false
@@ -534,7 +524,6 @@ func _process(delta: float) -> void:
 	var holder: MatchPlayer = state.find_player(game.controller.local_peer_id)
 	_aim.game = game
 	_aim.refresh(holder.pending_card if _card_panel.visible else -1, delta)
-	_update_aim_label(state, holder, width, height)
 	# 라운드와 남은 시간은 위 배너 한 곳에 둔다.
 	_phase_title.visible = waiting
 	_phase_detail.visible = waiting
@@ -723,38 +712,6 @@ func _update_cards(state: MatchState, waiting: bool, finished: bool) -> void:
 	if me.pending_card >= 0:
 		# 카드를 꺼내 들면 오른쪽 아래 설명판이 이름·대상을 다 보여 준다.
 		_show_card_panel(me)
-
-
-## 조준점 아래 한 줄: 지금 클릭하면 카드가 어디로 가는가. 둘째 줄 = 언제 켜지는가 · 못 쓰는 이유(빨강).
-func _update_aim_label(state: MatchState, me: MatchPlayer, width: float, height: float) -> void:
-	_aim_label.visible = _card_panel.visible and not _picker.visible
-	_aim_note.visible = _aim_label.visible
-	if not _aim_label.visible: return
-	var target: int = _click_target(me, false)
-	_aim_label.text = _aim_text(state, me, target)
-	# 겨눈 사람이 없으면 우클릭(나)이 언제 켜지는지 알려 준다.
-	var told: int = target if target != 0 or Catalog.reach(me.pending_card) == Catalog.Reach.OTHERS else me.peer_id
-	var blocked: String = _blocked_card_reason(me, told) if told != 0 else ""
-	var note: String = "" if game.lights_out and told != me.peer_id else start_note(state, me.pending_card, told, me.peer_id)
-	_aim_note.text = blocked.get_slice(" · 다른 카드", 0) if not blocked.is_empty() else note
-	_aim_note.add_theme_color_override("font_color", Style.GOLD if blocked.is_empty() else Style.PINK)
-	for line: Label in [_aim_label, _aim_note]:
-		line.size = Vector2.ZERO
-		line.position = Vector2((width - line.get_combined_minimum_size().x) * 0.5, height * 0.5 + AIM_LABEL_BELOW + (30.0 if line == _aim_note else 0.0))
-
-
-func _aim_text(state: MatchState, me: MatchPlayer, target: int) -> String:
-	match Catalog.reach(me.pending_card):
-		Catalog.Reach.NONE: return "클릭 → 심기" if _plants_mine(me) else "클릭 → 쓰기"
-		Catalog.Reach.BOARD:
-			if not _picks_sector(me.pending_card): return "클릭 → 과녁"
-			return "클릭 → %d번 칸" % _board_numbers()[aim_sector] if aim_sector >= 0 else "클릭 → 구역 고르기"
-	var aimed: MatchPlayer = state.find_player(target)
-	var left: String = "좌클릭 → %s" % _shown_name(aimed) if aimed != null else "사람을 겨누고 좌클릭"
-	# 소품을 들고 있으면 우클릭은 소품 던지기다.
-	var throwing_prop: bool = game.lounge != null and game.lounge.held(me.peer_id) >= 0
-	if Catalog.reach(me.pending_card) == Catalog.Reach.OTHERS or throwing_prop: return left
-	return left + "  ·  우클릭 → 나"
 
 
 ## 겨눈 사람의 이름. 정전 동안에는 윤곽만 보이고 누구인지는 몰라야 하므로 이름 대신 "누군가" 로 적는다(GameView.lights_out).
@@ -1040,7 +997,8 @@ func _prompt_for(focus: Dictionary) -> Array:
 	# 카드 칩은 다트 턴(카드를 쓸 수 있을 때)에만 보인다.
 	var state: MatchState = game.controller.state
 	var me: MatchPlayer = state.find_player(game.controller.local_peer_id)
-	# 2026-12-03 HUD 시안: 카드를 든 동안은 조준점 아래 줄(_update_aim_label)이 안내다. 카드 고르기 안내는 처음 몇 번만(CARD_HINT_TIMES).
+	# 카드를 든 동안의 안내는 오른쪽 아래 설명판이 맡는다(조준점 아래 줄은 2026-12-26 사용자 요청으로 뺐다).
+	# 카드 고르기 안내는 처음 몇 번만(CARD_HINT_TIMES).
 	var card_keys: Array = []
 	if me != null and _card_phase(state) and not me.hand.is_empty() and me.pending_card < 0 and _card_hints_left > 0:
 		card_keys = [["휠", "카드 고르기"]]
