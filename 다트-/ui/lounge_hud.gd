@@ -1051,8 +1051,9 @@ func _prompt_for(focus: Dictionary) -> Array:
 		card_keys = [["Q", "다트 들기" if state.active_player() == me else "카드 내리기"]]
 	elif me != null and _card_phase(state) and state.round_number <= FIRST_GUIDE_ROUNDS and state.punish_target == 0:
 		var throwing: bool = state.active_player() == me and game.controller.disrupt_left() <= 0.0
-		# [2026-12-24] 투척선에 서기 전에 누르면 다트만 버린다 → 그 전에는 갈 곳을 먼저 알려 준다.
-		if throwing and not must_stand: card_keys = [["좌클릭", "다트 던지기"] if game.can_throw_from(me.peer_id) else ["WASD", "투척선으로 가기"]] + card_keys
+		# [2026-12-24] 투척선에 서기 전에 누르면 다트만 버린다 → 그 전에는 던지기 대신 움직이는 키를 알려 준다.
+		# 갈 곳("투척선으로 가세요!")은 차례 알림(turn_hud.gd _my_step)이 말한다. WASD 는 투척선 전용 키가 아니다(2026-12-26 사용자).
+		if throwing and not must_stand: card_keys = [["좌클릭", "다트 던지기"] if game.can_throw_from(me.peer_id) else ["WASD", "이동"]] + card_keys
 	if must_stand: return [["Space", "일어서기"]] + card_keys
 	if game.is_seated(game.controller.local_peer_id):
 		return card_keys + [["A · D", "옆자리 엿보기"], ["Space", "일어서기"], ["T", "감정표현"]] + _voice_keys()
