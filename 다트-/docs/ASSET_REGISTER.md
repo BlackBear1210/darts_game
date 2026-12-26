@@ -13,7 +13,7 @@
 | 다트판(아트) | `art/pub/pub_builder.gd`, `art/board_spec.gd` | 표준 규격 수치 + 팀 `BoardLayout` 비율 | 아니오 | 기존 판 이미지 없음 |
 | 쇼케이스 효과음 | `art/showcase/synth_audio.gd` | 사인파·난수 즉석 합성 | 아니오 | 녹음·샘플 없음 |
 | 경기 효과음 녹음 (2026-12-21) | `art/audio/pack/*` 85개 가운데 녹음을 다듬은 것 (규칙: `art/audio/sfx_table.gd`) | **CC0** — OpenGameArt: rubberduck(100 CC0 metal and wood SFX · 100 CC0 SFX · 100 CC0 SFX #2 · 25 CC0 bang / firework SFX · 40 CC0 water / splash / slime SFX · 75 CC0 breaking / falling / hit SFX · 80 CC0 creature SFX) · Kenney(54 Casino sound effects · 50 RPG sound effects) · expl0it3r(Applause in a large hall or church) · antumdeluge(Balloon Sounds) · aeva(BOING!) · starninjas(Crowd Shouting) · supergeek(Do you remember laughter?) · nocturnalvanguard(Group giggling) · silly-sound-effects(uah) · ferk(Girly Scream, 여러 조건 중 CC0 선택) | 예 | 잘라 내기 · 크기 맞추기 · 섞기를 했다. CC0 라 표기 의무는 없지만 남긴다 |
-| 경기 효과음 합성 (2026-12-21) | `art/audio/sfx_synth.gd`(실행 중) · `art/audio/pack/` 의 my_turn · high_score · bust · fin_pick · fin_squeak · fin_stretch · fin_raspberry · fin_fuse · fin_whistle · fin_fall · fin_clap · fin_cluck · fin_chick · fin_ufo · fin_beam · fin_ta_da · fin_shutter · fin_coo · fin_boss · fin_slip · fin_grow · fin_shrink · fin_whistle_tune · fin_choir · fin_spring_3 | 수식으로 직접 만든 소리 | 아니오 | 녹음·샘플 없음 |
+| 경기 효과음 합성 (2026-12-21) | `art/audio/sfx_synth.gd`(실행 중) · `art/audio/pack/` 의 my_turn · high_score · bust · spell_draw · spell_hit(2026-12-26 왕머리 주문) · fin_pick · fin_squeak · fin_stretch · fin_raspberry · fin_fuse · fin_whistle · fin_fall · fin_clap · fin_cluck · fin_chick · fin_ufo · fin_beam · fin_ta_da · fin_shutter · fin_coo · fin_boss · fin_slip · fin_grow · fin_shrink · fin_whistle_tune · fin_choir · fin_spring_3 | 수식으로 직접 만든 소리 | 아니오 | 녹음·샘플 없음 |
 | 태클 카드 그림 (2026-12-21) | `art/cards/card_tackle.webp` | 게임 속 캐릭터 두 명을 자세 잡아 찍고 배경을 그려 합침 | 아니오 | 외부 그림 없음 |
 | 벌칙 · 축하 소품 47개 (2026-12-21) | `art/props/finale/*.res` · 읽는 곳 `art/props/carved_models.gd` → `game/match/finale/finale_props.gd` | 앞 · 옆 · 위 윤곽 도면을 그려 파이썬으로 깎고(정점 색, 2026-12-24 면을 이어 다시 구움) Godot 메시로 구웠다. 원본 도면과 깎는 코드는 저장소 밖 `DARTY_프로젝트/DARTY_마무리_소리_속도_2026-12-21/7_소품_깎기/` | 아니오 | 외부 3D 파일 · 텍스처 없음. 그림자 · 빛기둥 · 빨간 고리는 `finale_props.gd` 가 그린다. 원점과 방향은 아래 "마무리 소품 모델" 표 |
 | 다트 · 병 · 맥주잔 부품 11개 (2026-12-24, 면을 이어 다시 구움) | `art/props/faceted/*.res` · 쓰는 곳 `game/dart/dart.tscn` · `game/lounge/prop_looks.gd` | 원래 부품의 크기를 재서 8각 · 10각 도형으로 Claude 가 코드로 다시 짬 | 아니오 | 외부 모델 · 텍스처 없음. 병 · 잔의 재질은 원래 GLB 것 |
@@ -54,9 +54,10 @@
 | shades · crown · wing · champagne | 선글라스 · 왕관 · 천사 날개 · 샴페인 병 | 선글라스 = 머리 뼈 몸 좌표. 왕관 = 테 아래 가운데. 날개 = 어깨 뒤에서 +x |
 | foam · foam_beard · foam_mound | 튀는 거품 · 거품 수염과 모자 · 거품 산 | 덩이 가운데 · 머리 뼈 몸 좌표 · 바닥 |
 
-### 카드에서 튀어나오는 물건 50개 (2026-12-26)
+### 카드에서 튀어나오는 물건 49개 · 왕머리 마법 (2026-12-26)
 
 - `game/match/cast/props_*.gd` 가 실행 때 코드로 빚는다. 연기 · 먹물 셰이더와 얼룩 그림(`art/fx/cast_fx.gd` · `puff_smoke` · `paint_splat`)도 코드다. 외부 모델 · 그림 · 소리는 없다(AI 사용: Claude 작성 코드).
+- 왕머리 카드의 지팡이(`card_gear.gd`) · 마법진과 빛줄기(`spell.gd` · `magic_circle` · `spell_ribbon`)도 코드다.
 
 ### 라운드하우스 모델 그림 줄이기 (2026-12-04)
 

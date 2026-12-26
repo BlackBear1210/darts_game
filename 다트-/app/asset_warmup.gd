@@ -138,7 +138,7 @@ static func _prepare_rest(host: Node, looks_left: bool) -> bool:
 	# 경기 마무리(벌칙 · 축하) 소품 — 안 하면 벌칙 뽑기 첫 0.5초 동안 5~30ms 씩 여러 번 끊긴다(2026-12-21 실측).
 	# 먹물 얼룩 · 감정표현 소리 · 카드 소품 — 안 하면 카드를 처음 쓸 때마다 10~100ms 씩 멈춘다(2026-12-24 실측).
 	return GlassShards.prewarm_step() or BurstFx.prewarm_step(host) or FinaleProps.prewarm_step() or InkBlot.prewarm_step() \
-		or EmoteArt.prewarm_step() or DartDress.prewarm_step() or CastFx.prewarm_step(host) or (load(CARD_WORLD) as GDScript).call("prewarm_step") or (not looks_left and CardGear.prewarm_step(host))
+		or EmoteArt.prewarm_step() or DartDress.prewarm_step() or CastFx.prewarm_step(host) or (load(CARD_WORLD) as GDScript).call("prewarm_step", host) or (not looks_left and CardGear.prewarm_step(host))
 
 
 ## path 의 장면. 붙잡아 둔 게 있으면 바로, 읽는 중이면 끝날 때까지 기다려(이 프레임만 멈춤), 아니면 지금 읽는다.

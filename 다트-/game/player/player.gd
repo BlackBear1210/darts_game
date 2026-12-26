@@ -316,7 +316,7 @@ func use_screen_plate(on: bool) -> void:
 ## 기본 몸짓은 위치·자세·속도로 만들고, 선택 모션은 방장이 승인한 감정표현 이벤트로 시작한다.
 func _process(delta: float) -> void:
 	_follow_motion(delta)
-	_eye_lift = move_toward(_eye_lift, (EYE_HEIGHT - HEAD_JOINT) * (maxf(head_scale, _card_value("head_scale")) - 1.0), delta * 0.7)
+	_eye_lift = move_toward(_eye_lift, (EYE_HEIGHT - HEAD_JOINT) * (_head_size() - 1.0), delta * 0.7)
 	if _rig == null:
 		return
 	if fallen:
@@ -343,7 +343,7 @@ func _process(delta: float) -> void:
 	_shown_lean = lerpf(_shown_lean, seat_lean if seated else 0.0, 1.0 - exp(-18.0 * delta))
 	# 왕머리·엿보기는 시각 표현만 바꾼다. 충돌 캡슐은 움직이지 않는다.
 	# 오락실 캡슐 왕머리(head_scale)와 왕머리 카드(card_effects.head_scale) 중 큰 쪽.
-	_rig.head_scale = maxf(head_scale, _card_value("head_scale"))
+	_rig.head_scale = _head_size()
 	var want_body: float = _card_value("body_scale")
 	if not is_equal_approx(body_scale, want_body):
 		body_scale = move_toward(body_scale, want_body, delta * 1.6)
@@ -709,6 +709,35 @@ func set_card_way(direction: Vector3) -> void:
 ## 낚싯대 끝(월드). 안 들고 있으면 INF.
 func rod_tip() -> Vector3:
 	return _props.rod_tip() if _props != null else Vector3.INF
+
+
+## 마법 지팡이 끝(월드). 안 들고 있으면 INF.
+func wand_tip() -> Vector3:
+	return _props.wand_tip() if _props != null else Vector3.INF
+
+
+## 보이는 몸 기준 자리(쉬는 자세 좌표, 정면 −Z)를 월드로 · 그 방향.
+func body_point(at: Vector3) -> Vector3:
+	return _model.global_transform * at if _model != null else global_transform * at
+
+
+func body_basis() -> Basis:
+	return _model.global_basis.orthonormalized() if _model != null else global_basis
+
+
+## 머리 가운데(월드)와 반지름(m, 머리카락까지). 왕머리 · 키 카드 · 앉기를 그대로 따라간다.
+func head_center() -> Vector3:
+	return _rig.head_mid if _rig != null and _rig.head_top_ready else eye_position()
+
+
+func head_radius() -> float:
+	return 0.175 * (_rig.shown_head_scale() if _rig != null else 1.0) * body_scale
+
+
+## 지금 보일 머리 배율: 오락실 캡슐 왕머리와 왕머리 카드 중 큰 쪽. 카드는 주문이 닿은 뒤부터 커진다.
+func _head_size() -> float:
+	var full: float = _card_value("head_scale")
+	return maxf(head_scale, _rig.card.head_size(full) if _rig != null else full)
 
 
 ## 지금 하는 카드 손짓 [이름, 지난 시간].

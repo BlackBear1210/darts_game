@@ -44,6 +44,21 @@ const ONCE_JOIN: float = 0.35
 const FLINCH_JOIN: float = 0.45
 ## 꽂힌 뒤 몸짓을 시작하기까지 두는 틈(초). 움찔은 다른 신호로 같은 때에 오므로, 한두 프레임 늦어도 움찔이 먼저다.
 const ONCE_WAIT: float = 0.12
+## [2026-12-26 사용자 "왕대두 카드 효과를 마법을 거는 것처럼"] 물건을 던지지 않고 주문을 거는 카드. 지팡이는 card_gear.gd wand, 빛은 game/match/cast/spell.gd.
+const SPELLS: Array[String] = ["big_head"]
+## 카드가 지팡이로 바뀌는 때 · 마법진을 그리는 동안(시작, 끝) · 주문이 떠나는 때 · 머리에 닿는 때(카드를 쓴 뒤 초).
+const HEX_WAND: float = 0.25
+const HEX_DRAW := Vector2(0.32, 0.80)
+const HEX_GO: float = 0.96
+const HEX_HIT: float = 1.28
+## 마법진 가운데(쉬는 자세 좌표)와 반지름(m): 남에게 = 몸 앞에 세운다 · 나에게 = 머리 위에 눕힌다.
+const HEX_RING := Vector3(0.10, 1.52, -0.98)
+const HEX_CROWN := Vector3(0.0, 2.24, -0.04)
+const HEX_RADIUS: float = 0.27
+## 왕머리: 주문이 닿은 뒤 세 번에 걸쳐 커진다 [시작하는 때(초), 커지는 몫(합 1)].
+const SWELLS: Array = [[0.06, 0.26], [0.26, 0.32], [0.48, 0.42]]
+## 걸린 몸짓이 시작되는 때가 다른 상태(없으면 ARRIVE_SECONDS).
+const ARRIVALS := {"top_heavy": HEX_HIT}
 ## 딸꾹질 간격(초) — 화면 효과(card_screen_effects.gd HICCUP_BEAT)와 같은 박.
 const HICCUP_BEAT: float = 1.7
 ## 자주 쓰는 손목 자리와 팔꿈치가 향하는 쪽(오른손 기준, 왼손은 x 를 뒤집는다).
@@ -59,13 +74,13 @@ const CASTER := {
 }
 ## 당한 사람의 손짓. 없으면 "flinch"(움찔).
 const VICTIM := {
-	"timer_cut": "watch", "pickpocket": "pat", "skip_turn": "boing", "hand_shuffle": "robbed", "oneshot": "gulp", "steal": "frisked",
+	"timer_cut": "watch", "pickpocket": "pat", "skip_turn": "boing", "hand_shuffle": "robbed", "oneshot": "gulp", "steal": "frisked", "big_head": "hexed",
 }
 ## 당한 사람이 움직이기 시작하는 때(카드를 쓴 뒤 초). 없으면 카드가 날아가 꽂히는 때(card_world.gd VICTIM_DELAY).
 ## 가로채기 = 늘어난 팔이 닿는 때 · 소매치기 = 카드가 빠져나간 뒤 · 점프 = 발밑에서 용수철이 튀어나오는 때.
-const VICTIM_WAIT := {"steal": 0.56, "pickpocket": 1.40, "skip_turn": 0.30}
+const VICTIM_WAIT := {"steal": 0.56, "pickpocket": 1.40, "skip_turn": 0.30, "big_head": HEX_HIT}
 ## 당한 사람 머리 위에 잠깐 뜨는 표시(card_props.gd SIGNS). 없으면 "hit"(느낌표).
-const VICTIM_SIGN := {"timer_cut": "clock", "skip_turn": "", "pickpocket": "lost", "steal": "", "hand_shuffle": ""}
+const VICTIM_SIGN := {"timer_cut": "clock", "skip_turn": "", "pickpocket": "lost", "steal": "", "hand_shuffle": "", "big_head": ""}
 ## 나중에 뜨는 표시 [이름, 카드를 쓴 뒤 초]: 털린 것을 알아챈 뒤 · 용수철에서 떨어져 시무룩해진 뒤.
 const LATE_SIGN := {"steal": ["lost", 1.45], "skip_turn": ["dots", 1.85]}
 ## 대상이 "모두"인 카드 — 쓴 사람 말고 모두가 움찔한다.
@@ -75,11 +90,12 @@ const GESTURES := {
 	"cast": 1.30, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.8, "toast": 1.0,
 	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 2.3, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
 	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5, "shove": 0.80, "shoved": 0.95,
+	"hex": 1.95, "hex_self": 1.80, "hexed": 1.55,
 }
 ## 지뢰가 손을 떠나는 때(카드를 쓴 뒤 초).
 const PLANT_LET_GO: float = 0.36
 ## 오른손을 비우고 하는 손짓(쥐고 있던 다트는 그동안 감춘다). 상대 쪽으로 몸도 돌린다(PlayerView._follow_partner).
-const HAND_FREE: Array[String] = ["snatch", "sneak", "shove"]
+const HAND_FREE: Array[String] = ["snatch", "sneak", "shove", "hex", "hex_self"]
 
 
 ## 상태 · 손짓마다 짓는 표정: 이름 → [표정(body_pose.gd MOODS), 세기, 손 모양(-1 = 그대로, 0 편 손 ~ 1 주먹)].
@@ -98,6 +114,7 @@ const FEELS := {
 	"slump": ["sad", 1.0, 0.35], "gulp": ["scared", 0.7, -1.0], "snatch": ["smug", 0.8, -1.0], "frisked": ["shy", 0.8, -1.0],
 	"sneak": ["smug", 0.6, -1.0], "skip": ["joy", 0.8, -1.0], "boing": ["shock", 0.8, 0.1],
 	"shove": ["effort", 0.7, 0.0], "shoved": ["shock", 0.9, 0.15],
+	"hex": ["smug", 0.7, 0.95], "hex_self": ["focus", 0.7, 0.95], "hexed": ["shock", 1.0, 0.1],
 }
 
 ## 걸린 카드 효과(경기 상태 card_effects). PlayerView 가 매 프레임 넣는다.
@@ -139,6 +156,8 @@ var stretch: float = 0.0
 var goal := Vector3.INF
 ## 손바닥으로 밀기: 오른 손바닥을 앞으로 세운 정도(0~1). CharacterMotion 이 손목에 넣는다.
 var palm: float = 0.0
+## 왕머리 주문이 머리에 닿은 뒤 지난 시간(초). 음수 = 아직 안 닿았다.
+var _swollen: float = -1.0
 
 ## 경기 마무리 무대(game/match/finale/finale_actor.gd)가 넣는다: 자세를 통째로 정하는 함수 func(Pose) 와,
 ## 맨 끝에 뼈 배율을 만지는 함수 func(Skeleton3D). 경기 중인 몸은 둘 다 비어 있다.
@@ -179,6 +198,7 @@ func _init(rig: Skeleton3D) -> void:
 
 ## 카드 id 로 쓴 사람 · 당한 사람의 손짓 이름을 고른다. to_self = 나에게 쓰는 카드.
 static func caster_gesture(id: String, to_self: bool) -> String:
+	if SPELLS.has(id): return "hex_self" if to_self else "hex"
 	return CASTER.get(id, "absorb" if to_self else "cast")
 
 
@@ -262,6 +282,22 @@ func stop() -> void:
 	stretch = 0.0
 
 
+## 지금 보일 머리 크기. full = 다 커졌을 때의 배율. 주문이 닿기 전에는 그대로다가, 움찔 줄었다가 세 번에 걸쳐 뿅뿅 커진다.
+func head_size(full: float) -> float:
+	if full <= 1.05: return full
+	if _swollen < 0.0: return 1.0
+	var grown: float = 0.0
+	for step: Array in SWELLS:
+		var x: float = maxf(_swollen - float(step[0]), 0.0)
+		grown += float(step[1]) * (1.0 - exp(-x * 13.0) * (1.0 if calm else cos(x * 27.0)))
+	return 1.0 + (full - 1.0) * grown - (0.0 if calm else 0.14 * sin(clampf(_swollen / 0.09, 0.0, 1.0) * PI))
+
+
+## 머리가 커지는 중인가(CharacterMotion 이 이때만 크기를 바로 따라간다).
+func swelling() -> bool:
+	return _swollen >= 0.0 and _swollen < 1.2
+
+
 ## 상태의 지금 세기(0~1). 소품이 켜고 끄는 데도 쓴다.
 func power(name: String) -> float:
 	return _power.get(name, 0.0)
@@ -339,6 +375,7 @@ func advance(delta: float, pose: Pose = null) -> void:
 		_body_scale = size
 		_pop = 0.0
 	_pop += delta
+	if _swollen >= 0.0: _swollen += delta
 	_sway_time += delta
 	if gesture != "":
 		gesture_time += delta
@@ -413,16 +450,19 @@ func _arrived(name: String, goal: float, delta: float) -> float:
 	if goal <= 0.0:
 		_known.erase(name)
 		_line.erase(name)
+		if name == "top_heavy": _swollen = -1.0
 		return 0.0
 	if not _known.has(name):
 		# 처음 만들어진 캐릭터(경기 중에 들어온 사람의 화면)에 이미 걸려 있던 카드는 소품만 보인다.
-		_known[name] = ARRIVE_SECONDS if _begun else 0.0
+		_known[name] = float(ARRIVALS.get(name, ARRIVE_SECONDS)) if _begun else 0.0
 		if not _begun:
+			if name == "top_heavy": _swollen = 9.0
 			return goal
 	if float(_known[name]) > 0.0:
 		_known[name] = float(_known[name]) - delta
 		if float(_known[name]) > 0.0:
 			return 0.0
+		if name == "top_heavy": _swollen = 0.0
 		if ONCE.has(name):
 			_line.append(name)
 			_wait = ONCE_WAIT
@@ -832,6 +872,83 @@ func _act_cast(p: Pose, w: float, t: float) -> void:
 	var hand: Vector3 = Vector3(0.16, 1.10, -0.28).lerp(Vector3(0.34, 1.80, -0.20), up)
 	hand = hand.lerp(Vector3(0.40, 1.74, 0.10), back).lerp(Vector3(0.34, 1.16, -0.58), go)
 	_lead(p, hand.lerp(Vector3(0.24, 1.06, -0.34), rest), w, Vector3(1.0, -0.4, 0.1))
+
+
+## 마법진을 그린 만큼(0~1).
+static func hex_drawn(t: float) -> float:
+	return smoothstep(HEX_DRAW.x, HEX_DRAW.y, t)
+
+
+## 마법진 테두리의 한 점(쉬는 자세 좌표): 맨 위에서 시계 방향으로 u(0~1)만큼 간 자리.
+static func hex_spot(gesture_name: String, u: float) -> Vector3:
+	var a: float = u * TAU
+	if gesture_name == "hex_self": return HEX_CROWN + Vector3(sin(a), 0.0, -cos(a)) * HEX_RADIUS
+	return HEX_RING + Vector3(sin(a), cos(a), 0.0) * HEX_RADIUS
+
+
+## 주문을 거는 네 마디의 무게(0~1): x = 그리기 · y = 뒤로 당기기 · z = 내뻗기. 몸짓과 지팡이가 같이 읽는다.
+static func hex_beats(t: float) -> Vector3:
+	return Vector3(smoothstep(HEX_DRAW.x - 0.07, HEX_DRAW.x + 0.03, t), smoothstep(HEX_DRAW.y, HEX_GO - 0.06, t), smoothstep(HEX_GO - 0.05, HEX_GO + 0.03, t))
+
+
+## 주문 걸기: 카드를 치켜들고(지팡이로 바뀐다) 허공에 마법진을 한 바퀴 그린 뒤, 뒤로 당겼다가 상대에게 내뻗는다.
+func _act_hex(p: Pose, w: float, t: float) -> void:
+	var beat: Vector3 = hex_beats(t)
+	var rest: float = smoothstep(1.50, 1.88, t)
+	var up: float = smoothstep(0.02, 0.15, t) * (1.0 - beat.x)
+	var draw: float = beat.x * (1.0 - beat.y)
+	var back: float = beat.y * (1.0 - beat.z)
+	var out: float = beat.z * (1.0 - rest)
+	var round_at := Vector3(sin(hex_drawn(t) * TAU), cos(hex_drawn(t) * TAU), 0.0)
+	p.shift += Vector3(0.03 * round_at.x * draw - 0.03 * back, 0.02 * up + 0.02 * round_at.y * draw - 0.02 * back - 0.09 * out, 0.06 * back - 0.14 * out) * w
+	p.hips += Vector3(0.0, 0.18 * back - 0.20 * out, 0.0) * w
+	p.spine += Vector3(-0.07 * up - 0.10 * back + 0.16 * out, 0.10 * round_at.x * draw + 0.24 * back - 0.24 * out, 0.0) * w
+	p.chest += Vector3(-0.10 * up - 0.12 * back + 0.14 * out, 0.14 * round_at.x * draw + 0.28 * back - 0.32 * out, -0.05 * round_at.x * draw) * w
+	p.head += Vector3(-0.16 * up - 0.08 * round_at.y * draw + 0.06 * back, 0.14 * up - 0.24 * round_at.x * draw - 0.46 * back + 0.44 * out, 0.0) * w
+	p.feel("effort", 0.9 * out * w)
+	p.angry += 0.5 * (back + out) * w
+	p.mouth += 0.5 * out * w
+	var hand: Vector3 = Vector3(0.16, 1.10, -0.28).lerp(Vector3(0.34, 1.80, -0.20), smoothstep(0.02, 0.15, t))
+	hand = hand.lerp(Vector3(0.22, 1.42, -0.42) + round_at * 0.10, beat.x).lerp(Vector3(0.42, 1.70, 0.04), beat.y)
+	hand = hand.lerp(Vector3(0.15, 1.46, -0.60), beat.z).lerp(Vector3(0.24, 1.06, -0.34), rest)
+	p.move_hand(0, hand, w * 2.0, Vector3(1.0, -0.4, 0.1))
+	# 내뻗을 때 왼팔은 뒤로 벌려 균형을 잡는다(카드 부채를 든 채로).
+	p.move_hand(1, Vector3(0.44, 1.12, 0.06), out * w)
+	left_take = maxf(left_take, out * w)
+
+
+## 나에게 주문 걸기: 고개를 들고 머리 위에 마법진을 한 바퀴 그린 뒤, 지팡이로 제 머리를 톡 친다.
+func _act_hex_self(p: Pose, w: float, t: float) -> void:
+	var beat: Vector3 = hex_beats(t)
+	var draw: float = beat.x * (1.0 - beat.z)
+	var tap: float = beat.z * (1.0 - smoothstep(1.35, 1.75, t))
+	var a: float = hex_drawn(t) * TAU
+	var round_at := Vector3(sin(a), 0.0, -cos(a))
+	p.shift += Vector3(-0.02 * round_at.x * draw, -0.03 * beat.y - 0.03 * tap, 0.0) * w
+	p.spine += Vector3(-0.08 * draw, 0.0, 0.05 * round_at.x * draw) * w
+	p.chest += Vector3(-0.12 * draw + 0.05 * tap, 0.0, 0.05 * round_at.x * draw) * w
+	p.head += Vector3(-0.34 * draw + 0.12 * tap, 0.0, -0.06 * round_at.x * draw) * w
+	p.shrug += 0.10 * draw * w
+	var hand: Vector3 = Vector3(0.16, 1.10, -0.28).lerp(Vector3(0.30, 1.82, -0.18), smoothstep(0.02, 0.15, t))
+	hand = hand.lerp(Vector3(0.26, 1.86, -0.12) + round_at * 0.07, beat.x).lerp(Vector3(0.36, 1.88, -0.20), beat.z)
+	p.move_hand(0, hand, w * 2.0, Vector3(1.0, -0.3, 0.0))
+
+
+## 왕머리 주문에 걸렸다: 머리가 커질 때마다 목이 쑥쑥 뽑히고 무릎이 휘청인다. 그 뒤 두 손으로 커진 머리를 더듬는다.
+func _act_hexed(p: Pose, w: float, t: float) -> void:
+	var kick: float = 0.0
+	for step: Array in SWELLS:
+		var x: float = t - float(step[0])
+		if x > 0.0: kick += float(step[1]) * 2.6 * smoothstep(0.0, 0.05, x) * exp(-maxf(x - 0.05, 0.0) * 11.0)
+	var feel: float = smoothstep(0.78, 1.00, t)
+	var wave: float = sin(t * 15.0) * (1.0 - feel)
+	p.shift += Vector3(0.02 * wave, -0.07 * kick, 0.02 * kick) * w
+	p.spine += Vector3(-0.10 * kick, 0.0, 0.04 * wave) * w
+	p.chest += Vector3(-0.12 * kick, 0.0, -0.05 * wave) * w
+	p.head += Vector3(-0.14 * kick + 0.04 * feel, 0.0, 0.08 * wave) * w
+	p.shrug += (0.16 * kick + 0.10 * feel) * w
+	p.hop += (0.0 if calm else 0.035) * kick * w
+	_both(p, Vector3(0.54, 1.30 + 0.10 * wave, -0.16).lerp(Vector3(0.46, 1.56, -0.20), feel), Vector3(0.54, 1.30 - 0.10 * wave, -0.16).lerp(Vector3(0.46, 1.56, -0.20), feel), w * 0.9)
 
 
 ## 나에게 쓰기: 카드를 머리 위로 치켜들었다가 가슴에 꽝 찍는다. 카드와 연기는 game/match/cast/card_cast.gd 가 그린다.

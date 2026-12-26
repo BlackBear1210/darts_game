@@ -169,6 +169,9 @@ var head_scale := 1.0
 const HEAD_TOP_ABOVE := 0.41
 var head_top := Vector3.ZERO
 var head_top_ready := false
+## 머리 가운데(월드) — 주문이 닿고 감기는 곳. HEAD_MID_ABOVE = 쉬는 자세에서 머리 뼈 → 얼굴 가운데 높이(m).
+const HEAD_MID_ABOVE := 0.19
+var head_mid := Vector3.ZERO
 var _skeleton: Skeleton3D
 var _head_bone := -1
 var _head_top_in_bone := Vector3.ZERO
@@ -300,10 +303,17 @@ func _setup_head_top(rig: Skeleton3D) -> void:
 	rig.skeleton_updated.connect(_read_head_top)
 
 
+## 지금 보이는 머리 배율.
+func shown_head_scale() -> float:
+	return _layer.head_scale
+
+
 func _read_head_top() -> void:
 	if _skeleton == null or not _skeleton.is_inside_tree():
 		return
-	head_top = _skeleton.global_transform * (_skeleton.get_bone_global_pose(_head_bone) * _head_top_in_bone)
+	var head: Transform3D = _skeleton.global_transform * _skeleton.get_bone_global_pose(_head_bone)
+	head_top = head * _head_top_in_bone
+	head_mid = head * (_head_top_in_bone * (HEAD_MID_ABOVE / HEAD_TOP_ABOVE))
 	head_top_ready = true
 
 
@@ -451,7 +461,8 @@ func animate(delta: float, speed_ratio: float, posture: Posture, airborne: bool,
 	# 승인 몸은 character_seat_pose.gd 가 다리·윗몸·손을 놓는다(2026-11-30).
 	var seat_leg_target: float = 1.0 if posture == Posture.SEAT else 0.0
 	_layer.seat_legs = lerpf(_layer.seat_legs, seat_leg_target, 1.0 - exp(-SEAT_LEGS_RATE * delta))
-	_layer.head_scale = lerpf(_layer.head_scale, head_scale, minf(1.0, delta * HEAD_SCALE_RATE))
+	# 주문에 걸려 커지는 동안은 크기를 card_motion.gd head_size 가 이미 정했다 → 늦추지 않는다.
+	_layer.head_scale = head_scale if card.swelling() else lerpf(_layer.head_scale, head_scale, minf(1.0, delta * HEAD_SCALE_RATE))
 	if _layer.prop_grip != null:
 		var grip := _layer.prop_grip
 		grip.card = _layer.left.weight if holding_cards else lerpf(grip.card,0.0,amount)

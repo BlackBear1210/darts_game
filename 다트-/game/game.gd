@@ -591,6 +591,11 @@ func _on_card_dealt(_seat: int, _index: int) -> void:
 		held_cards.sync(actors, controller.state.players, controller.local_peer_id)
 
 
+## 다트를 당기거나 던지는 중인가. 이때는 손에 든 카드 소품보다 다트 손이 먼저다(card_world.gd 지팡이).
+func throwing_dart() -> bool:
+	return throw_input.charging or _throw_kick > 0.0
+
+
 ## 소품 던질 힘(0~1). 우클릭을 안 누르고 있으면 -1. HUD 충전 막대도 이 값을 쓴다.
 func prop_charge() -> float:
 	if _prop_charge_from < 0.0: return -1.0

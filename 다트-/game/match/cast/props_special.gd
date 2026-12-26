@@ -59,27 +59,6 @@ static func taped_mic(clay: Clay) -> void:
 		P.plate(clay, "mute_tape", P.box_outline(0.66, 0.135, 0.012), 0.035, P.at(0, 0.17, 0.245 + 0.018 * signf(lean), lean), P.GOLD if lean > 0.0 else P.GOLD.darkened(0.10), Clay.SHINY)
 
 
-## 왕머리: 선글라스 낀 큰 머리 인형(카드 그림의 그 사람).
-static func bobblehead(clay: Clay) -> void:
-	var skin := Color("e79a5b")
-	clay.add(RoundKit.sphere_mesh(1.0, 26), Transform3D(Basis.from_scale(Vector3(0.335, 0.36, 0.31)), Vector3(0, 0.06, 0)), skin, Clay.MATTE)
-	clay.ball(Vector3(0, -0.17, 0.06), Vector3(0.22, 0.13, 0.21), skin)
-	clay.add(RoundKit.sphere_mesh(1.0, 16), Transform3D(Basis(Vector3.RIGHT, -0.25).scaled(Vector3.ONE) * Basis.from_scale(Vector3(0.070, 0.105, 0.11)), Vector3(0, 0.02, 0.32)), skin.darkened(0.06), Clay.MATTE)
-	for side: float in [1.0, -1.0]:
-		clay.ball(Vector3(0.335 * side, 0.04, -0.01), Vector3(0.045, 0.085, 0.065), skin.darkened(0.05))
-		clay.add(RoundKit.sphere_mesh(1.0, 16), Transform3D(Basis(Vector3.UP, 0.32 * side) * Basis.from_scale(Vector3(0.125, 0.095, 0.035)), Vector3(0.135 * side, 0.115, 0.285)), Color("1f1c1b"), Clay.SHINY)
-		clay.ball(Vector3(0.10 * side - 0.02, 0.145, 0.325), Vector3(0.026, 0.014, 0.008), Color("fffdf5"), Clay.GLOW, Basis(Vector3.BACK, 0.5))
-		clay.rod(Vector3(0.24 * side, 0.125, 0.22), Vector3(0.335 * side, 0.09, 0.0), 0.014, Color("1f1c1b"))
-		clay.ball(Vector3(0.30 * side, 0.02, 0.06), Vector3(0.05, 0.14, 0.10), Color("6a3b22"))
-	clay.rod(Vector3(-0.05, 0.125, 0.315), Vector3(0.05, 0.125, 0.315), 0.016, Color("1f1c1b"))
-	clay.tube(PackedVector3Array([Vector3(-0.09, -0.145, 0.265), Vector3(0.0, -0.155, 0.285), Vector3(0.10, -0.125, 0.262)]), [0.014], Color("7a3420"))
-	clay.lathe(PackedVector2Array([Vector2(0.0, 0.24), Vector2(0.43, 0.23), Vector2(0.455, 0.255), Vector2(0.43, 0.275), Vector2(0.31, 0.27), Vector2(0.30, 0.44), Vector2(0.25, 0.52), Vector2(0.14, 0.555), Vector2(0.0, 0.56)]), Transform3D(Basis(Vector3.RIGHT, -0.10) * Basis.from_scale(Vector3(1, 1, 0.94)), Vector3(0, 0.02, 0.02)), Color("2a2626"), Clay.MATTE, 30)
-	clay.lathe(PackedVector2Array([Vector2(0.318, 0.275), Vector2(0.326, 0.285), Vector2(0.322, 0.345), Vector2(0.312, 0.35)]), Transform3D(Basis(Vector3.RIGHT, -0.10) * Basis.from_scale(Vector3(1, 1, 0.94)), Vector3(0, 0.02, 0.02)), P.RED, Clay.MATTE, 30)
-	# 작은 몸
-	clay.lathe(PackedVector2Array([Vector2(0.0, -0.54), Vector2(0.15, -0.54), Vector2(0.16, -0.42), Vector2(0.10, -0.29), Vector2(0.0, -0.26)]), Transform3D.IDENTITY, Color("2a2626"), Clay.MATTE, 18)
-	clay.lathe(PackedVector2Array([Vector2(0.0, -0.60), Vector2(0.20, -0.60), Vector2(0.20, -0.55), Vector2(0.0, -0.54)]), Transform3D.IDENTITY, P.GOLD, Clay.SHINY, 22)
-
-
 ## 시간 줄이기: 따르릉 시계.
 static func clock(clay: Clay) -> void:
 	var red := Color("d8452f")

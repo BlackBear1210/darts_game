@@ -5,6 +5,7 @@ extends "res://art/characters/card_props.gd"
 ##   ropes   속박            두 팔과 두 다리를 감는 밧줄
 ##   plate   몸으로 받기      온몸을 가리는 과녁판(판정도 이 크기 — game/dart/body_hit.gd PLATE_*)
 ##   rod     끌어당기기       낚싯대(줄과 찌는 game/match/card_world.gd)
+##   wand    왕머리          마법 지팡이(마법진과 빛줄기는 game/match/cast/spell.gd)
 ##   sun     무효            등 뒤의 햇살 + 몸에서 나는 빛
 ##   shell   이속 감소        등에 진 달팽이 집 · 더듬이 · 미끈한 자국
 ##   shakes  수전증          온몸 둘레에서 번쩍이는 지그재그
@@ -63,6 +64,7 @@ void fragment() {
 
 var _rod_tip: Node3D
 var _rod_joints: Array[Node3D] = []
+var _wand_tip: Node3D
 var _glow_parts: Array[MeshInstance3D] = []
 var _glow: ShaderMaterial
 var _glow_now: float = 0.0
@@ -85,6 +87,7 @@ func _wants() -> Dictionary:
 	wants.merge({
 		"ropes": _card.power("bind"), "plate": guard if big else 0.0, "badge": 0.0 if big else guard,
 		"rod": float(gesture == "fish" or gesture == "tug"), "sun": float(gesture == "praise"),
+		"wand": float((gesture == "hex" or gesture == "hex_self") and _card.gesture_time >= CardMotion.HEX_WAND and _card.gesture_time < CardMotion.GESTURES[gesture] - 0.30),
 		"shell": _card.power("slow"), "shakes": _card.power("jitter"),
 		"cursor": _card.power("twitchy"), "papers": _card.power("swat"),
 		"count": float(_card.on_turn and _card.power("fuse") > 0.0 and DartDress.fuse >= 0.0 and DartDress.fuse <= DartDress.FUSE_SECONDS), "smoke": _card.power("soot"),
@@ -110,6 +113,11 @@ func plate_node() -> Node3D:
 ## 낚싯대 끝(월드). 낚싯대를 안 들고 있으면 INF.
 func rod_tip() -> Vector3:
 	return _rod_tip.global_position if _rod_tip != null and _rod_tip.is_visible_in_tree() else Vector3.INF
+
+
+## 지팡이 끝(월드). 지팡이를 안 들고 있으면 INF.
+func wand_tip() -> Vector3:
+	return _wand_tip.global_position if _wand_tip != null and _wand_tip.is_visible_in_tree() else Vector3.INF
 
 
 ## 손바닥 자리(월드).
@@ -401,6 +409,51 @@ func _move_rod(node: Node3D, size: float, _delta: float) -> void:
 	node.global_basis = _model.global_basis * Basis(Vector3.RIGHT, pose.x) * Basis.from_scale(Vector3.ONE * size)
 	for joint in _rod_joints:
 		joint.rotation.x = pose.y
+
+
+# ─────────────────────────── 왕머리: 마법 지팡이 ───────────────────────────
+
+func _build_wand(node: Node3D) -> void:
+	_model.add_child(node)
+	_on_bone("hand.R")
+	_wand_tip = build_wand(node)
+
+
+## 지팡이 한 자루(원점 = 쥐는 자리, 위로 뻗는다). 끝의 별은 특수 카드의 표시다. 1인칭 손(card_world.gd)도 이걸 쓴다. 끝 노드를 돌려준다.
+static func build_wand(node: Node3D) -> Node3D:
+	_add(node, _mesh("wand", func(clay: Clay) -> void:
+		clay.lathe(PackedVector2Array([Vector2(0.0, -0.085), Vector2(0.015, -0.082), Vector2(0.0175, -0.066), Vector2(0.0165, 0.055), Vector2(0.0, 0.055)]), Transform3D.IDENTITY, Color("efe2c4"), Clay.MATTE, 16)
+		clay.lathe(PackedVector2Array([Vector2(0.0, 0.05), Vector2(0.0195, 0.05), Vector2(0.0205, 0.062), Vector2(0.0195, 0.074), Vector2(0.0, 0.074)]), Transform3D.IDENTITY, BRASS, Clay.METAL, 16)
+		clay.lathe(PackedVector2Array([Vector2(0.0, 0.07), Vector2(0.0150, 0.07), Vector2(0.0115, 0.325), Vector2(0.0, 0.325)]), Transform3D.IDENTITY, Color("2b2230"), Clay.SHINY, 16)
+		clay.lathe(PackedVector2Array([Vector2(0.0, 0.315), Vector2(0.0150, 0.317), Vector2(0.0140, 0.337), Vector2(0.0, 0.340)]), Transform3D.IDENTITY, BRASS, Clay.METAL, 16)
+		var star := PackedVector2Array()
+		for k in range(8):
+			star.append(Vector2.from_angle(TAU * k / 8.0) * (0.064 if k % 2 == 0 else 0.021))
+		for turn: float in [0.0, PI * 0.5]:
+			clay.slab("wand_star", star, 0.014, Transform3D(Basis(Vector3.UP, turn), Vector3(0.0, 0.392, 0.0)) * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.007)), Color("ffd766"), Clay.GLOW)))
+	var tip := Node3D.new()
+	tip.name = "Tip"
+	tip.position = Vector3(0.0, 0.392, 0.0)
+	node.add_child(tip)
+	return tip
+
+
+## 지팡이는 그리는 동안 마법진 테두리를 가리키고, 뒤로 넘어갔다가 상대(나에게 쓰면 제 머리)를 가리킨다.
+func _move_wand(node: Node3D, size: float, _delta: float) -> void:
+	var t: float = _card.gesture_time if _card.gesture.begins_with("hex") else 9.0
+	var beat: Vector3 = CardMotion.hex_beats(t)
+	var to_self: bool = _card.gesture == "hex_self"
+	var grip: Vector3 = _on_bone("hand.R").global_transform * Vector3(0.558, 0.665, -0.055)
+	var hand: Vector3 = _model.to_local(grip)
+	var way: Vector3 = Vector3(0.05, 1.0, -0.15).normalized()
+	way = way.slerp((CardMotion.hex_spot(_card.gesture, CardMotion.hex_drawn(t)) - hand).normalized(), beat.x)
+	if to_self:
+		way = way.slerp((Vector3(0.05, 1.80, -0.02) - hand).normalized(), beat.z)
+	else:
+		way = way.slerp(Vector3(0.25, 0.92, 0.30).normalized(), beat.y).slerp((CardMotion.HEX_RING + Vector3(0.0, 0.05, -0.6) - hand).normalized(), beat.z)
+	var side: Vector3 = way.cross(Vector3.FORWARD if absf(way.z) < 0.9 else Vector3.UP).normalized()
+	node.global_position = grip
+	node.global_basis = _model.global_basis * Basis(side, way, side.cross(way)) * Basis.from_scale(Vector3.ONE * maxf(size, 0.001))
 
 
 # ─────────────────────────── 무효: 햇살과 빛나는 몸 ────────────────────────────

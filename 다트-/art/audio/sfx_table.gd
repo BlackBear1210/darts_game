@@ -26,6 +26,8 @@ const RULES: Dictionary = {
 	"high_score": {"files": 1, "most": 1, "gap": 0.3, "rank": GAME},
 	"bust": {"files": 1, "most": 1, "gap": 0.5, "rank": GAME},
 	"card_hit": {"files": 1, "most": 2, "gap": 0.08, "rank": GAME},
+	"spell_draw": {"files": 1, "most": 2, "gap": 0.1, "rank": GAME},
+	"spell_hit": {"files": 1, "most": 2, "gap": 0.1, "rank": GAME},
 	"nullify": {"files": 0, "most": 1, "gap": 0.5, "rank": LOUD},
 	"buzzer": {"files": 0, "most": 1, "gap": 0.3, "rank": LOUD},
 	"tick": {"files": 0, "most": 2, "gap": 0.03, "rank": DETAIL},

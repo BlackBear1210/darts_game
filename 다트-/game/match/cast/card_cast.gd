@@ -11,6 +11,7 @@ const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const CardMotion = preload("res://art/characters/card_motion.gd")
 const CastFx = preload("res://art/fx/cast_fx.gd")
 const CastProps = preload("res://game/match/cast/cast_props.gd")
+const Spell = preload("res://game/match/cast/spell.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 
@@ -33,7 +34,7 @@ const CREAM := Color("fff3d6")
 
 var user: PlayerView
 var type: int = 0
-## "throw" 남에게 · "self" 나에게 · "show" 대상 없음.
+## "throw" 남에게 · "self" 나에게 · "show" 대상 없음 · "spell" 마법(카드가 지팡이로 바뀌고 그 뒤는 spell.gd 가 맡는다).
 var mode: String = "throw"
 ## 손을 치켜드는 몸짓인가. 아니면 머리 옆 허공에 띄운다.
 var by_hand: bool = true
@@ -104,6 +105,10 @@ func _set_up(who: PlayerView, card_type: int, how: String, hand: bool) -> void:
 	mode = how
 	by_hand = hand
 	_tint = tint_of(type)
+	if how == "spell":
+		_tint = Spell.VIOLET
+		pop_at = CardMotion.HEX_WAND
+		go_at = LIFE
 	if how == "self":
 		go_at = GO_SELF
 		if camera == null: pop_at = POP_SELF
@@ -137,7 +142,11 @@ func _process(delta: float) -> void:
 	else: _step_mine()
 	if not _popped and _t >= pop_at:
 		_popped = true
-		_puff(cam, true)
+		_puff(cam, mode != "spell")
+		if mode == "spell":
+			_card.visible = false
+			_hit = true
+			return
 		_sound("pop", -3.0, 0.8)
 		if _thing != null: _sound("bounce", -4.0, 1.5)
 	if not _gone and _t >= go_at and mode != "self":
@@ -204,7 +213,8 @@ func _step_mine() -> void:
 	var view: Vector2 = camera.get_viewport().get_visible_rect().size
 	var up: float = 1.0 - pow(1.0 - clampf(_t / 0.18, 0.0, 1.0), 3.0)
 	var back: float = smoothstep(0.24, go_at, _t)
-	var show_at: Vector3 = _spot(view * Vector2(0.335, 0.64), 0.40 - 0.035 * back)
+	# 주문은 지팡이를 쥘 오른손 앞에서 바뀐다.
+	var show_at: Vector3 = _spot(view * (Vector2(0.64, 0.66) if mode == "spell" else Vector2(0.335, 0.64)), 0.40 - 0.035 * back)
 	var size: float = lerpf(_from.basis.x.length(), 0.92, up) * _swell()
 	if mode == "self":
 		show_at = show_at.lerp(_spot(view * Vector2(0.5, 1.02), 0.34), smoothstep(go_at - 0.06, HIT_AT, _t))
@@ -289,7 +299,9 @@ func _puff(cam: Camera3D, burst: bool) -> void:
 		out = (cam.global_position - _at).normalized()
 		around = _facing(cam, _at)
 		away = (_at - user.eye_position()).slide(out).normalized()
-	if burst:
+	if mode == "spell":
+		fx.smoke(_at, 8, 0.075 * _near, 1.5 * _near, puff, away * 0.3 * _near, 0.0, 0.42, around)
+	elif burst:
 		# 뒤에 큰 덩어리들이 겹쳐 있고, 가장자리에서 작은 덩어리가 튀어 나간다. 카드 앞을 잠깐 덮었다가 바로 걷힌다.
 		var small: float = _near * 0.92
 		var behind: Vector3 = _at - out * 0.13 * _unit

@@ -17,6 +17,7 @@ const CardFlight = preload("res://game/match/card_flight.gd")
 const CardCast = preload("res://game/match/cast/card_cast.gd")
 const CastFlight = preload("res://game/match/cast/cast_flight.gd")
 const CastProps = preload("res://game/match/cast/cast_props.gd")
+const Spell = preload("res://game/match/cast/spell.gd")
 const ShuffleShow = preload("res://game/match/shuffle_show.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const FloorMines = preload("res://game/match/floor_mines.gd")
@@ -43,7 +44,7 @@ const SOOT_SECONDS: float = 3.4
 const VICTIM_DELAY: float = CardMotion.ARRIVE_SECONDS
 ## 손짓 → 카드를 들어 보이는 방식(card_cast.gd): 손 위에서 · 머리 옆 허공에서.
 ## 표에 없는 손짓(무효 · 손패 섞기 · 소매치기 · 낚싯대 …)은 자기 연출만 한다.
-const CAST_HAND: Dictionary = {"cast": "throw", "absorb": "self", "twirl": "show"}
+const CAST_HAND: Dictionary = {"cast": "throw", "absorb": "self", "twirl": "show", "hex": "spell", "hex_self": "spell"}
 const CAST_SIDE: Array[String] = ["grab", "toast", "skip", "snatch", "plant"]
 ## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 거리(m) — 다른 카드보다 짧다(몸으로 부딪히니까).
 const TACKLE_RANGE: float = 4.5
@@ -351,8 +352,14 @@ func show_use(data: Dictionary) -> void:
 	if user != null:
 		user.play_card_gesture(gesture, "", aimed)
 		_show_cast(user, caster, type, gesture)
+	var spell: bool = CardMotion.SPELLS.has(id)
+	if user != null and spell:
+		var me: int = game.controller.local_peer_id
+		var whom: PlayerView = aimed if aimed != null else user
+		# 남끼리 주고받는 주문이나 내 차례에 내가 거는 주문은 과녁을 덜 가리게 작게.
+		Spell.cast(self, user, whom, game.camera if caster == me else null, target == me, _throwing() and (target != me or caster == me))
 	if target == game.controller.local_peer_id and target != caster:
-		create_tween().tween_callback(func() -> void: Sfx.play(self, "card_hit", -5.0, 1.0, Preferences.BUS_GAME)).set_delay(VICTIM_DELAY)
+		create_tween().tween_callback(func() -> void: Sfx.play(self, "card_hit", -5.0, 1.0, Preferences.BUS_GAME)).set_delay(CardMotion.HEX_HIT if spell else VICTIM_DELAY)
 	match gesture:
 		"praise":
 			# 무효: 모두에게 같은 크기로 울린다.
@@ -373,7 +380,7 @@ func show_use(data: Dictionary) -> void:
 	if bool(card.get("aim", false)):
 		return
 	var victims: Array = []
-	if target != 0 and target != caster:
+	if target != 0 and (target != caster or spell):
 		victims = [target]
 	elif target == 0 and CardMotion.HITS_EVERYONE.has(id):
 		victims = game.actors.keys().filter(func(peer: int) -> bool: return peer != caster)
@@ -692,12 +699,12 @@ static func _rope_mesh() -> ArrayMesh:
 
 
 ## 날아가는 소품 메시 하나를 미리 빚는다(app/asset_warmup.gd — 처음 쓸 때 10~20ms 멈추던 것). 남은 것이 있으면 true.
-static func prewarm_step() -> bool:
+static func prewarm_step(host: Node) -> bool:
 	for piece: Array in [["rope_bundle", _rope_mesh], ["lure", _lure_mesh]]:
 		if not CardGear.has_mesh(piece[0]):
 			(piece[1] as Callable).call()
 			return true
-	return FloorMines.prewarm_step() or CastProps.prewarm_step()
+	return FloorMines.prewarm_step() or CastProps.prewarm_step() or Spell.prewarm_step(host)
 
 
 static func _still(mesh: Mesh) -> MeshInstance3D:
@@ -767,12 +774,14 @@ func _rod_end(thrower: PlayerView) -> Vector3:
 	return tip if tip.is_finite() else thrower.lead_hand_at()
 
 
-## 내 1인칭 손이 쥘 낚싯대(GameView._held_prop_pose). 낚시 몸짓을 하는 중이 아니면 빈 사전.
+## 내 1인칭 손이 쥘 낚싯대 · 지팡이(GameView._held_prop_pose). 그 몸짓을 하는 중이 아니면 빈 사전.
 var _my_rod: Node3D
 
 
 func first_person_rod(local: PlayerView) -> Dictionary:
 	var now: Array = local.card_gesture()
+	if now[0] == "hex" or now[0] == "hex_self":
+		return _first_person_wand(now[1])
 	if now[0] != "fish" and now[0] != "tug":
 		return {}
 	if _my_rod == null:
@@ -785,6 +794,41 @@ func first_person_rod(local: PlayerView) -> Dictionary:
 	var back: float = clampf(pose.x, 0.0, 1.0)
 	return {"source": _my_rod, "grasp": Vector3.ZERO, "tilt": Vector3(pose.x - 0.25, 0.0, 0.10), "bend": pose.y, "wide": false, "weight": 0.35,
 		"fp": Vector3(0.20, -0.22, -0.46) + Vector3(0.05, 0.14, 0.12) * back, "look": game.look_angles()}
+
+
+## 내 손의 지팡이: 아래에서 올라와 마법진(spell.gd MY_RING) 테두리를 따라 한 바퀴 돌고, 당겼다가 가운데로 내뻗는다.
+## 내가 던지는 차례면 과녁을 비켜 오른쪽 아래에서 작게 하고, 다트를 당기면 지팡이를 바로 치운다(던지기가 먼저다).
+const WAND_HOLD := Vector3(0.21, -0.23, -0.47)
+const WAND_HOLD_AIMING := Vector3(0.27, -0.33, -0.50)
+var _my_wand: Node3D
+var _wand_dropped: bool = false
+
+
+func _first_person_wand(t: float) -> Dictionary:
+	var leave: float = smoothstep(1.42, 1.72, t)
+	_wand_dropped = game.throwing_dart() or _wand_dropped and t >= CardMotion.HEX_WAND
+	if t < CardMotion.HEX_WAND or leave >= 1.0 or _wand_dropped:
+		return {}
+	if _my_wand == null:
+		_my_wand = Node3D.new()
+		_my_wand.name = "FirstPersonWand"
+		_my_wand.visible = false
+		add_child(_my_wand)
+		CardGear.build_wand(_my_wand)
+	var beat: Vector3 = CardMotion.hex_beats(t)
+	var small: bool = _throwing()
+	var turn: float = CardMotion.hex_drawn(t) * TAU
+	var rim: Vector3 = Vector3(sin(turn), cos(turn), 0.0)
+	var middle: Vector3 = Spell.MY_RING_AIMING if small else Spell.MY_RING
+	var hold: Vector3 = WAND_HOLD_AIMING if small else WAND_HOLD
+	var hand: Vector3 = hold + rim * (0.035 if small else 0.055) * beat.x * (1.0 - beat.y)
+	hand = hand.lerp(hold + Vector3(0.07, 0.07, 0.10), beat.y).lerp(Vector3(0.24, -0.35, -0.58) if small else Vector3(0.17, -0.25, -0.60), beat.z)
+	hand += Vector3(0.05, -0.34, 0.06) * (1.0 - smoothstep(CardMotion.HEX_WAND, CardMotion.HEX_WAND + 0.12, t) + leave)
+	# 지팡이 끝이 화면에서 테두리 위에 놓이도록, 그 점을 보는 시선 위의 가까운 자리를 가리킨다.
+	var target: Vector3 = (middle + rim * (Spell.MY_RADIUS_AIMING if small else Spell.MY_RADIUS)) * 0.62
+	var way: Vector3 = (target - hand).normalized().slerp(Vector3(0.30, 0.88, 0.10).normalized(), beat.y).slerp(Vector3(-0.30, 0.74, -0.60).normalized(), beat.z)
+	var side: Vector3 = way.cross(Vector3.FORWARD).normalized()
+	return {"source": _my_wand, "grasp": Vector3.ZERO, "tilt": Basis(side, way, side.cross(way)).get_euler(), "wide": false, "weight": 0.2, "fp": hand, "look": game.look_angles()}
 
 
 func _process(_delta: float) -> void:

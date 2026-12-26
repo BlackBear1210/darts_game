@@ -3,6 +3,7 @@ extends RefCounted
 ## 앞면은 +Z, 크기는 가장 긴 쪽이 1 쯤이다(쓰는 쪽에서 줄인다). 모양은 props_*.gd, 함께 쓰는 조각은 prop_parts.gd.
 ## 새 카드의 물건: props_*.gd 에 static func 하나를 쓰고 아래 표에 한 줄 더한다. 표에 없는 카드는 카드를 그대로 던진다
 ## (딸꾹질 · 카드 던지기 · 무효 · 손패 섞기 · 차례 바꾸기 · 소매치기 · 랜덤 카드 · 속박 · 끌어당기기 · 태클).
+## 왕머리는 던지지 않고 마법을 건다(spell.gd).
 
 const Clay = preload("res://art/characters/outfit_clay.gd")
 const Board = preload("res://game/match/cast/props_board.gd")
@@ -27,7 +28,7 @@ static var MAKERS: Dictionary = {
 	"oneshot": Body.beer, "dpi_boost": Body.cursor, "hot_potato": Body.dynamite, "flyers": Body.flyers,
 	# 특수
 	"timer_cut": Special.clock, "special_dart": Darts.triple_dart, "retry": Special.retry, "body_reward": Special.medal, "all_dizzy": Special.red_lollipop,
-	"skip_turn": Special.spring, "voice_warp": Special.megaphone, "voice_mute": Special.taped_mic, "big_head": Special.bobblehead,
+	"skip_turn": Special.spring, "voice_warp": Special.megaphone, "voice_mute": Special.taped_mic,
 }
 ## 들어 보일 때 앞으로 기울이는 각도(라디안). 속이나 윗면이 보여야 읽히는 물건만 적는다.
 const LEAN: Dictionary = {"caffeine": 0.75, "oneshot": 0.42, "mine": 0.85, "sector_block": 0.30, "skip_turn": 0.34, "timer_cut": 0.10}
