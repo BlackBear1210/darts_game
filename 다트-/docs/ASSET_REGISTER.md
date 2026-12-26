@@ -54,6 +54,10 @@
 | shades · crown · wing · champagne | 선글라스 · 왕관 · 천사 날개 · 샴페인 병 | 선글라스 = 머리 뼈 몸 좌표. 왕관 = 테 아래 가운데. 날개 = 어깨 뒤에서 +x |
 | foam · foam_beard · foam_mound | 튀는 거품 · 거품 수염과 모자 · 거품 산 | 덩이 가운데 · 머리 뼈 몸 좌표 · 바닥 |
 
+### 카드에서 튀어나오는 물건 50개 (2026-12-26)
+
+- `game/match/cast/props_*.gd` 가 실행 때 코드로 빚는다. 연기 · 먹물 셰이더와 얼룩 그림(`art/fx/cast_fx.gd` · `puff_smoke` · `paint_splat`)도 코드다. 외부 모델 · 그림 · 소리는 없다(AI 사용: Claude 작성 코드).
+
 ### 라운드하우스 모델 그림 줄이기 (2026-12-04)
 
 - 라운드하우스 23종(`art/environments/roundhouse/**/*.glb`) 안에 넣어 둔 그림 327장을 **768px → 512px** 로 줄였다(모양·머티리얼·애니메이션은 그대로, 그림 바이트만).

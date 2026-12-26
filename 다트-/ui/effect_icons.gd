@@ -1,7 +1,7 @@
 extends Control
-## 오른쪽 위 효과 카드 칸(2026-12-03 HUD 시안 §3, 작업기록/2026-12-03_HUD시안.md).
-##   내 차례    나에게 걸린 효과만 한 줄.
-##   남의 차례  [던지는 사람에게 걸린 것] [나에게 걸린 것] 두 묶음을 가로로(맨 오른쪽 = 나). 묶음 머리 = 자리 기호 + 이름.
+## 오른쪽 위 효과 카드 칸(2026-12-03 HUD 시안 §3, 작업기록/2026-12-03_HUD시안.md). 나에게 걸린 효과만 한 줄로 보인다.
+## 남에게 걸린 효과는 왼쪽 위 점수 줄의 카드 동그라미가 보여 준다(ui/turn_hud.gd, 2026-12-26 회의).
+## 아이콘 아래 글은 정해진 값(+12 · ×2)만 — 카드 이름은 카드가 뜰 때 이미 읽었다(ui/card_alert.gd).
 ## 효과 아이콘 = 카드 그림 가운데를 동그랗게 오린 것 + 바깥 고리 + 배지. 고리가 타이밍마다 다른 단위로 줄어든다.
 ##   다음 한 발   꽉 찬 고리 + 다트 배지 — 쓰이면 과녁 쪽으로 흐려지며 날아간다.
 ##   이번 차례    차례 다트 수만큼 칸 — 한 발마다 한 칸.
@@ -18,15 +18,13 @@ const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 ## 반투명 판(3D 위 글은 모두 이 판 위) · 모서리.
 const PLATE := Color8(18, 20, 28, 168)
 const PLATE_RADIUS: int = 14
-## 아이콘 지름 · 아이콘 칸 너비(아이콘 + 배지 여유) · 판 안쪽 여백 · 묶음 머리 높이 · 아이콘 아래 이름 칸 · 묶음 사이.
+## 아이콘 지름 · 아이콘 칸 너비(아이콘 + 배지 여유) · 판 안쪽 여백 · 값 글자 크기 · 판 높이(값이 있을 때 · 아이콘만 있을 때).
 const ICON: float = 64.0
 const SLOT: float = 98.0
 const PAD: float = 14.0
-const HEADER: float = 34.0
 const NAME_SIZE: int = 16
 const BODY: float = 132.0
-const GROUP_GAP: float = 12.0
-const HEADER_MIN_WIDTH: float = 190.0
+const BODY_PLAIN: float = ICON + 32.0
 ## 고리 굵기 · 칸 사이 틈(도) · 바탕 고리 색.
 const RING_WIDTH: float = 5.0
 const TRACK := Color(0, 0, 0, 0.47)
@@ -46,53 +44,44 @@ const LAND_SECONDS: float = 0.3
 
 ## 다음 한 발 효과가 쓰였을 때 아이콘이 날아갈 곳(이 Control 좌표, 과녁 옆). lounge_hud 가 매 프레임 넣는다.
 var flight_target: Vector2 = Vector2.ZERO
+## (card, from_seat) → 그 카드가 지금 알림 더미에 떠 있는가(CardAlert.holds). 떠 있는 동안 그 아이콘은 숨긴다.
+var announced: Callable
 ## 오른쪽 끝 · 위(이 Control 좌표).
 var right: float = 0.0
 var top: float = 0.0
 
-## 그릴 묶음: [{header: String, seat: int, icons: [{uid, card, from, timing, left, total, good, label}]}].
-var _groups: Array = []
-## 묶음마다 판 사각형(_groups 와 같은 순서) · uid → 아이콘 칸 사각형(고리 포함).
-var _plates: Array[Rect2] = []
+## 나에게 걸린 효과(건 순서): [{uid, card, from, timing, left, total, good, label}].
+var _mine: Array = []
+## 아이콘 뒤 판 · uid → 아이콘 칸 사각형(고리 포함).
+var _plate := Rect2()
 var _slots: Dictionary = {}
-## uid → 처음 본 시각과 숨겨 둘 시간. 처음 부를 때는 이미 걸린 것이므로 숨기지 않는다.
+## uid → 처음 본 시각과 숨겨 둘 시간(INF = 알림이 접혀 들어올 때까지). 처음 부를 때는 이미 걸린 것이므로 숨기지 않는다.
 var _born: Dictionary = {}
 var _started: bool = false
 ## 사라진 다음 한 발 아이콘의 날아가는 사본: {icon, from: Vector2, age}.
 var _ghosts: Array = []
 var _time: float = 0.0
 var _key: String = ""
-var _my_turn: bool = true
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 카드 그림을 작게 그려도 도트처럼 깨지지 않게 줄인 그림(mipmap)을 쓴다.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-## state = 경기 상태, me = 내 peer ID, turn_darts = 한 차례 다트 수, alert_seconds = 남이 쓴 카드 알림이 떠 있는 시간
-## (그동안 그 아이콘은 숨겼다가 알림이 접혀 들어오면 보인다, ui/card_alert.gd).
-func show_effects(state: MatchState, me: int, turn_darts: int, alert_seconds: float, delta: float) -> void:
+## state = 경기 상태, me = 내 peer ID, turn_darts = 한 차례 다트 수.
+func show_effects(state: MatchState, me: int, turn_darts: int, delta: float) -> void:
 	_time += delta
-	var active: MatchPlayer = state.active_player()
-	var mine: MatchPlayer = state.find_player(me)
-	var groups: Array = []
-	if active != null and active.peer_id != me:
-		var theirs: Array = _icons(active, state, turn_darts)
-		if not theirs.is_empty():
-			groups.append({"header": active.display_name, "seat": active.seat, "icons": theirs})
-	if mine != null:
-		var own: Array = _icons(mine, state, turn_darts)
-		if not own.is_empty():
-			groups.append({"header": "나" if not groups.is_empty() or (active != null and active != mine) else "", "seat": mine.seat, "icons": own})
-	_track_births(state, mine.seat if mine != null else -1, alert_seconds)
+	var player: MatchPlayer = state.find_player(me)
+	_track_births(player)
 	var previous: Dictionary = _slots.duplicate()
 	var previous_icons: Dictionary = _icons_by_uid()
-	_groups = groups
+	_mine = _icons(player, state, turn_darts) if player != null else []
 	_layout()
-	_my_turn = active == null or active == mine
 	_spend_vanished(previous, previous_icons, state, delta)
-	var key: String = str(groups)
+	var key: String = str(_mine)
 	if key != _key or not _ghosts.is_empty() or _appearing():
 		_key = key
 		queue_redraw()
@@ -100,11 +89,7 @@ func show_effects(state: MatchState, me: int, turn_darts: int, alert_seconds: fl
 
 ## 효과 칸 전체의 아래 끝(이 Control 좌표). 보이는 것이 없으면 top.
 func bottom() -> float:
-	var lowest: float = top
-	for index in range(_plates.size()):
-		if (_groups[index].icons as Array).any(func(icon: Dictionary) -> bool: return _shown(int(icon.uid)) > 0.0):
-			lowest = maxf(lowest, _plates[index].end.y)
-	return lowest
+	return _plate.end.y if _mine.any(func(icon: Dictionary) -> bool: return _shown(int(icon.uid)) > 0.0) else top
 
 
 ## uid 아이콘 칸(이 Control 좌표). 없으면 빈 사각형.
@@ -114,31 +99,27 @@ func icon_rect(uid: int) -> Rect2:
 
 ## card(종류)를 from 자리가 건 아이콘 중 가장 최근 것의 칸. 없으면 빈 사각형 — 카드 알림이 접혀 들어갈 곳.
 func rect_for(card: int, from_seat: int) -> Rect2:
+	return icon_rect(_newest(card, from_seat))
+
+
+func _newest(card: int, from_seat: int) -> int:
 	var best: int = -1
-	for group: Dictionary in _groups:
-		for icon: Dictionary in group.icons:
-			if int(icon.card) == card and int(icon.from) == from_seat and int(icon.uid) > best:
-				best = int(icon.uid)
-	return icon_rect(best) if best >= 0 else Rect2()
+	for icon: Dictionary in _mine:
+		if int(icon.card) == card and int(icon.from) == from_seat: best = maxi(best, int(icon.uid))
+	return best
 
 
 ## 남이 쓴 카드 알림이 이 아이콘 자리에 다 접혀 들어왔다 → 기다리던 아이콘을 지금부터 나타나게 한다.
-## 알림이 줄이 넘쳐 일찍 접혀도(ui/card_alert.gd 선입선출) 아이콘이 늦게 뜨지 않게.
 func release(card: int, from_seat: int) -> void:
-	var best: int = -1
-	for group: Dictionary in _groups:
-		for icon: Dictionary in group.icons:
-			if int(icon.card) == card and int(icon.from) == from_seat and int(icon.uid) > best:
-				best = int(icon.uid)
-	if best >= 0 and _born.has(best) and _shown(best) <= 0.0:
-		_born[best] = Vector2(_time, 0.0)
+	for icon: Dictionary in _mine:
+		if int(icon.card) == card and int(icon.from) == from_seat and _born[int(icon.uid)].y == INF:
+			_born[int(icon.uid)] = Vector2(_time, 0.0)
 
 
-## 내가 방금 쓴 카드가 날아올 곳 = 내 묶음 맨 오른쪽에 새로 생길 아이콘의 동그라미(이 Control 좌표).
-## 묶음은 오른쪽 끝(right)에 붙으므로 새 칸은 늘 right 에서 같은 거리에 생긴다.
+## 내가 방금 쓴 카드가 날아올 곳 = 맨 오른쪽에 새로 생길 아이콘의 동그라미(이 Control 좌표).
+## 판은 오른쪽 끝(right)에 붙으므로 새 칸은 늘 right 에서 같은 거리에 생긴다.
 func landing_rect() -> Rect2:
-	var head: float = 0.0 if _my_turn else HEADER
-	var center := Vector2(right - 10.0 - SLOT + (ICON + 16.0) * 0.5, top + head + 8.0 + (ICON + 16.0) * 0.5)
+	var center := Vector2(right - 10.0 - SLOT + (ICON + 16.0) * 0.5, top + 8.0 + (ICON + 16.0) * 0.5)
 	return Rect2(center - Vector2.ONE * ICON * 0.5, Vector2.ONE * ICON)
 
 
@@ -168,19 +149,18 @@ static func rings(timing: int, throwing: bool, state: MatchState, turn_darts: in
 	return Vector2i.ONE
 
 
-func _track_births(state: MatchState, my_seat: int, alert_seconds: float) -> void:
+func _track_births(player: MatchPlayer) -> void:
 	var alive: Dictionary = {}
-	for player in state.players:
-		for raw: Variant in player.card_effects.get("effect_icons", []):
-			var icon: Dictionary = raw
-			var uid: int = int(icon.uid)
-			alive[uid] = true
-			if _born.has(uid):
-				continue
-			var hold: float = 0.0
-			if _started:
-				hold = LAND_SECONDS if int(icon.from) == my_seat else alert_seconds
-			_born[uid] = Vector2(_time, hold)
+	for icon: Dictionary in (player.card_effects.get("effect_icons", []) if player != null else []):
+		var uid: int = int(icon.uid)
+		alive[uid] = true
+		if _born.has(uid):
+			continue
+		var hold: float = 0.0
+		if _started:
+			if int(icon.from) == player.seat: hold = LAND_SECONDS
+			elif announced.is_valid() and announced.call(int(icon.card), int(icon.from)): hold = INF
+		_born[uid] = Vector2(_time, hold)
 	for uid: int in _born.keys():
 		if not alive.has(uid):
 			_born.erase(uid)
@@ -203,34 +183,22 @@ func _appearing() -> bool:
 
 func _icons_by_uid() -> Dictionary:
 	var found: Dictionary = {}
-	for group: Dictionary in _groups:
-		for icon: Dictionary in group.icons:
-			found[int(icon.uid)] = icon
+	for icon: Dictionary in _mine: found[int(icon.uid)] = icon
 	return found
 
 
-## 묶음 판과 아이콘 칸을 오른쪽 끝에서부터 왼쪽으로 놓는다(맨 오른쪽 = 마지막 묶음 = 나).
+## 판과 아이콘 칸을 오른쪽 끝에 붙여 놓는다.
 func _layout() -> void:
-	_plates.clear()
 	_slots.clear()
-	var widths: Array[float] = []
-	var total: float = 0.0
-	for group: Dictionary in _groups:
-		var width: float = PAD + 10.0 + group.icons.size() * SLOT
-		if not str(group.header).is_empty():
-			width = maxf(width, HEADER_MIN_WIDTH)
-		widths.append(width)
-		total += width + GROUP_GAP
-	var x: float = right - total + GROUP_GAP
-	for index in range(_groups.size()):
-		var group: Dictionary = _groups[index]
-		var head: float = HEADER if not str(group.header).is_empty() else 0.0
-		var plate := Rect2(Vector2(x, top), Vector2(widths[index], head + BODY))
-		_plates.append(plate)
-		for slot in range(group.icons.size()):
-			var at := Vector2(x + PAD + slot * SLOT, top + head + 8.0)
-			_slots[int(group.icons[slot].uid)] = Rect2(at, Vector2.ONE * (ICON + 16.0))
-		x += widths[index] + GROUP_GAP
+	var wide: float = PAD + 10.0 + _mine.size() * SLOT
+	_plate = Rect2(right - wide, top, wide, BODY if _mine.any(_has_value) else BODY_PLAIN)
+	for slot in range(_mine.size()):
+		_slots[int(_mine[slot].uid)] = Rect2(_plate.position + Vector2(PAD + slot * SLOT, 8.0), Vector2.ONE * (ICON + 16.0))
+
+
+## 이름 칸이 카드 이름이 아니라 정해진 값(×2 · +12)인가.
+static func _has_value(icon: Dictionary) -> bool:
+	return str(icon.label) != str(Catalog.card(int(icon.card)).name)
 
 
 ## 지난 프레임에 있던 다음 한 발 아이콘이 없어졌다 = 그 한 발에 쓰였다 → 과녁 쪽으로 흐려지며 날아간다.
@@ -251,31 +219,22 @@ func _spend_vanished(previous: Dictionary, icons: Dictionary, state: MatchState,
 
 func _draw() -> void:
 	var heading: Font = Style.font("heading")
-	for index in range(_groups.size()):
-		var group: Dictionary = _groups[index]
-		var plate: Rect2 = _plates[index]
-		# 판은 안의 아이콘이 보이는 만큼만 — 카드 알림이 접혀 들어오기 전에 빈 판이 먼저 뜨지 않게.
-		var plate_alpha: float = 0.0
-		for icon: Dictionary in group.icons:
-			plate_alpha = maxf(plate_alpha, _shown(int(icon.uid)))
-		if plate_alpha <= 0.0:
-			continue
+	# 판은 안의 아이콘이 보이는 만큼만 — 카드 알림이 접혀 들어오기 전에 빈 판이 먼저 뜨지 않게.
+	var plate_alpha: float = 0.0
+	for icon: Dictionary in _mine: plate_alpha = maxf(plate_alpha, _shown(int(icon.uid)))
+	if plate_alpha > 0.0:
 		var box: StyleBoxFlat = _plate_box()
 		box.bg_color.a *= plate_alpha
 		box.shadow_color.a *= plate_alpha
-		draw_style_box(box, plate)
-		if not str(group.header).is_empty():
-			draw_seat_badge(self, plate.position + Vector2(22, 20), int(group.seat), 11.0, plate_alpha)
-			draw_string(heading, plate.position + Vector2(40, 26), str(group.header), HORIZONTAL_ALIGNMENT_LEFT, plate.size.x - 50.0, 17, Color(SOFT, plate_alpha))
-		for icon: Dictionary in group.icons:
-			var slot: Rect2 = _slots[int(icon.uid)]
-			var alpha: float = _shown(int(icon.uid))
-			if alpha <= 0.0:
-				continue
-			_draw_icon(icon, slot.position, alpha)
-			var label: String = str(icon.label)
-			var center_x: float = slot.position.x + slot.size.x * 0.5
-			draw_string(heading, Vector2(center_x - SLOT * 0.5, slot.position.y + ICON + 40.0), label,
+		draw_style_box(box, _plate)
+	for icon: Dictionary in _mine:
+		var alpha: float = _shown(int(icon.uid))
+		if alpha <= 0.0:
+			continue
+		var slot: Rect2 = _slots[int(icon.uid)]
+		_draw_icon(icon, slot.position, alpha)
+		if _has_value(icon):
+			draw_string(heading, Vector2(slot.get_center().x - SLOT * 0.5, slot.position.y + ICON + 40.0), str(icon.label),
 				HORIZONTAL_ALIGNMENT_CENTER, SLOT, NAME_SIZE, Color(Style.CREAM, alpha))
 	for ghost: Dictionary in _ghosts:
 		var t: float = clampf(float(ghost.age) / SPEND_SECONDS, 0.0, 1.0)

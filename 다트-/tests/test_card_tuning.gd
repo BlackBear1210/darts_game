@@ -375,7 +375,7 @@ func _motion_once() -> void:
 	card.effects = {"flyers": false, "active_mods": ["flyers"]}
 	_run_motion(card, 0.5)
 	_check(card.power("swat") == 0.0 and card.weight == 0.0, "카드가 날아와 꽂히기 전에는 아무것도 안 보인다")
-	_run_motion(card, 0.5)
+	_run_motion(card, CardMotion.ARRIVE_SECONDS - 0.5 + 0.4)
 	_check(card.power("swat") == 1.0 and card.weight > 0.9, "기다리는 사람에게 쓴 전단지도 꽂히면 바로 쳐낸다")
 	_run_motion(card, 2.0)
 	_check(card.power("swat") == 1.0 and card.weight == 0.0, "몸짓은 한 번으로 끝나고 종이만 남는다")

@@ -192,7 +192,7 @@ func _show(data: Dictionary) -> void:
 func _reach_out(actor: PlayerView, victim: PlayerView) -> void:
 	if actor.emoting():
 		actor.play_emote(MotionEmotes.STOP)
-	actor.play_card_gesture("shove", "", -1, victim)
+	actor.play_card_gesture("shove", "", victim)
 	Sfx.play_at(game, "whoosh", actor.global_position + Vector3.UP * 1.2, -14.0, 1.35)
 
 

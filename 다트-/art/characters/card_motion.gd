@@ -27,7 +27,10 @@ const ScreenDebuff = preload("res://game/card_round/fx/screen_debuff.gd")
 ## 효과가 걸리고 풀릴 때 몸짓이 바뀌는 시간(초).
 const ENTER_SECONDS: float = 0.3
 ## 남이 쓴 카드가 날아와 몸에 꽂히는 때(카드를 쓴 뒤 초, card_world.gd VICTIM_DELAY). 그 전에는 소품도 몸짓도 나오지 않는다.
-const ARRIVE_SECONDS: float = 0.6
+## [2026-12-26] 카드를 크게 들어 보이고 던지느라 0.60 → 0.89 로 늦췄다. 되돌리려면 여기와 LINGER 를 같이 줄인다(card_cast.gd GO_AT 이 따라온다).
+const ARRIVE_SECONDS: float = 0.89
+## 들어 보인 채 멈춰 있는 시간(초). 무엇이 튀어나왔는지 볼 틈.
+const LINGER: float = 0.15
 ## 걸리는 순간 한 번만 하는 몸짓: 상태 → [길이(초), 빠르기]. 느린 몸짓은 짧은 시간에 다 보이게 빨리 돌린다.
 ## 여기 없는 것은 풀릴 때까지 계속한다: 자세가 곧 효과인 속박 · 끌려가기 · 몸으로 받기 · 3초를 세는 강제 발사, 1.7초마다 튀는 딸꾹질.
 const ONCE := {
@@ -69,7 +72,7 @@ const LATE_SIGN := {"steal": ["lost", 1.45], "skip_turn": ["dots", 1.85]}
 const HITS_EVERYONE: Array[String] = ["all_dizzy", "hand_shuffle"]
 ## 손짓 길이(초).
 const GESTURES := {
-	"cast": 0.85, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.8, "toast": 1.0,
+	"cast": 1.30, "absorb": 1.25, "praise": 2.6, "grab": 0.95, "twirl": 1.1, "plant": 1.2, "conjure": 3.8, "toast": 1.0,
 	"blasted": 1.5, "fish": 1.5, "tug": 1.3, "flinch": 0.8, "knocked": 1.0, "robbed": 1.4, "watch": 2.3, "pat": 1.9, "slump": 1.6, "gulp": 1.5,
 	"snatch": 2.5, "frisked": 1.9, "sneak": 2.8, "skip": 1.0, "boing": 2.5, "shove": 0.80, "shoved": 0.95,
 }
@@ -804,22 +807,34 @@ func _both(p: Pose, right: Vector3, left: Vector3, w: float, pole: Vector3 = Pos
 	left_take = maxf(left_take, w)
 
 
-## 남에게 쓰기: 카드를 반대쪽 어깨까지 감았다가 손목을 튕겨 바깥으로 날린다(날아가는 카드 = game/match/card_flight.gd).
+## 남에게 쓰기: 카드를 머리 위로 번쩍 들어 보이고(0.25 에 물건이 튀어나온다), 뒤로 젖혔다가 0.57 에 내리꽂듯 던진다.
+## 카드와 물건은 game/match/cast/ 가 그린다.
 func _act_cast(p: Pose, w: float, t: float) -> void:
 	var side: float = -1.0 if _mirror else 1.0
-	var go: float = smoothstep(0.20, 0.31, t)
-	var wind: float = smoothstep(0.0, 0.18, t) * (1.0 - go)
-	var rest: float = smoothstep(0.50, 0.80, t)
-	var out: float = go * (1.0 - 0.5 * rest)
-	p.shift += Vector3(side * 0.03 * out, -0.04 * wind - 0.03 * out, 0.03 * wind - 0.06 * out) * w
-	p.hips += Vector3(0.0, side * (0.10 * wind - 0.12 * out), 0.0) * w
-	p.spine += Vector3(0.04 * wind + 0.08 * out, side * (0.22 * wind - 0.20 * out), 0.0) * w
-	p.chest += Vector3(0.06 * wind + 0.06 * out, side * (0.28 * wind - 0.28 * out), -side * 0.08 * out) * w
-	p.head += Vector3(0.06 * wind, side * (-0.30 * wind + 0.30 * out), 0.0) * w
-	_lead(p, Vector3(0.14, 1.16, -0.26).lerp(Vector3(-0.06, 1.34, -0.36), wind).lerp(Vector3(0.50, 1.40, -0.46), go), w)
+	if t > 0.25: t = maxf(0.25, t - LINGER)
+	var dip: float = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.06, 0.15, t))
+	var up: float = smoothstep(0.03, 0.15, t) * (1.0 - smoothstep(0.37, 0.45, t))
+	var back: float = smoothstep(0.25, 0.36, t) * (1.0 - smoothstep(0.37, 0.45, t))
+	var go: float = smoothstep(0.37, 0.45, t)
+	var rest: float = smoothstep(0.70, 1.08, t)
+	var out: float = go * (1.0 - rest)
+	var bounce: float = 0.0 if calm else sin(clampf((t - 0.14) / 0.12, 0.0, 1.0) * PI)
+	p.shift += Vector3(side * 0.04 * out, -0.07 * dip + 0.03 * up + 0.02 * bounce - 0.09 * out, 0.05 * back - 0.13 * out) * w
+	p.hips += Vector3(0.0, side * (0.14 * back - 0.18 * out), 0.0) * w
+	p.spine += Vector3(0.10 * dip - 0.07 * up - 0.05 * back + 0.17 * out, side * (0.24 * back - 0.24 * out), 0.0) * w
+	p.chest += Vector3(0.08 * dip - 0.10 * up - 0.08 * back + 0.15 * out, side * (0.28 * back - 0.34 * out), -side * 0.10 * out) * w
+	p.head += Vector3(-0.16 * up + 0.10 * back + 0.02 * out, side * (0.12 * up - 0.30 * back + 0.30 * out), 0.0) * w
+	p.feel("joy", 0.8 * up * w)
+	p.angry += 0.45 * up * w
+	p.mouth += 0.45 * up * w
+	p.feel("effort", 0.9 * out * w)
+	p.shrug += 0.10 * up * w
+	var hand: Vector3 = Vector3(0.16, 1.10, -0.28).lerp(Vector3(0.34, 1.80, -0.20), up)
+	hand = hand.lerp(Vector3(0.40, 1.74, 0.10), back).lerp(Vector3(0.34, 1.16, -0.58), go)
+	_lead(p, hand.lerp(Vector3(0.24, 1.06, -0.34), rest), w, Vector3(1.0, -0.4, 0.1))
 
 
-## 나에게 쓰기: 카드를 머리 위로 치켜들었다가 가슴에 꽝 찍는다. 카드가 몸으로 스며들며 빛이 번진다(card_gear.gd absorb).
+## 나에게 쓰기: 카드를 머리 위로 치켜들었다가 가슴에 꽝 찍는다. 카드와 연기는 game/match/cast/card_cast.gd 가 그린다.
 const ABSORB_HIT: float = 0.52
 func _act_absorb(p: Pose, w: float, t: float) -> void:
 	var up: float = smoothstep(0.04, 0.26, t)

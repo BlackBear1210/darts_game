@@ -14,6 +14,9 @@ const TackleMotion = preload("res://art/characters/tackle_motion.gd")
 const CardMotion = preload("res://art/characters/card_motion.gd")
 const CardGear = preload("res://art/characters/card_gear.gd")
 const CardFlight = preload("res://game/match/card_flight.gd")
+const CardCast = preload("res://game/match/cast/card_cast.gd")
+const CastFlight = preload("res://game/match/cast/cast_flight.gd")
+const CastProps = preload("res://game/match/cast/cast_props.gd")
 const ShuffleShow = preload("res://game/match/shuffle_show.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const FloorMines = preload("res://game/match/floor_mines.gd")
@@ -36,10 +39,12 @@ const CARD_PUSH: float = 3.2
 ## 다이너마이트가 터졌을 때 뒤로 밀리는 빠르기(m/s) · 얼굴이 그을려 있는 시간(초).
 const BLAST_KNOCK: float = 3.0
 const SOOT_SECONDS: float = 3.4
-## 카드를 쓴 뒤 당한 사람이 움찔할 때까지(초) = 카드가 날아가는 시간(ui/turn_hud.gd FLY_SECONDS).
+## 카드를 쓴 뒤 당한 사람이 움찔할 때까지(초) = 물건이 날아가 부딪히는 때.
 const VICTIM_DELAY: float = CardMotion.ARRIVE_SECONDS
-## 카드를 쓴 손에서 카드가 떠나는 때(초). card_motion.gd _act_cast 가 손목을 튕기는 때와 같다 → 꽂힐 때까지 VICTIM_DELAY − TOSS_AT 초.
-const TOSS_AT: float = 0.25
+## 손짓 → 카드를 들어 보이는 방식(card_cast.gd): 손 위에서 · 머리 옆 허공에서.
+## 표에 없는 손짓(무효 · 손패 섞기 · 소매치기 · 낚싯대 …)은 자기 연출만 한다.
+const CAST_HAND: Dictionary = {"cast": "throw", "absorb": "self", "twirl": "show"}
+const CAST_SIDE: Array[String] = ["grab", "toast", "skip", "snatch", "plant"]
 ## [2026-12-04 요청 ⑦ 태클] 몸을 날리는 거리(m) — 다른 카드보다 짧다(몸으로 부딪히니까).
 const TACKLE_RANGE: float = 4.5
 ## 몸을 날리는 처음 빠르기 상한(m/s). 넉백처럼 초당 KNOCKBACK_DECAY 씩 줄어 TACKLE_RANGE 쯤에서 멈춘다.
@@ -331,7 +336,7 @@ func _send(data: Dictionary) -> void:
 # ─────────────────────────────── 모든 화면의 겉모습 ───────────────────────────────
 
 ## [2026-12-19 사용자 "카드 효과를 캐릭터에도"] 누가 카드를 썼다(MatchController.card_played). 쓴 사람은 바로 손짓을 하고,
-## 당한 사람은 카드가 날아가 꽂히는 때(ui/turn_hud.gd FLY_SECONDS)에 맞춰 움찔한다. 손짓 표 = card_motion.gd CASTER · VICTIM.
+## 당한 사람은 물건이 날아와 부딪히는 때(VICTIM_DELAY)에 맞춰 움찔한다. 손짓 표 = card_motion.gd CASTER · VICTIM.
 func show_use(data: Dictionary) -> void:
 	var type: int = int(data.get("type", -1))
 	if DisplayServer.get_name() == "headless" or type < 0 or type >= CardCatalog.count():
@@ -344,7 +349,10 @@ func show_use(data: Dictionary) -> void:
 	var gesture: String = CardMotion.caster_gesture(id, target == caster)
 	var aimed := game.actors.get(target) as PlayerView if target != caster else null
 	if user != null:
-		user.play_card_gesture(gesture, "", type, aimed)
+		user.play_card_gesture(gesture, "", aimed)
+		_show_cast(user, caster, type, gesture)
+	if target == game.controller.local_peer_id and target != caster:
+		create_tween().tween_callback(func() -> void: Sfx.play(self, "card_hit", -5.0, 1.0, Preferences.BUS_GAME)).set_delay(VICTIM_DELAY)
 	match gesture:
 		"praise":
 			# 무효: 모두에게 같은 크기로 울린다.
@@ -372,7 +380,7 @@ func show_use(data: Dictionary) -> void:
 	if victims.is_empty():
 		return
 	if user != null and gesture == "cast":
-		create_tween().tween_callback(_toss_cards.bind(user, victims, type)).set_delay(TOSS_AT)
+		create_tween().tween_callback(_toss_cards.bind(caster, victims, type)).set_delay(CardCast.GO_AT)
 	# 노드 트윈으로 기다린다: 방을 나가며 이 노드가 없어져도 오류 없이 같이 사라진다.
 	create_tween().tween_callback(_show_victims.bind(victims, id)).set_delay(CardMotion.victim_wait(id, VICTIM_DELAY))
 	if CardMotion.LATE_SIGN.has(id):
@@ -416,15 +424,57 @@ func _show_victims(victims: Array, id: String) -> void:
 			victim.play_card_gesture(CardMotion.victim_gesture(id), CardMotion.victim_sign(id))
 
 
-## 남에게 쓴 카드: 쓴 사람 손에서 당한 사람 가슴으로 날아가 꽂힌다.
-func _toss_cards(user: PlayerView, victims: Array, type: int) -> void:
-	if not is_instance_valid(user):
+## 지금 카드를 들어 보이는 사람(peer ID) → CardCast.
+var _casts: Dictionary = {}
+## 내가 방금 쓴 카드(종류 → 들어 보이는 방식). 손패에서 그 카드가 빠질 때(game.gd) take_mine 이 가져간다.
+var _mine_casts: Dictionary = {}
+
+
+## 지금 내가 다트를 던질 차례인가 — 남끼리 주고받는 연출을 작게 줄인다.
+func _throwing() -> bool:
+	var active: MatchPlayer = game.controller.state.active_player()
+	return active != null and active.peer_id == game.controller.local_peer_id
+
+
+func _show_cast(user: PlayerView, caster: int, type: int, gesture: String) -> void:
+	var how: String = CAST_HAND.get(gesture, "show" if CAST_SIDE.has(gesture) else "")
+	if how.is_empty():
 		return
+	if caster == game.controller.local_peer_id:
+		_mine_casts[type] = how
+		return
+	# 랜덤 카드는 뽑힌 카드가 바로 이어서 온다 → 뒤에 온 것만 든다.
+	if is_instance_valid(_casts.get(caster)): _casts[caster].queue_free()
+	_casts[caster] = CardCast.start(self, user, type, how, CAST_HAND.has(gesture), _throwing())
+
+
+## 내 손패에서 빠진 카드를 받아 화면 앞에서 터뜨린다. 연출이 없는 카드면 false(손패가 알아서 치운다).
+func take_mine(camera: Camera3D, card: Node3D) -> bool:
+	var how: String = _mine_casts.get(card.type, "")
+	_mine_casts.clear()
+	if how.is_empty() or camera == null:
+		return false
+	_casts[game.controller.local_peer_id] = CardCast.start_mine(camera, card, how)
+	return true
+
+
+## 남에게 쓴 카드: 쓴 사람 손에서 당한 사람 가슴으로 날아간다.
+func _toss_cards(caster: int, victims: Array, type: int) -> void:
+	var user := game.actors.get(caster) as PlayerView
+	if user == null:
+		return
+	var me: int = game.controller.local_peer_id
+	var from: Vector3 = user.lead_hand_at()
+	if is_instance_valid(_casts.get(caster)):
+		from = _casts[caster].card_at()
+		_casts[caster].let_go()
 	for peer: int in victims:
 		var victim := game.actors.get(peer) as PlayerView
 		if victim != null and victim.visible:
-			CardFlight.toss(self, type, user.lead_hand_at(), victim, VICTIM_DELAY - TOSS_AT)
-	Sfx.play_at(self, "deal", user.lead_hand_at(), 0.0, 0.8)
+			# 내 화면에서는 눈앞에서 바로 돌면 물건이 화면을 덮는다 → 한 걸음 앞에서 날아가기 시작한다.
+			var start: Vector3 = from.lerp(CardFlight.chest(victim, from), 0.16) if caster == me else from
+			CastFlight.launch(self, type, start, victim, VICTIM_DELAY - CardCast.GO_AT, caster == me, _throwing() and caster != me and peer != me)
+	Sfx.play_at(self, "deal", from, 0.0, 0.8)
 
 
 ## 나에게 쓴 카드가 가슴에 꽝 박히는 순간.
@@ -647,7 +697,7 @@ static func prewarm_step() -> bool:
 		if not CardGear.has_mesh(piece[0]):
 			(piece[1] as Callable).call()
 			return true
-	return FloorMines.prewarm_step()
+	return FloorMines.prewarm_step() or CastProps.prewarm_step()
 
 
 static func _still(mesh: Mesh) -> MeshInstance3D:

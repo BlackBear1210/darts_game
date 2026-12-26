@@ -663,13 +663,12 @@ func _show_card_effects(delta: float, tackling: bool) -> void:
 
 ## 카드를 쓰거나(쓴 사람) 당한 순간의 손짓을 한 번 한다(game/match/card_world.gd 가 모든 화면에서 부른다).
 ## sign = 머리 위에 잠깐 뜨는 표시(card_props.gd SIGNS), 없으면 빈 글자.
-## type = 쓴 카드의 종류 번호(손에 든 카드 그림). partner = 손을 뻗는 상대(가로채기 · 소매치기).
-func play_card_gesture(gesture: String, sign_name: String = "", type: int = -1, partner: PlayerView = null) -> void:
+## partner = 손을 뻗는 상대(가로채기 · 소매치기).
+func play_card_gesture(gesture: String, sign_name: String = "", partner: PlayerView = null) -> void:
 	if _rig == null or fallen or not visible:
 		return
 	# 무시된 손짓(훔치는 중의 움찔)이 손을 뻗던 상대를 지우지 않게, 정말 시작했을 때만 바꾼다.
 	if _rig.card.play(gesture): _card_partner = partner
-	if _props != null: _props.card_type = type
 	if _props != null and not sign_name.is_empty():
 		_props.flash(sign_name)
 

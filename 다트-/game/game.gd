@@ -546,7 +546,12 @@ func _sync_hand_fan() -> void:
 		if gone >= 0 and _fan.has_card(gone):
 			var used_count: int = (me.card_effects.get("used_cards", []) as Array).size() if me != null else 0
 			if gone == _fan.lifted_slot and used_count > 0 and lounge_hud != null and lounge_hud.has_method("card_landing"):
-				_fan.discard(gone, lounge_hud.card_landing(), EffectIcons.LAND_SECONDS)
+				# 카드를 들어 보이는 연출(game/match/cast/card_cast.gd)이 받아 가고, 자기 연출이 따로 있는 카드만 효과 칸으로 날린다.
+				if card_world != null and card_world.take_mine(_fan.row_camera, _fan.cards[gone]):
+					_fan.cards.erase(gone)
+					_fan.lifted_slot = -1
+				else:
+					_fan.discard(gone, lounge_hud.card_landing(), EffectIcons.LAND_SECONDS)
 			else:
 				_fan.remove_card(gone)
 			_fan.close_gap(gone)

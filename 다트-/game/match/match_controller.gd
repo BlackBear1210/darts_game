@@ -8,7 +8,7 @@ signal dart_thrown(data: Dictionary)
 ## 날아가는 다트에 궤적 카드가 걸려 꽂히는 자리가 바뀌었다. {target, remaining}
 signal dart_redirected(data: Dictionary)
 ## [2026-12-17 고친 뒤] 누가 카드를 썼다(모든 화면). {caster, target, type, text} — target 0 = 사람이 아님(모두 · 판 초기화).
-## 화면이 카드가 대상에게 날아가 꽂히는 연출과 "하린 → 지우 · 딸꾹질!" 알림을 띄운다(ui/turn_hud.gd).
+## 화면이 물건이 대상에게 날아가 부딪히는 연출(card_world.gd)과 "하린 → 지우" 카드 더미(ui/card_alert.gd)를 띄운다.
 signal card_played(data: Dictionary)
 ## [2026-12-21] 마무리 막에서 누가 파이를 던졌거나 몸을 피했다(모든 화면). {what, by, value} — FinaleStage 가 그린다.
 signal finale_event(data: Dictionary)

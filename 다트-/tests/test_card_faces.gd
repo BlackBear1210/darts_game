@@ -36,7 +36,7 @@ func _run() -> void:
 	assert(drawn > 0, "그림이 있는 카드가 있다")
 
 	# 3) 미리 만든 소품의 단색 뒷면이 경기까지 남지 않는다.
-	assert((CardGear._card_face(-1) as StandardMaterial3D).albedo_texture == CardFaces.back(), "소품 카드도 구운 뒷면을 쓴다")
+	assert((CardGear._card_back() as StandardMaterial3D).albedo_texture == CardFaces.back(), "소품 카드도 구운 뒷면을 쓴다")
 
 	# 4) 두 번째 굽기는 아무것도 새로 만들지 않는다.
 	var back: Texture2D = CardFaces.back()

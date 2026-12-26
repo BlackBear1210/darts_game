@@ -9,6 +9,7 @@ extends Node3D
 const CardView = preload("res://game/card_round/cards/card_view.gd")
 const BodyPin = preload("res://game/dart/body_pin.gd")
 const BurstFx = preload("res://art/fx/burst_fx.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 
 ## 손에 든 카드(0.096 × 0.144m)의 몇 배로 보이는가: 효과 카드 · 던지는 카드.
@@ -38,10 +39,14 @@ var _victim: PlayerView
 var _stuck_for: float = 0.0
 ## 소매치기: 카드를 받을 사람(있으면 꽂히지 않고 이 손으로 들어간다).
 var _thief: PlayerView
+## 떠나는 순간의 카드 크기(손에 든 카드의 몇 배). 날아가며 TOSS_SIZE 로 줄어든다. 0 = 처음부터 끝까지 같은 크기.
+var _big: float = 0.0
 
 
-static func toss(host: Node, type: int, from: Vector3, victim: PlayerView, seconds: float) -> Node3D:
-	return _launch(host, type, TOSS_SIZE, from, chest(victim, from), seconds, victim, TOSS_STUCK)
+static func toss(host: Node, type: int, from: Vector3, victim: PlayerView, seconds: float, big: float = 0.0) -> Node3D:
+	var flight: Node3D = _launch(host, type, TOSS_SIZE, from, chest(victim, from), seconds, victim, TOSS_STUCK)
+	flight._big = big
+	return flight
 
 
 static func throw(host: Node, type: int, from: Vector3, to: Vector3, seconds: float, victim: PlayerView) -> Node3D:
@@ -132,13 +137,15 @@ func _place(u: float) -> void:
 	if _thief != null: at.y += sin(u * PI) * LIFT_ARC
 	var up: Vector3 = Vector3.UP if absf(way.normalized().y) < 0.95 else Vector3.RIGHT
 	global_transform = Transform3D(Basis.looking_at(way, up), at)
+	if _big > 0.0: _card.scale = Vector3.ONE * lerpf(_big, TOSS_SIZE, u)
 	var half: float = CardView.SIZE.y * 0.5 * _card.scale.x
 	_card.position = Vector3(0.0, 0.0, half - BITE * _card.scale.x)
-	var spin: float = (1.0 - u) * TURNS * TAU
+	var spin: float = 0.0 if Preferences.reduced_motion else (1.0 - u) * TURNS * TAU
 	# 도는 축은 카드 가운데다.
 	_card.basis = (Basis(Vector3.BACK, BANK) * Basis(Vector3.UP, spin)).scaled(Vector3.ONE * _card.scale.x)
 	var length: float = minf(way.length() * u, 0.9)
-	_streak.visible = length > 0.1 and u < 1.0
+	# toss 의 꼬리와 불똥은 연기가 대신한다(cast/cast_flight.gd).
+	_streak.visible = length > 0.1 and u < 1.0 and _stuck_for != TOSS_STUCK
 	_streak.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0) * Basis.from_scale(Vector3(1.0, length, 1.0)), Vector3(0.0, 0.0, half + length * 0.5))
 
 
@@ -150,5 +157,5 @@ func _land() -> void:
 	else:
 		pin = BodyPin.expire(self, _stuck_for)
 	pin.set("_age", BodyPin.STUCK_SECONDS - _stuck_for)
-	BurstFx.spawn(get_parent(), "sparks", _to, Vector3.UP, Color("ffd27a"))
+	if _stuck_for != TOSS_STUCK: BurstFx.spawn(get_parent(), "sparks", _to, Vector3.UP, Color("ffd27a"))
 	Sfx.play_at(get_parent(), "thunk", _to, -3.0, 1.35)

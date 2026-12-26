@@ -6,7 +6,6 @@ extends "res://art/characters/card_props.gd"
 ##   plate   몸으로 받기      온몸을 가리는 과녁판(판정도 이 크기 — game/dart/body_hit.gd PLATE_*)
 ##   rod     끌어당기기       낚싯대(줄과 찌는 game/match/card_world.gd)
 ##   sun     무효            등 뒤의 햇살 + 몸에서 나는 빛
-##   absorb  나에게 쓰기      가슴에 찍어 넣는 카드 + 번지는 고리
 ##   shell   이속 감소        등에 진 달팽이 집 · 더듬이 · 미끈한 자국
 ##   shakes  수전증          온몸 둘레에서 번쩍이는 지그재그
 ##   cursor  민감도 500%     머리 둘레를 휙휙 날아다니는 조준점과 색색의 잔상
@@ -62,8 +61,6 @@ void fragment() {
 }
 """
 
-## 지금 쓴 카드의 종류 번호(absorb 의 앞면 그림). PlayerView.play_card_gesture 가 넣는다.
-var card_type: int = -1
 var _rod_tip: Node3D
 var _rod_joints: Array[Node3D] = []
 var _glow_parts: Array[MeshInstance3D] = []
@@ -88,7 +85,7 @@ func _wants() -> Dictionary:
 	wants.merge({
 		"ropes": _card.power("bind"), "plate": guard if big else 0.0, "badge": 0.0 if big else guard,
 		"rod": float(gesture == "fish" or gesture == "tug"), "sun": float(gesture == "praise"),
-		"absorb": float(gesture == "absorb"), "shell": _card.power("slow"), "shakes": _card.power("jitter"),
+		"shell": _card.power("slow"), "shakes": _card.power("jitter"),
 		"cursor": _card.power("twitchy"), "papers": _card.power("swat"),
 		"count": float(_card.on_turn and _card.power("fuse") > 0.0 and DartDress.fuse >= 0.0 and DartDress.fuse <= DartDress.FUSE_SECONDS), "smoke": _card.power("soot"),
 		"loot": float((gesture == "snatch" and _card.gesture_time >= CardMotion.SNATCH_BACK - 0.10) or (gesture == "sneak" and _card.gesture_time >= CardMotion.SNEAK_CATCH)),
@@ -441,13 +438,11 @@ func _move_sun(node: Node3D, size: float, _delta: float) -> void:
 	(node.get_child(1) as OmniLight3D).light_energy = 1.3 * rise
 
 
-## 빛나는 정도: 무효 = 내내, 나에게 쓰기 = 찍는 순간 번쩍. 빛이 없으면 덧씌운 재질을 걷는다.
+## 빛나는 정도(무효를 쓰는 내내). 빛이 없으면 덧씌운 재질을 걷는다.
 func _shine(delta: float) -> void:
 	var goal: float = 0.0
 	if _card.gesture == "praise":
 		goal = smoothstep(CardMotion.PRAISE_RISE - 0.05, CardMotion.PRAISE_RISE + 0.12, _card.gesture_time) * (0.46 + 0.08 * sin(_time * 9.0))
-	elif _card.gesture == "absorb" and _card.gesture_time > CardMotion.ABSORB_HIT:
-		goal = 0.75 * exp(-(_card.gesture_time - CardMotion.ABSORB_HIT) * 2.4)
 	_glow_now = goal if goal > _glow_now else move_toward(_glow_now, goal, delta * 3.0)
 	if _glow_now <= 0.01:
 		for part in _glow_parts:
@@ -471,63 +466,21 @@ static func _cover(parts: Array[MeshInstance3D], sheet: Material) -> void:
 		if is_instance_valid(part) and part.material_overlay == null: part.material_overlay = sheet
 
 
-# ─────────────────────────── 나에게 쓰기: 가슴에 찍어 넣는 카드 ────────────────────
+# ─────────────────────────── 카드 뒷면 ───────────────────────────
 
-func _build_absorb(node: Node3D) -> void:
-	_model.add_child(node)
-	_on_bone("hand.R")
-	_on_bone("hand.L")
-	_on_bone("chest")
-	var face := QuadMesh.new()
-	face.size = Vector2(0.20, 0.30)
-	_add(node, face)
-	_add(node, face)
-	var ring: Mesh = _mesh("burst_ring", func(clay: Clay) -> void:
-		var path := PackedVector3Array()
-		for k in range(40):
-			path.append(Vector3(cos(TAU * k / 40.0), sin(TAU * k / 40.0), 0.0))
-		clay.tube(path, [0.022], GOLD, Clay.GLOW, true, 8, Vector2.ONE, Vector3.BACK))
-	_add(node, ring)
-	_add(node, ring)
-
-
-func _move_absorb(node: Node3D, size: float, _delta: float) -> void:
-	var t: float = _card.gesture_time if _card.gesture == "absorb" else 10.0
-	var hit: float = CardMotion.ABSORB_HIT
-	var bone: String = _card.lead_bone()
-	var out: float = -1.0 if bone == "hand.L" else 1.0
-	var sink: float = smoothstep(hit, hit + 0.20, t)
-	var chest: Vector3 = _on_bone("chest").global_transform * Vector3(0.0, 1.20, -0.20)
-	var hand: Vector3 = _on_bone(bone).global_transform * Vector3(0.585 * out, 0.62, -0.07)
-	var up: float = smoothstep(0.04, 0.26, t) * (1.0 - smoothstep(hit - 0.12, hit, t))
-	for k in range(2):
-		# 첫 장 = 뒷면(몸 쪽), 둘째 장 = 앞면(보는 사람 쪽).
-		var side := node.get_child(k) as MeshInstance3D
-		side.material_override = _card_face(card_type if k == 1 else -1)
-		side.visible = sink < 0.98
-		side.global_position = hand.lerp(chest, sink) + _model.global_basis.y * 0.10 * up
-		side.global_basis = _model.global_basis * Basis(Vector3.RIGHT, 0.10 * up) * Basis(Vector3.UP, PI * k) * Basis.from_scale(Vector3.ONE * maxf(size * (1.0 - 0.75 * sink), 0.001))
-		var u: float = clampf((t - hit - 0.10 * k) / 0.50, 0.0, 1.0)
-		var ring := node.get_child(2 + k) as Node3D
-		ring.visible = u > 0.0 and u < 1.0
-		ring.global_position = chest
-		ring.basis = Basis.from_scale(Vector3(1.0, 1.0, maxf(1.0 - u, 0.01)) * (0.10 + 0.62 * (1.0 - pow(1.0 - u, 2.5))))
-
-
-## 카드 한 면(−1 = 뒷면). 빛을 받지 않아 어두운 방에서도 그림이 읽힌다.
+## 훔친 카드의 뒷면. 빛을 받지 않아 어두운 방에서도 그림이 읽힌다.
 ## 카드 그림을 굽기 전(첫 화면의 미리 만들기)에는 임시 단색이라 모아 두지 않는다 → 경기에서 진짜 그림으로 다시 만든다.
-static func _card_face(type: int) -> Material:
-	var key: String = "card_face_%d" % type
-	if not _shared.has(key):
+static func _card_back() -> Material:
+	if not _shared.has("card_back"):
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		material.albedo_texture = CardFaces.back() if type < 0 else CardFaces.face(type)
+		material.albedo_texture = CardFaces.back()
 		if not CardFaces.is_baked():
 			return material
-		_shared[key] = material
-	return _shared[key]
+		_shared["card_back"] = material
+	return _shared["card_back"]
 
 
 # ─────────────────────────── 이속 감소: 달팽이 ───────────────────────────
@@ -710,8 +663,8 @@ func _build_loot(node: Node3D) -> void:
 	var along := Vector3(0.496, 0.777, 0.0).direction_to(Vector3(0.575, 0.645, 0.0))
 	var sheet := QuadMesh.new()
 	sheet.size = Vector2(0.125, 0.185)
-	var card := _add(node, sheet, Vector3.ZERO, _card_face(-1))
-	var back := _add(node, sheet, Vector3.ZERO, _card_face(-1))
+	var card := _add(node, sheet, Vector3.ZERO, _card_back())
+	var back := _add(node, sheet, Vector3.ZERO, _card_back())
 	card.basis = Basis(Vector3.BACK, along, Vector3.BACK.cross(along))
 	back.basis = Basis(Vector3.FORWARD, along, Vector3.FORWARD.cross(along))
 	node.position = Vector3(0.496, 0.777, -0.052) + along * 0.205

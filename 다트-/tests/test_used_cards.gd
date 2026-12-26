@@ -2,8 +2,8 @@ extends SceneTree
 ## 카드를 쓴 기록과 경기 HUD(2026-12-03 HUD 시안 적용).
 ##   방장 기록  MatchCards._used_cards — 쓴 순서·상태(걸려 있음·끝남·무효), 투척자 벌칙은 빼고, 라운드가 바뀌면 비운다.
 ##              MatchCards._effect_icons — 대상 기준으로 걸린 효과(카드 · 건 사람 자리 · 타이밍).
-##   화면       ui/effect_icons.gd — 오른쪽 위 효과 아이콘(고리 = 남은 다트·차례), ui/card_alert.gd — 남이 쓴 카드 알림이
-##              떠 있다가 효과 칸으로 접혀 들어가고, 그동안 그 아이콘은 숨는다. 킬로그에는 그냥 카드를 쓴 줄이 뜨지 않는다.
+##   화면       ui/effect_icons.gd — 오른쪽 위, 나에게 걸린 효과 아이콘(고리 = 남은 다트·차례), ui/card_alert.gd — 누가 누구에게 썼는지
+##              한 더미로 떠 있다가 나에게 온 것은 효과 칸으로 접혀 들어가고, 그동안 그 아이콘은 숨는다. 킬로그에는 그냥 카드를 쓴 줄이 뜨지 않는다.
 ##   연산 카드  효과 아이콘 이름 칸 = 정해진 값, 카드가 바꾼 한 발은 과녁 아래 계산 줄(ui/dart_formula.gd).
 ##   godot --headless --path . --script res://tests/test_used_cards.gd
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
@@ -57,11 +57,11 @@ func _run() -> void:
 	var mine: Array = controller.state.find_player(me).card_effects.get("effect_icons", [])
 	check(mine.size() == 1 and int(mine[0].card) == power and int(mine[0].timing) == Catalog.Timing.TURN, "나에게 걸린 효과 아이콘: %s" % [mine])
 	check(int(mine[0].from) == controller.state.find_player(me).seat, "건 사람 = 나(자리 번호)")
-	check(icons.visible and icons._groups.size() == 1 and str(icons._groups[0].header).is_empty(), "내 차례에는 머리 없는 내 묶음 하나")
-	check(alert.showing() == 0, "내가 쓴 카드는 알림을 띄우지 않는다(손패 카드가 효과 칸으로 날아간다)")
+	check(icons.visible and icons._mine.size() == 1, "효과 칸에는 나에게 걸린 것만")
+	check(alert._piles[0].is_empty() and alert._piles[1].size() == 1 and alert._piles[1][0].goal == "나", "내가 쓴 카드는 작은 더미에 '나 → 나'로 뜬다")
 	var landing: Rect2 = hud.card_landing()
 	var screen: Vector2 = hud.get_viewport().get_visible_rect().size
-	check(landing.get_center().x > screen.x * 0.6 and landing.get_center().y < screen.y * 0.3, "쓴 카드는 오른쪽 위 효과 칸으로 날아간다: %s" % landing)
+	check(landing.get_center().x > screen.x * 0.6 and landing.get_center().y < screen.y * 0.3, "연출이 없는 내 카드는 오른쪽 위 효과 칸으로 날아간다: %s" % landing)
 	var ring: Vector2i = EffectIcons.rings(Catalog.Timing.TURN, true, controller.state, controller.config.darts_per_turn)
 	check(ring == Vector2i(controller.state.darts_left, controller.config.darts_per_turn), "이번 차례 고리 = 남은 다트: %s" % ring)
 	controller.state.darts_left = 1
@@ -72,11 +72,11 @@ func _run() -> void:
 	controller.state.turn_index = controller.state.players.find(controller.state.find_player(me))
 	controller.state.darts_left = controller.config.darts_per_turn
 
-	# 상대가 나에게 바람을 쓴다 → 과녁 옆 카드 알림, 그 아이콘은 알림이 접혀 들어올 때까지 숨는다. 킬로그에는 안 뜬다.
+	# 상대가 나에게 바람을 쓴다 → 큰 더미에 카드 한 장, 그 아이콘은 알림이 접혀 들어올 때까지 숨는다. 킬로그에는 안 뜬다.
 	_play(bots[0], wind, me)
 	await _frames()
 	_expect(bots[0], [Vector2i(wind, MatchCards.UsedCard.LIVE)])
-	check(alert.showing() == 1, "남이 쓴 카드는 알림이 뜬다")
+	check(alert._piles[0].size() == 1 and alert._piles[0][0].goal == "나", "나에게 온 카드는 큰 더미에 뜬다")
 	var wind_slot: Rect2 = icons.rect_for(wind, controller.state.find_player(bots[0]).seat)
 	check(wind_slot.size != Vector2.ZERO, "바람 아이콘 자리가 효과 칸에 있다")
 	var wind_uid: int = -1
@@ -96,7 +96,7 @@ func _run() -> void:
 	_expect(bots[0], [Vector2i(wind, MatchCards.UsedCard.NULLIFIED)])
 	_expect(bots[1], [Vector2i(nullify, MatchCards.UsedCard.SPENT)])
 	check((controller.state.find_player(me).card_effects.effect_icons as Array).is_empty(), "무효 뒤에는 걸린 효과가 없다")
-	check(icons._groups.is_empty(), "효과 칸이 빈다")
+	check(icons._mine.is_empty(), "효과 칸이 빈다")
 	check(_feed_has("초기화"), "판 초기화는 다른 곳에 안 보이므로 킬로그에 남는다")
 
 	# 투척자 벌칙(몸 명중)은 카드가 아니다 → 기록에 들어가지 않는다.
@@ -170,18 +170,33 @@ func _run() -> void:
 		_expect(player.peer_id, [])
 	check(alert.showing() <= showing_before, "라운드가 바뀌었다고 알림을 띄우면 안 된다")
 
-	# 카드 알림 가로 줄: 최대 3장, 첫 카드가 오른쪽 끝·새 카드는 왼쪽에. 4장째가 오면 가장 오래된 카드부터 접힌다(선입선출).
-	await create_timer(CardAlert.total_seconds() + 0.2).timeout
-	for index in range(4):
-		alert._add(power, 1)
-	var lined: Array = alert._alerts.filter(func(item: Dictionary) -> bool: return float(item.fold) < 0.0)
-	check(alert.showing() == 4 and lined.size() == CardAlert.MAX_SHOWN, "줄에는 3장, 넘친 한 장은 접히는 중")
-	check(float(alert._alerts[0].fold) >= 0.0, "가장 오래된 카드가 먼저 접힌다")
-	await create_timer(CardAlert.FOLD_SECONDS + 0.3).timeout
-	lined = alert._alerts.filter(func(item: Dictionary) -> bool: return float(item.fold) < 0.0)
-	check(alert.showing() == 3, "접힌 카드는 사라진다")
-	for index in range(lined.size()):
-		check(absf(float(lined[index].x) - alert._slot_x(index)) < 1.0, "빈 칸이 생기면 남은 카드가 오른쪽부터 채운다(오래된 카드가 오른쪽): %d" % index)
+	# 나에게 여러 장이 이어져도 한 더미다: 한 장씩 올라오고, 네 장까지 겹치며, 다 읽을 시간이 지나면 한꺼번에 접힌다.
+	await _alone()
+	for index in range(5):
+		controller.card_played.emit({"caster": bots[index % 2], "target": me, "type": power})
+	await _frames()
+	check(alert._piles[0].size() == 1, "한꺼번에 온 카드도 한 장씩 올라온다: %d" % alert._piles[0].size())
+	await create_timer(CardAlert.GAP_SECONDS * 4.0 + 0.1).timeout
+	check(alert._waiting.is_empty() and alert._lying(0).size() == CardAlert.PILE_MAX, "한 더미에는 네 장까지: %d" % alert._lying(0).size())
+	await _alone()
+
+	# 카드를 쓰지 않고 걸린 효과(폭탄이 터진 충격 등)는 더미에 뜨지 않으므로 아이콘이 기다리지 않고 바로 보인다.
+	controller.state.find_player(me).card_effects.effect_icons.append({"uid": 9001, "card": wind, "from": controller.state.find_player(bots[1]).seat, "timing": Catalog.Timing.TURN, "label": "바람"})
+	await create_timer(EffectIcons.APPEAR_SECONDS + 0.1).timeout
+	check(icons._shown(9001) == 1.0, "더미에 없는 효과는 바로 보인다")
+
+	# 정전 중에 내가 맞힌 사람은 누구인지 적지 않는다. 남끼리 주고받은 것은 작은 더미에, 긴 이름은 줄인다.
+	game.lights_out = true
+	controller.card_played.emit({"caster": me, "target": bots[0], "type": power})
+	game.lights_out = false
+	aimed.display_name = "아주아주긴이름을쓰는사람"
+	controller.card_played.emit({"caster": bots[1], "target": bots[0], "type": power})
+	await create_timer(CardAlert.GAP_SECONDS + 0.1).timeout
+	var goals: Array = alert._piles[1].map(func(entry: Dictionary) -> String: return entry.goal)
+	check(goals == ["누군가", "아주아주긴이름…"], "작은 더미의 받는 사람: %s" % [goals])
+	# 경기가 끝나 숨으면 비운다.
+	alert.visible = false
+	check(alert.showing() == 0, "숨으면 더미가 빈다")
 	main.queue_free()
 	await process_frame
 	print("PASS: used cards — host record (order, live/spent/nullified, no penalty, per round), effect icons (rings, hold), card alert, panel, feed")
@@ -206,6 +221,12 @@ func _feed_has(text: String) -> bool:
 		if line.has_meta("entry") and not line.is_queued_for_deletion() and text in str(line.get_meta("entry")):
 			return true
 	return false
+
+
+## 떠 있는 카드가 다 접힐 때까지 기다린다.
+func _alone() -> void:
+	while hud._alert.showing() > 0 or not hud._alert._waiting.is_empty():
+		await process_frame
 
 
 func _frames() -> void:

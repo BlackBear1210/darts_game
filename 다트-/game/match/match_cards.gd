@@ -185,7 +185,7 @@ func _after_use(player: MatchPlayer, seat: int, result: Dictionary) -> void:
 	# 대상 없는 카드(지뢰 포함 — 누구든 밟는다)는 이름을 적지 않는다.
 	var aimed: int = 0 if Catalog.reach(int(result.card.type)) == Catalog.Reach.NONE else peers[effect.target]
 	controller.add_feed(controller.feed_entry("played" if plain else "card", player, card_text, controller.state.find_player(aimed)))
-	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 카드가 날아가 꽂히는 연출 · 알림(ui/turn_hud.gd).
+	# [2026-12-17 고친 뒤] 모든 화면에 "누가 누구에게 무슨 카드" — 물건이 날아가는 연출(card_world.gd) · 카드 더미(ui/card_alert.gd).
 	controller.announce_card({"caster": player.peer_id, "target": aimed, "type": int(result.card.type), "text": card_text})
 	# 기다리는 사람에게 붙인 카드는 지금 판을 바꾸지 않는다(그 사람 차례에 begin_dart_turn 이 켠다).
 	if peers[effect.target] == controller.state.active_player().peer_id: _apply_now(effect)

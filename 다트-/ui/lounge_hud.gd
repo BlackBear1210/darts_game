@@ -6,7 +6,7 @@ extends CanvasLayer
 ##   왼쪽 위    경기 전 라운지에서만 이름 목록(ui/match_roster.gd) + 그 아래 "준비 시간" 안내.
 ##              경기 중에는 비운다(2026-12-04 — 차례는 벽 점수판 전광판 테두리 · 다트머신 표시창이 알려 준다)
 ##   오른쪽 위  방 정보(라운지만) + 초대 코드 복사 · 경기 중엔 효과 아이콘 칸(ui/effect_icons.gd), 그 아래 킬로그(ui/kill_feed.gd)
-##   오른쪽     남이 카드를 쓴 순간 카드 알림(ui/card_alert.gd) — 팝업으로 떴다가 2초 뒤 효과 칸으로 작아지며 들어간다
+##   오른쪽     누가 누구에게 카드를 썼는지 한 더미로(ui/card_alert.gd) — 나에게 온 것은 효과 칸으로 작아지며 들어간다
 ##   과녁 아래  카드가 점수를 바꾼 한 발의 계산 줄 "20 ×2 +10 = 50"(ui/dart_formula.gd)
 ##   가운데     조준점 + 충전 막대(다트·소품 던지기)
 ##   아래 가운데 키 안내 칩(키캡 + 할 일), 대기실이면 준비 현황(✓ 이름). 경기 중 카드 안내는 처음 몇 번만
@@ -88,7 +88,7 @@ var _left_column: VBoxContainer
 var _phase_title: Label
 var _phase_detail: Label
 var _roster: MatchRoster
-## [2026-12-17 고친 뒤] 경기 중 점수 목록 · 차례 알림 · 카드 날리기(ui/turn_hud.gd).
+## [2026-12-17 고친 뒤] 경기 중 점수 목록 · 차례 알림(ui/turn_hud.gd).
 var _turns: TurnHud
 var _text_warmup: TextWarmup
 var _effect_icons: EffectIcons
@@ -285,6 +285,7 @@ func _build_room_corner() -> void:
 	_alert.name = "CardAlert"
 	_alert.find_slot = _effect_icons.rect_for
 	_alert.landed = _effect_icons.release
+	_effect_icons.announced = _alert.holds
 	_root.add_child(_alert)
 	_formula = DartFormula.new()
 	_formula.name = "DartFormula"
@@ -508,7 +509,7 @@ func _process(delta: float) -> void:
 	_turns.game = game
 	# 위 라운드 표시 아래 끝: "2 라운드" 단계 판이 떠 있으면 그 아래, 아니면 내 차례 큰 초 칸 아래(남의 차례에도 같은 자리 — 위치가 흔들리지 않게).
 	var top_clear: float = RoundBanner.PHASE_TOP + RoundBanner.PHASE_SIZE.y if _banner.phase_showing() else RoundBanner.BIG_TOP + RoundBanner.BIG_SIZE.y
-	_turns.refresh(state, game.controller.local_peer_id, Vector2(width, height), ratio, not waiting and not finished, delta, top_clear)
+	_turns.refresh(state, game.controller.local_peer_id, Vector2(width, height), not waiting and not finished, delta, top_clear)
 	_update_turn_popup(state, width, height, delta)
 	_update_picker(state.find_player(game.controller.local_peer_id))
 	# 오른쪽 위: 방 정보 → 초대 버튼 → 킬로그.
@@ -606,8 +607,9 @@ func _update_card_effects(state: MatchState, extent: Vector2, ratio: float, widt
 	_effect_icons.right = width - 22.0
 	_effect_icons.top = 22.0
 	_effect_icons.flight_target = side
-	_effect_icons.show_effects(state, me, game.controller.config.darts_per_turn, CardAlert.total_seconds(), delta)
-	_alert.watch(state.players, me, delta)
+	_effect_icons.show_effects(state, me, game.controller.config.darts_per_turn, delta)
+	_alert.game = game
+	_alert.watch(delta)
 	_formula.anchor = _below_board(extent) / ratio
 	_formula.watch(state.match_id, state.last_hit, delta)
 
