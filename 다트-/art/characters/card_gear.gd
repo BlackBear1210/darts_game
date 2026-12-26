@@ -515,6 +515,7 @@ func _move_absorb(node: Node3D, size: float, _delta: float) -> void:
 
 
 ## 카드 한 면(−1 = 뒷면). 빛을 받지 않아 어두운 방에서도 그림이 읽힌다.
+## 카드 그림을 굽기 전(첫 화면의 미리 만들기)에는 임시 단색이라 모아 두지 않는다 → 경기에서 진짜 그림으로 다시 만든다.
 static func _card_face(type: int) -> Material:
 	var key: String = "card_face_%d" % type
 	if not _shared.has(key):
@@ -523,6 +524,8 @@ static func _card_face(type: int) -> Material:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		material.albedo_texture = CardFaces.back() if type < 0 else CardFaces.face(type)
+		if not CardFaces.is_baked():
+			return material
 		_shared[key] = material
 	return _shared[key]
 

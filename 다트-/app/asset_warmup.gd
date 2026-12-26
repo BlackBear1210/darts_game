@@ -47,8 +47,8 @@ const PROP_KINDS: Array[String] = ["bottle", "mug", "ball", "cue", "hoop_ball", 
 const ARCADE_DIR := "res://art/environments/roundhouse/arcade/%s/%s.glb"
 const ARCADE_MODELS: Array[String] = ["arcade_cabinet_a", "arcade_cabinet_b", "plush_dart", "plush_dice", "plush_card", "arcade_bench", "prize_showcase"]
 
-## 장면에 붙은 스크립트가 다 읽히기를 기다리는 가장 긴 시간(밀리초).
-const SCRIPT_WAIT_MS: int = 3000
+## 장면이 쓰는 스크립트가 다 읽히기를 기다리는 가장 긴 시간(밀리초). 이 PC 에서 1.9초까지 걸렸다 → 느린 컴퓨터를 생각해 넉넉히 둔다.
+const SCRIPT_WAIT_MS: int = 10000
 
 ## 읽기 끝나 붙잡아 둔 것(경로 → 자원)과 아직 읽는 중인 경로.
 static var _held: Dictionary = {}
@@ -152,22 +152,49 @@ static func scene(path: String) -> PackedScene:
 	return _held[path] as PackedScene
 
 
-## 여러 스레드로 읽은 장면은 붙은 스크립트가 아직 덜 읽힌 채 넘어올 때가 있다(2026-12-23: 켜자마자 방을 만들면 14번 중 2번).
+## 여러 스레드로 읽은 장면은 스크립트가 아직 덜 읽힌 채 넘어올 때가 있다(2026-12-23: 켜자마자 방을 만들면 14번 중 2번).
 ## 그대로 만들면 스크립트 없는 빈 노드가 되어 경기가 뜨지 않는다 → 다 읽힐 때까지 잠깐 기다린다.
-static func _wait_for_scripts(packed: PackedScene) -> void:
+## 장면에 붙은 스크립트만 보면 모자란다(2026-12-26): game.gd 는 다 됐는데 그 안에서 preload 한 shove.gd 등 25개가 덜 읽혀,
+## 밀기(Shove.new())가 실패하고 매 프레임 오류가 나 시야가 돌아가지 않았다 → preload 한 것 · 부모 스크립트까지 따라가며 기다린다.
+## root = 장면 · 스크립트 · 그 묶음(Array · Dictionary). 돌려주는 값 = 확인한 스크립트들.
+static func _wait_for_scripts(root: Variant) -> Array[Script]:
 	var until: int = Time.get_ticks_msec() + SCRIPT_WAIT_MS
-	while packed != null and not _scripts_ready(packed.get_state()) and Time.get_ticks_msec() < until:
-		OS.delay_msec(2)
+	var checked: Array[Script] = []
+	var seen: Dictionary = {}
+	var left: Array = [root]
+	while not left.is_empty():
+		var item: Variant = left.pop_back()
+		if item is Array:
+			left.append_array(item)
+		elif item is Dictionary:
+			left.append_array((item as Dictionary).values())
+		elif (item is PackedScene or item is Script) and not seen.has(item):
+			seen[item] = true
+			if item is PackedScene:
+				left.append_array(_scene_parts((item as PackedScene).get_state()))
+				continue
+			var script := item as Script
+			# 덜 읽힌 스크립트는 상수도 아직 없다 → 다 읽힌 뒤에 그 안을 본다.
+			while not script.can_instantiate():
+				if Time.get_ticks_msec() >= until:
+					push_warning("스크립트가 다 읽히지 않았다: %s" % script.resource_path)
+					return checked
+				OS.delay_msec(2)
+			checked.append(script)
+			left.append(script.get_base_script())
+			left.append_array(script.get_script_constant_map().values())
+	return checked
 
 
-static func _scripts_ready(state: SceneState) -> bool:
+## 장면에 붙은 스크립트와 그 안에 넣은 다른 장면.
+static func _scene_parts(state: SceneState) -> Array:
+	var parts: Array = []
 	for node in range(state.get_node_count()):
+		parts.append(state.get_node_instance(node))
 		for property in range(state.get_node_property_count(node)):
 			if state.get_node_property_name(node, property) == &"script":
-				var script := state.get_node_property_value(node, property) as Script
-				if script != null and not script.can_instantiate():
-					return false
-	return true
+				parts.append(state.get_node_property_value(node, property))
+	return parts
 
 
 ## 미리 읽는 도중에 게임을 끌 때 부른다. 읽던 것을 마저 읽어 놓아준다(app/boot.gd _exit_tree 와 같은 까닭).

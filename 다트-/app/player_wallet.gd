@@ -6,6 +6,7 @@ extends RefCounted
 ## [빚] 토큰은 음수가 될 수 있다(사용자 요청 "마이너스통장도 가능"). 다만 **살 때는 잔액이 값보다 많아야 한다**.
 
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
+const SaveGuard = preload("res://app/save_guard.gd")
 
 ## 순위 보상(1위부터). 꼴찌는 이 표를 쓰지 않고 벌칙에서 맞은 만큼 깎인다.
 const REWARD_BY_RANK: Array[int] = [10, 5, 0]
@@ -55,7 +56,10 @@ static func load_saved(current_look: Dictionary = {}) -> void:
 		_mark_owned(str(key), int(current_look[key]))
 
 
+## 시험(--script)에서는 쓰지 않는다 — 실제 지갑을 덮어쓰지 않게(app/save_guard.gd).
 static func save() -> void:
+	if not SaveGuard.can_write():
+		return
 	var file := ConfigFile.new()
 	file.set_value("wallet", "tokens", tokens)
 	file.set_value("wallet", "owned", PackedStringArray(owned))
