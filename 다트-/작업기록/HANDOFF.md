@@ -1,3 +1,13 @@
+# 2026-12-29 · 끌 때 멈춤 · 메뉴 모양 · 나눠 쓰는 그림
+
+- **메뉴 모양은 스티커 하나다.** 색 · 글꼴 · 판은 `ui/ui_look.gd`, 부품은 `ui/sign_parts.gd`. 정해진 낱말을 더하려면 `sign_parts.gd WORDS` 에 글자와 크기를 한 줄 적는다(그림은 필요 없다).
+- **끌 때 멈춤은 엔진 4.6.3 버그**다. `app/quick_exit.gd` 가 끄는 순간을 막는다. 엔진을 4.7 이상으로 정하기 전에는 지우지 않는다.
+- **라운드하우스 모델의 그림은 `art/environments/roundhouse/_textures/` 한 벌이다.** GLB 에는 모양과 재질만 있다. 그림이 속에 든 새 GLB 로 바꿀 때는 그 모델만 `embedded_image_handling=2`(`art/README.md`).
+- `--script` 로 켜는 도구는 `boot.tscn` 을 거치지 않아 바로 끄기가 없다. 그런 도구가 끌 때 멈추면 이 버그다.
+- 상세 = `작업기록/2026-12-29_끌때멈춤확인_메뉴모양없앰.md`.
+
+---
+
 # 2026-12-24 · 면 뭉개기 · 최적화 · 코드 정리
 
 - **경기 중 처음 나오는 소품은 미리 만든다.** `prewarm_step()` 을 만들어 `app/asset_warmup.gd _prepare_rest` 에 더한다. 갑자기 뜨는 큰 글자는 `ui/text_warmup.gd TEXTS` 에 더한다.
@@ -253,8 +263,7 @@
 
 # 2026-12-17 · 메뉴 모양 · 경기 규칙 스위치 · 스티커 HUD (dev_1 커밋)
 
-- **메뉴 모양**은 `ui/ui_look.gd` 한 곳(`current()` · `neon()`). `ui/sign_parts.gd` 부품은 `Look.neon()` 이 아니면 Look 그리기로 간다 — 새 부품을 만들면 두 갈래 다 그릴 것.
-  팀이 하나로 정하면 설정 "메뉴 모양" 줄(`settings_panel.gd _screen`)을 빼고 나머지 모양을 지운다.
+- 메뉴 모양 고르기는 2026-12-29 에 없앴다(맨 위 항목). 지금은 스티커 하나다.
 - **경기 규칙 스위치**(`match_controller.gd` 위쪽 상수): `OTHERS_TURN_DARTS` · `TABLE_BETWEEN_ROUNDS`(2026-12-20 다시 켬 — 맨 위 항목) · `DISRUPT_SECONDS`, 카드 차례 `CardCatalog.turn_by_target`.
   방해 시간 동안은 `_accept_throw` · `bot_throw` · `_accept_stray` 가 거절한다. 시험에서 바로 던지려면 `_begin_turn()` 뒤 `_throw_open_at = 0.0`.
   카드 효과만 보는 시험은 `Catalog.turn_by_target = false` 로 예전 차례 규칙을 고정해 둔다(test_card_plan 등).

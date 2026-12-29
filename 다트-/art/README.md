@@ -120,8 +120,10 @@ blender --background --factory-startup --python character_assets/approved_game_c
 | | | · 오락기 A/B 를 번갈아 10대 · 경품 진열장 2 · 벤치 1 · 선반 인형 16 |
 | 3 손 소품 7 | `environments/roundhouse/common/props/` | `props/<kind>.tscn` 래퍼 → `game/lounge/prop_looks.gd` |
 
-- **가져오기 설정**: `.glb.import` 의 `gltf/embedded_image_handling=2` 다(텍스처를 Basis Universal 로 GLB 가져오기 안에 묶음).
-  - 기본값(1)이면 PNG 330장(약 100MB)이 낱개 파일로 풀려 나온다. 새 GLB 도 같은 값으로 둔다.
+- **그림은 한 벌을 나눠 쓴다**(2026-12-29): 23종의 그림 151장은 `environments/roundhouse/_textures/` 에 있고, GLB 에는 모양과 재질만 있다.
+  - 같은 놋쇠 · 나무 그림이 모델마다 따로 들어 있던 것(330장)을 합쳤다. 그림을 고치면 그 재질을 쓰는 모델이 함께 바뀐다.
+  - `.glb.import` 는 `gltf/embedded_image_handling=1`(바깥 그림 그대로 쓰기), 그림은 `compress/mode=4`(Basis Universal) + 밉맵이다.
+  - **그림이 속에 든 새 GLB 로 바꿀 때**는 그 모델의 `.glb.import` 만 `embedded_image_handling=2` 로 둔다. 1 로 두면 무손실 PNG 가 낱개로 풀려 나온다.
 - **정적 묶기에서 뺀다**: `static_batch.gd` 의 `ROUNDHOUSE_DIR`.
   - 묶기는 UV·탄젠트·면별 재질을 버리기 때문에, 묶으면 텍스처가 사라진다.
 - **오락실 테마 색**: `game/lounge/lounge_world.gd` 의 `_recolor_surfaces` 가 맡는다.
