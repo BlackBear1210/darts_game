@@ -1,0 +1,10 @@
+#!/usr/bin/env python
+# 직접 부르지 말고 build.py 를 쓴다. 컴파일러 경로는 build.py 가 환경 변수로 넘긴다.
+import os
+
+env = Environment(tools=["default"], PLATFORM="", ENV=os.environ, MSVC_USE_SCRIPT=None)
+env = SConscript("godot-cpp/SConstruct", {"env": env, "api_version": "4.8"})
+# godot-cpp 가 비워 두는 값. 비어 있으면 SCons 가 DLL 을 만들다 멈춘다.
+env["MSVS_VERSION"] = "14.3"
+env.Append(CPPPATH=["src", "sdk/Include"], LIBPATH=["sdk/lib/x64"], LIBS=["BaseSDK"])
+Default(env.SharedLibrary("build/darty_stove.dll", Glob("src/*.cpp")))

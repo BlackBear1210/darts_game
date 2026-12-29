@@ -1,3 +1,13 @@
+# 2026-12-30 · 스토브 연결 파일
+
+- **연결 DLL 은 게임 폴더 밖 `stove_extension/` 에 있다.** `다트-/addons/` 로 옮기지 않는다 — 모든 판이 켤 때마다 읽게 된다.
+- `app/boot.gd` 에서 `stove_gate.gd` 를 preload 하지 않는다. 스토브판에서만 `load` 한다.
+- SDK 는 `stove_gate.gd _exit_tree` 에서 끝낸다. `quick_exit.gd` 가 그 뒤에 바로 끝내서 DLL 쪽 정리는 불리지 않는다.
+- `app/stove_keys.cfg`(게임 번호 · 키)와 `BaseSDK.dll` 은 git 에 올리지 않는다. 저장소가 공개다.
+- 상세 = `작업기록/2026-12-30_스토브_연결파일.md`, 쓰는 법 = `stove_extension/README.md`.
+
+---
+
 # 2026-12-29 · 끌 때 멈춤 · 메뉴 모양 · 나눠 쓰는 그림
 
 - **메뉴 모양은 스티커 하나다.** 색 · 글꼴 · 판은 `ui/ui_look.gd`, 부품은 `ui/sign_parts.gd`. 정해진 낱말을 더하려면 `sign_parts.gd WORDS` 에 글자와 크기를 한 줄 적는다(그림은 필요 없다).

@@ -5,3 +5,6 @@
 # 내보낸 실행 파일과 PCK (기존 PDF는 별도 유지)
 /output/builds/
 /backend/data/
+
+# 스토브 게임 번호와 키. 저장소가 공개라서 올리지 않는다
+/app/stove_keys.cfg

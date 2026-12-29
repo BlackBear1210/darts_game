@@ -1,0 +1,10 @@
+# build.py 가 받거나 만드는 것
+.venv/
+godot-cpp/
+build/
+.sconsign.dblite
+*.obj
+
+# 스토브가 주는 파일. 저장소가 공개라서 다시 나눠 줘도 되는지 확인하기 전에는 올리지 않는다.
+sdk/
+bin/BaseSDK.dll

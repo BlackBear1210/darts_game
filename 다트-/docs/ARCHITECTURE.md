@@ -9,6 +9,7 @@
 | --- | --- |
 | `app/boot.tscn`, `boot.gd` | 켜면 가장 먼저 뜨는 가벼운 장면(2026-12-21). 로딩창을 띄우고 `main.tscn` 을 뒤에서 읽어 `/root/Main` 으로 붙인 뒤 사라진다. 전용 서버·헤드리스는 바로 읽는다. 여기에 `preload` 를 더하지 않는다 |
 | `app/quick_exit.gd` | 끌 때 장면을 닫고 접속을 끊은 뒤 엔진의 마지막 청소 없이 바로 끝낸다(2026-12-24, Godot 4.6.3 버그 때문). 끌 때 할 일은 `_exit_tree` 에 넣는다 |
+| `app/stove_gate.gd` | 스토브판(내보내기 "Stove Client", 기능 이름 `stove`)에서만 `boot.gd` 가 읽는다. 산 사람인지 확인하고 이용 시간 알림을 보여 준다(2026-12-30). C++ 연결 파일은 게임 밖 `stove_extension/` 에 있다 |
 | `app/main.tscn`, `main.gd` | 지속 연결과 로비/3D 대기실/경기/HUD 조립, 명시적 개발 실행 |
 | `network/network_session.gd` | ENet 방 생성·참가·거부 사유·로딩 장벽, 실제 발신자 ID가 붙은 메시지 전달 |
 | `lobby/room_state.gd`, `room_player.gd` | 최대 4인 자리/준비/로딩, 사람·봇 공개 신원 |

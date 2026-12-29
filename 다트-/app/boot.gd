@@ -14,6 +14,8 @@ const LoadingScreen = preload("res://ui/loading_screen.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const QuickExit = preload("res://app/quick_exit.gd")
 const MAIN_SCENE := "res://app/main.tscn"
+## 스토브판에서만 읽으므로 preload 하지 않는다.
+const STOVE_GATE := "res://app/stove_gate.gd"
 ## 이만큼(0~1) 읽었으면 첫 다트를 던진다 — 다 읽은 뒤에 던지면 본 게임을 붙이는 순간(약 0.3초)과 겹쳐 날아가다 멈춘다.
 const FIRST_DART_PROGRESS: float = 0.5
 
@@ -31,7 +33,17 @@ func _ready() -> void:
 	add_child(screen)
 	# 로딩창이 한 번 그려진 다음에 읽기 시작한다.
 	await RenderingServer.frame_post_draw
+	if _is_stove_build():
+		var gate: Node = load(STOVE_GATE).new()
+		get_tree().root.add_child(gate)
+		if not await gate.passed():
+			return
 	_open(await _read_main(screen), screen)
+
+
+## 스토브판(내보내기 설정 "Stove Client")인지. 에디터에서는 실행 인자 `-- --stove` 로 시험한다.
+func _is_stove_build() -> bool:
+	return OS.has_feature("stove") or (OS.has_feature("editor") and OS.get_cmdline_user_args().has("--stove"))
 
 
 ## 본 게임을 뒤에서 읽는다. 읽는 동안 로딩창은 계속 움직인다.

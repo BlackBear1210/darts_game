@@ -1,0 +1,8 @@
+[configuration]
+
+entry_symbol = "darty_stove_init"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "darty_stove.dll"
