@@ -4,7 +4,7 @@ extends CanvasLayer
 ## [2026-12-11 섞은 안] 사용자가 고른 시안("이걸로 우리 ui는 픽스") 그대로 다시 짰다 → "섞은 안 UI 게임 메뉴에 실제로 넣자".
 ##   판(상자) 없이 화면 왼쪽 어두운 곳에 간판 글자를 바로 건다(ui/sign_parts.gd).
 ##   위: 큰 "설정" · 탭(소리 화면 조작 음성 + 방장 "방 규칙" · 개발자) — 고른 탭에 불이 켜진다.
-##   줄: 이름 + LED 막대(끌기) / 빨간 시소 스위치 / 고르기 낱말 / ‹ 항목 ›.
+##   줄: 이름 + 칸 막대 / 빨간 시소 스위치 / 고르기 낱말 / ‹ 항목 ›.
 ##   아래: 첫 화면 = "뒤로" · 방 안(라운지 · 경기) = "계속하기" / "방 나가기" · 가운데 = "적용" + 작은 다트판(2026-12-14 과녁 불을 20칸 다트판으로).
 ##   방 안에서 열면 뒤 화면을 흐리고 어둡게 한다(Sign.blur_backdrop). 첫 화면에서는 메뉴를 숨기고(app/main.gd) 펍만 남긴다.
 ##   예전의 긴 설명 줄은 거의 뺐다(사용자 "AI 티" 규칙 — 꾸밈말 · 설명줄 금지).
@@ -16,7 +16,6 @@ signal leave_requested
 signal developer_changed(on: bool)
 const Style = preload("res://ui/lounge_style.gd")
 const Sign = preload("res://ui/sign_parts.gd")
-const Look = preload("res://ui/ui_look.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
@@ -54,7 +53,7 @@ const HELP := {
 	"소품 방해": ["펍 물건을 집고 · 마시고 · 던질 수 있어요.", "끄면 물건은 구경만 해요."],
 	"꼴찌 벌칙": ["경기가 끝나면 꼴찌를 과녁판에 세우고 나머지가 던져요.", "끄면 바로 결과 화면으로 가요."],
 }
-## 탭: 모드 이름 → 간판 낱말 그림(art/ui/sign/<그림>_off.png).
+## 탭: 모드 이름 → 낱말(ui/sign_parts.gd WORDS).
 const TABS: Array = [["sound", "sound"], ["screen", "screen"], ["controls", "controls"], ["voice", "voice"]]
 ## 예전 모드 이름(main.open_settings · game.gd 가 넘긴다) → 새 탭.
 const OLD_MODES := {"personal": "sound", "room": "rules", "developer": "dev"}
@@ -140,7 +139,6 @@ func _ready() -> void:
 	_backdrop()
 	var title := Sign.SignWord.new("title")
 	title.passive = true
-	title.glow_gain = 1.15
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.position = TITLE_AT
 	title.selected = true
@@ -188,15 +186,6 @@ func _ready() -> void:
 	# 설정 창이 열려 있는 동안은 방이 없어도 마이크를 열어 테스트 막대를 움직인다.
 	if _voice() != null: _voice().monitoring = true
 	_render()
-
-
-## 메뉴 모양을 바꿨다: 창 전체(제목 · 탭 · 아래 줄 · 줄)를 새 모양으로 다시 만든다. 보던 탭은 그대로.
-func _relook() -> void:
-	_tabs.clear()
-	if is_instance_valid(_root):
-		remove_child(_root)
-		_root.queue_free()
-	_ready()
 
 
 ## 방 안(라운지 · 경기)에서 연 창인가. 아래 버튼(계속하기 · 방 나가기)과 뒤 화면 흐림이 달라진다.
@@ -406,11 +395,6 @@ func _sound_changed(bus: StringName, sample: String) -> void:
 
 
 func _screen() -> void:
-	# 2026-12-17 메뉴 모양 보기(팀 의견을 모으는 동안만 — 하나로 정하면 이 줄을 지운다). 고르면 이 창이 바로 그 모양으로 다시 그려진다.
-	_row("메뉴 모양", Sign.choice(Look.NAMES, Look.current(), func(v: int) -> void:
-		if v != Preferences.ui_look:
-			Preferences.ui_look = v
-			_relook.call_deferred()))
 	_row("전체 화면", _switch(Preferences.fullscreen, func(v: bool) -> void: Preferences.fullscreen = v))
 	_row("화질", Sign.choice(["가벼움", "기본", "높음"], Preferences.quality, func(v: int) -> void: Preferences.quality = v))
 	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.

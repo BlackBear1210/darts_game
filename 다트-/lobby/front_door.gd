@@ -35,7 +35,6 @@ const Logo = preload("res://ui/darty_logo.gd")
 const Backdrop = preload("res://lobby/lobby_backdrop.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Sign = preload("res://ui/sign_parts.gd")
-const Look = preload("res://ui/ui_look.gd")
 ## [2026-12-04 요청 ⑧] 잠긴 칸(클래식 · 네온 오락실)을 덮는 어두운 막 + 사슬 + 자물쇠.
 ## 첫 화면 자리(1920×1080 기준 — 시안 mock6 과 같다): 로고 상자 · 메뉴 첫 줄 왼쪽 위 · 줄 간격.
 ## [2026-12-14 사용자 "DARTY 글자를 조금만 내리자"(캡처에 그린 상자 = 약 y 105~279)] 로고 상자 y 40 → 110.
@@ -44,7 +43,7 @@ const Look = preload("res://ui/ui_look.gd")
 const LOGO_RECT := Rect2(112, 110, 444, 237)
 const MENU_AT := Vector2(112, 352)
 const MENU_STEP: float = 92.0
-## 첫 화면 메뉴: 간판 낱말 그림(art/ui/sign/) 이름.
+## 첫 화면 메뉴 낱말(ui/sign_parts.gd WORDS).
 const HOME_MENU: Array[String] = ["solo", "together", "create", "settings", "quit"]
 const THEME_NAMES: Array[String] = ["따뜻한 펍", "네온 오락실"]
 ## 방 만들기 · 참가 화면(설정 창과 같은 자리 · 크기): 제목 · 두 칸 왼쪽 x · 첫 줄 y · 줄 이름 폭 · 줄 높이 · 아래 줄 y · 확인 과녁 x.
@@ -89,8 +88,6 @@ var _home: Control
 ## 설정 창이 열려 있는 동안 숨기는 것들(메뉴 · 페이지 · 구석 글자).
 var _covered_nodes: Array[Control] = []
 var _covered: bool = false
-## 지금 메뉴를 그린 모양(ui/ui_look.gd). 설정 창에서 모양을 바꾸고 닫으면 첫 화면을 그 모양으로 다시 만든다.
-var _built_look: int = -1
 ## 승리 조건 카드의 설명 글(라운드·점수를 바꾸면 숫자만 다시 쓴다).
 var _win_note: Label
 
@@ -180,7 +177,6 @@ func _ready() -> void:
 	_corner_items()
 	for corner in [get_node("LoginButton"), get_node("TokenWallet"), get_node("Version"), get_node("BoardTip")]:
 		_covered_nodes.append(corner)
-	_built_look = Look.current()
 	_pointer = Cursor.new()
 	_pointer.empty_target = func(point: Vector2) -> bool:
 		return _page == "home" and _backdrop != null and _backdrop.throw_at(point)
@@ -278,7 +274,7 @@ func _show_score_popup(text: String, at: Vector2) -> void:
 
 
 ## 페이지 내용을 비우고 제목을 단다. home 에서만 큰 로고를 보인다.
-## 지금 페이지 부품을 지우고, 첫 화면이 아니면 흐린 뒤 화면 + 큰 간판 제목(title_key = art/ui/sign 낱말)을 건다.
+## 지금 페이지 부품을 지우고, 첫 화면이 아니면 흐린 뒤 화면 + 큰 제목(title_key = ui/sign_parts.gd WORDS 낱말)을 건다.
 func _clear(title_key: String = "") -> void:
 	for child in _pages.get_children():
 		_pages.remove_child(child)
@@ -294,7 +290,6 @@ func _clear(title_key: String = "") -> void:
 	_pages.add_child(Sign.blur_backdrop(0.5))
 	var title := Sign.SignWord.new(title_key, PAGE_TITLE_SCALE)
 	title.passive = true
-	title.glow_gain = 1.15
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.position = PAGE_TITLE_AT
 	title.selected = true
@@ -351,33 +346,10 @@ func show_home() -> void:
 
 ## 설정 창이 첫 화면 위에 열려 있는 동안 메뉴 · 페이지 · 구석 글자를 숨긴다(시안: 설정 창 뒤에는 펍만 보인다).
 func set_covered(on: bool) -> void:
-	if not on and _built_look != Look.current():
-		_relook()
 	_covered = on
 	for node in _covered_nodes:
 		if is_instance_valid(node):
 			node.visible = not on and (node != _home or _page == "home")
-
-
-## 메뉴 모양이 바뀌었다(설정 창 "메뉴 모양"): 첫 화면 메뉴와 구석 글자를 새 모양으로 다시 만든다.
-## 순서를 지킨다: 첫 화면 → 페이지 판 → 구석 글자 → 다트 포인터(맨 위).
-func _relook() -> void:
-	_built_look = Look.current()
-	for node: Control in [_home, get_node_or_null("LoginButton"), get_node_or_null("TokenWallet"), get_node_or_null("Version"), get_node_or_null("BoardTip")]:
-		if node != null:
-			_covered_nodes.erase(node)
-			remove_child(node)
-			node.queue_free()
-	_build_home()
-	move_child(_home, _pages.get_index())
-	_corner_items()
-	for corner in [get_node("LoginButton"), get_node("TokenWallet"), get_node("Version"), get_node("BoardTip")]:
-		_covered_nodes.append(corner)
-	move_child(_pointer, -1)
-	if _page == "home":
-		show_home()
-	else:
-		_home.visible = false
 
 
 ## 페이지 한 칸(줄 묶음). index 0 = 왼쪽 · 1 = 오른쪽.

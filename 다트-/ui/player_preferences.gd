@@ -64,9 +64,6 @@ static var light_lamp: float = 1.0
 static var light_corner: float = 1.0
 static var light_warmth: float = 0.0
 static var light_glow: float = 1.0
-## 메뉴 모양 보기(2026-12-17 팀 의견 "UI 가 너무 미래적"): 0 스티커 · 1 칠판 · 2 나무판 · 3 간판(12-11 섞은 안). ui/ui_look.gd.
-## 팀이 하나로 정하면 이 값과 설정 줄을 지운다.
-static var ui_look: int = 0
 static var loaded: bool = false
 const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "shadows", "frame_limit", "interact_key",
 	"voice_enabled", "voice_mode", "voice_key", "voice_gain", "voice_sensitivity", "voice_volume", "input_device", "output_device"]
@@ -112,7 +109,6 @@ static func load_saved() -> void:
 		var saved_look: Variant = file.get_value("outfit", "look", {})
 		if saved_look is Dictionary: look = saved_look
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
-		ui_look = clampi(int(file.get_value("display", "ui_look", 0)), 0, 3)
 		light_lamp = clampf(float(file.get_value("display", "light_lamp", 1.0)), 0.2, 2.0)
 		light_corner = clampf(float(file.get_value("display", "light_corner", 1.0)), 0.0, 2.5)
 		light_warmth = clampf(float(file.get_value("display", "light_warmth", 0.0)), -1.0, 1.0)
@@ -270,7 +266,6 @@ static func save() -> void:
 	file.set_value("display", "reticle_shape", reticle_shape)
 	file.set_value("display", "reticle_color", reticle_color.to_html(false))
 	file.set_value("display", "key_hints", show_key_hints)
-	file.set_value("display", "ui_look", ui_look)
 	file.set_value("display", "light_lamp", light_lamp)
 	file.set_value("display", "light_corner", light_corner)
 	file.set_value("display", "light_warmth", light_warmth)

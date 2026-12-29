@@ -31,7 +31,7 @@
   10.4MB → 약 0.5MB. 없는 글자(드문 음절)는 다른 글꼴처럼 맑은 고딕 굵게로 채운다(`lounge_style._system_font`).
 - 저작권 줄: `Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.` — 수정본에는 `Source` 라는 이름을 쓰면 안 되고,
   쓰지 않았다. 고지 파일 `OFL_NotoSansKR.txt` 에 위 줄과 고친 내용, OFL 전문을 넣었다(`art/fonts/*.txt` 라 내보내기에 같이 들어간다).
-- 같은 글꼴로 3D 간판 낱말 그림도 만들었다(`art/ui/sign/README.md`). 글자 윤곽을 찍은 그림이라 글꼴 파일을 배포하는 것은 아니다.
+- 같은 글꼴로 찍었던 3D 간판 낱말 그림은 메뉴 모양을 하나로 정하면서 지웠다(2026-12-29).
 
 ## 출시(배포)할 때 지킬 것 — SIL OFL 1.1
 

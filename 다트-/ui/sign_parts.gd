@@ -1,56 +1,39 @@
 extends RefCounted
-## 섞은 안 UI 부품(2026-12-11 사용자 확정 "이걸로 우리 ui는 픽스" → 같은 날 "게임 메뉴에 실제로 넣자").
-##
-## 펍 벽에 걸린 간판처럼 마우스를 올리면 글자에 불이 들어온다. 첫 화면 메뉴 · 설정 창(로비 · 경기 중)이 쓴다.
-##   SignWord  : 정해진 낱말(혼자 하기 · 설정 · 소리 …) — 3D 로 찍어 둔 그림 두 장(꺼짐 · 켜짐) + 빛 번짐(art/ui/sign/)
-##   SignText  : 그때그때 글자(고르기 항목 · 카드 이름) — 같은 간판 고딕(font "sign")을 실행 중에 그린다
-##   LevelBar  : 칸 막대 — 한 칸 = 값 한 단계, 다트로 칸을 맞혀 고른다 + ‹ › + 눌러서 입력하는 숫자 창(LedEntry)
-##   NumberPick: 값이 몇 개뿐인 숫자(인원 · 봇 · 취기) — LED 숫자 칸을 나란히 놓고 하나를 맞힌다
+## 메뉴 UI 부품(2026-12-11 "게임 메뉴에 실제로 넣자"). 첫 화면 메뉴 · 방 만들기 · 설정 창(로비 · 경기 중)이 쓴다.
+## 색 · 글꼴 · 판 모양은 ui/ui_look.gd(스티커) 한 곳에서 받는다. 마우스를 올리면 글자가 겨자색으로 통통 튄다.
+##   SignWord  : 정해진 낱말(혼자 하기 · 설정 · 소리 …) — 글자와 크기는 WORDS
+##   SignText  : 그때그때 글자(고르기 항목 · 카드 이름)
+##   LevelBar  : 칸 막대 — 한 칸 = 값 한 단계, 다트로 칸을 맞혀 고른다 + ‹ › + 눌러서 입력하는 숫자 창(NumberEntry)
+##   NumberPick: 값이 몇 개뿐인 숫자(인원 · 봇 · 취기) — 숫자 칸을 나란히 놓고 하나를 맞힌다
 ##   Rocker    : 빨간 시소 스위치(개발자 탭 카드 켜고 끄기만. 설정 줄은 on_off 낱말 고르기)
 ##   BullButton: 확인 버튼(적용 · 입장 · 참가) — 8칸 작은 다트판. 다트 포인터가 날아가 꽂히면 불이 들어오고 동작한다
 ##   HelpMark  : 줄 이름 옆 "?" — 다트를 올리면 뜻을 알려 주는 설명 창
 ##   field     : 글자 입력 칸 · blur_backdrop : 뒤 화면 흐림 판
 ## 버튼은 모두 BaseButton 이라 다트 포인터(ui/dart_cursor.gd)가 맞히면 눌린다.
-## 그림을 다시 만들 때: art/ui/sign/README.md.
 
 const Style = preload("res://ui/lounge_style.gd")
 const ScoreDisplay = preload("res://art/dart_machine/score_display.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
-## 2026-12-17 메뉴 모양 보기(스티커 · 칠판 · 나무판 · 간판). 간판(NEON)이 아니면 부품마다 아래 그리기 대신 Look 의 그리기를 쓴다.
 const Look = preload("res://ui/ui_look.gd")
-## 정해진 낱말 그림(art/ui/sign/) 이름 → 글자. 간판이 아닌 모양은 그림 대신 이 글자를 그 자리에서 그린다.
-const WORDS := {"apply": "적용", "back": "뒤로", "controls": "조작", "create": "방 만들기", "dev": "개발자", "enter": "입장",
-	"join": "참가", "leave": "방 나가기", "quit": "나가기", "resume": "계속하기", "rules": "방 규칙", "screen": "화면",
-	"settings": "설정", "solo": "혼자 하기", "sound": "소리", "title": "설정", "together": "같이 하기", "voice": "음성"}
+## 정해진 낱말: 이름 → [글자, 글자 크기]. 소수점이 있는 셋은 방 만들기 · 참가 화면의 큰 제목(1.3배)으로도 쓴다.
+const WORDS := {"apply": ["적용", 41], "back": ["뒤로", 38], "controls": ["조작", 39], "create": ["방 만들기", 54.4], "dev": ["개발자", 39],
+	"enter": ["입장", 41], "join": ["참가", 41], "leave": ["방 나가기", 40], "quit": ["나가기", 54], "resume": ["계속하기", 40],
+	"rules": ["방 규칙", 39], "screen": ["화면", 38], "settings": ["설정", 54], "solo": ["혼자 하기", 54.7], "sound": ["소리", 39],
+	"title": ["설정", 70], "together": ["같이 하기", 54.4], "voice": ["음성", 39]}
 
+## 시소 스위치 그림(rocker_0 ~ 4) 폴더.
 const DIR := "res://art/ui/sign/"
-## 켜진 글자 뒤 빛 번짐 색(시안 HALO).
-const GLOW := Color("ffa858")
-## 실행 중에 그리는 글자: 꺼짐 = 흰 앞면 · 켜짐 = 불 들어온 크림 · 테두리 = 어두운 놋쇠.
-## [2026-12-14 사용자 "기본 글자는 흰색으로"] 예전 옅은 황토(b9a98f · d8c9ae · 8f8170)에서 흰색 · 회색으로.
+## 부르는 쪽이 고르는 글자 색. 글자(label)는 MUTED · LED 를 "흐린 안내 · 알림"으로 읽어 스티커 색으로 바꾼다.
 const FACE_OFF := Color("e4e1da")
 const FACE_ON := Color("fff1d8")
-const EDGE := Color("5e4628")
 const EDGE_ON := Color("c9a25a")
-## 줄 이름(전체 · 음악 …): 고르기 낱말보다 아주 조금 밝게(읽혀야 한다).
 const ROW_TEXT := Color("f4f2ee")
 const MUTED := Color("97948d")
-## 3D 간판 그림(art/ui/sign/*_off.png)은 옅은 황토로 찍혀 있다 → 불러올 때 색을 빼고 이만큼 밝혀 흰 간판으로 쓴다.
-## 앞면 밝기(약 0.67) × 1.38 ≈ 0.93. 입체 음영(옆면 · 테두리)은 밝기 차이로 그대로 남는다.
-const SIGN_WHITE_GAIN: float = 1.38
-## 칸 막대 · 숫자 칸: 고르지 않은 숫자 칸의 숫자(꺼진 LED 보다 밝아 읽힌다).
-const TILE_DIGIT := Color("7a6650")
-## LED(숫자 창 · 막대 점): 켜짐 · 꺼진 마디.
 const LED := Color(1.0, 0.70, 0.25)
 const LED_OFF := Color("3a2618")
-## 숫자 창의 꺼진 마디(빈 칸 포함): 유리 안에 아주 옅게.
-const LED_GHOST := Color("22170f")
 ## 시소 스위치가 화면에 보이는 크기(그림 절반 크기의 배율). 줄 높이에 맞춘다.
 const ROCKER_SCALE := 0.75
-## 불이 들어올 때 깜빡임(0.05초마다 밝기) — 시안 영상과 같다.
-const FLICK: Array[float] = [0.0, 0.45, 0.1, 0.8, 0.5, 1.0]
-const FLICK_STEP := 0.05
 ## 뒤 화면 흐림: 밉맵 여러 번 집기 + 어둡게 + 따뜻한 먹색.
 const BLUR_SHADER := """
 shader_type canvas_item;
@@ -78,33 +61,15 @@ static func number_text(value: float, step: float) -> String:
 	return Kit.number_text(value, step)
 
 
-## 글자 입력 칸(이름 · 방 이름 · 비밀번호 · 주소 · 초대 코드): LED 숫자 창과 같은 어두운 유리 + 간판 고딕 크림 글자.
+## 글자 입력 칸(이름 · 방 이름 · 비밀번호 · 주소 · 초대 코드).
 static func field(text: String, placeholder: String = "", secret: bool = false, width: float = 410.0, font_size: int = 26) -> LineEdit:
 	var edit := LineEdit.new()
 	edit.text = text
 	edit.placeholder_text = placeholder
 	edit.secret = secret
 	edit.custom_minimum_size = Vector2(width, 50)
-	edit.add_theme_font_override("font", Style.font("sign"))
 	edit.add_theme_font_size_override("font_size", font_size)
-	edit.add_theme_color_override("font_color", FACE_ON)
-	edit.add_theme_color_override("font_placeholder_color", Color(MUTED, 0.8))
-	edit.add_theme_color_override("caret_color", LED)
-	edit.add_theme_color_override("selection_color", Color(LED, 0.35))
-	for state in ["normal", "focus", "read_only"]:
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color("0d0a08")
-		box.border_color = Color("8a6a3c") if state == "focus" else Color("4a3a28")
-		box.set_border_width_all(2)
-		box.set_corner_radius_all(7)
-		box.content_margin_left = 14
-		box.content_margin_right = 14
-		box.shadow_color = Color(0, 0, 0, 0.45)
-		box.shadow_size = 5
-		box.shadow_offset = Vector2(0, 3)
-		edit.add_theme_stylebox_override(state, box)
-	if not Look.neon():
-		Look.style_field(edit)
+	Look.style_field(edit)
 	return edit
 
 
@@ -116,9 +81,8 @@ static func blur_backdrop(dim: float = 0.4) -> ColorRect:
 	var material := ShaderMaterial.new()
 	material.shader = _blur_shader()
 	material.set_shader_parameter("dim", dim)
-	if not Look.neon():
-		var tint := Look.backdrop_tint()
-		material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	var tint := Look.backdrop_tint()
+	material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	blur.material = material
 	return blur
 
@@ -135,25 +99,8 @@ static func _blur_shader() -> Shader:
 ## 부품들이 같이 쓰는 그리기 도구(안쪽 클래스끼리는 Kit.xxx 로 부른다).
 class Kit:
 	static var _glow_dot: GradientTexture2D
-	static var _white_signs: Dictionary = {}
 
-	## 꺼진 간판 그림을 흰 간판으로(색 빼기 + 밝히기). 낱말마다 한 번만 만들어 둔다.
-	static func white_sign(path: String) -> Texture2D:
-		if not _white_signs.has(path):
-			var source: Texture2D = load(path)
-			var image: Image = source.get_image()
-			if image == null:
-				# 그래픽 장치가 끊겨 그림을 못 읽으면 원래(황토) 그림을 그대로 쓴다.
-				return source
-			if image.is_compressed():
-				image.decompress()
-			image.clear_mipmaps()
-			image.adjust_bcs(SIGN_WHITE_GAIN, 1.0, 0.0)
-			image.generate_mipmaps()
-			_white_signs[path] = ImageTexture.create_from_image(image)
-		return _white_signs[path]
-
-	## 둥근 빛 번짐 한 장(시소 스위치 · 다트판 버튼 · LED 칸 뒤). 색은 그릴 때 곱한다.
+	## 둥근 빛 번짐 한 장(시소 스위치 · 다트판 버튼 뒤). 색은 그릴 때 곱한다.
 	static func glow_dot() -> GradientTexture2D:
 		if _glow_dot == null:
 			var gradient := Gradient.new()
@@ -169,42 +116,18 @@ class Kit:
 			_glow_dot.height = 128
 		return _glow_dot
 
-	## 줄 이름 · 안내 글(눌리지 않는 글자). 간판 고딕 + 어두운 놋쇠 테두리 + 아래 그림자.
+	## 줄 이름 · 안내 글(눌리지 않는 글자).
 	static func label(parent: Node, text: String, font_size: int = 30, color: Color = ROW_TEXT) -> Label:
 		var item := Label.new()
 		item.text = text
 		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		item.add_theme_font_override("font", Style.font("sign"))
-		item.add_theme_font_size_override("font_size", font_size)
-		item.add_theme_color_override("font_color", color)
-		item.add_theme_color_override("font_outline_color", EDGE)
-		item.add_theme_constant_override("outline_size", 3 if font_size >= 24 else 0)
-		item.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-		item.add_theme_constant_override("shadow_offset_x", 1)
-		item.add_theme_constant_override("shadow_offset_y", 3)
-		if not Look.neon():
-			var kind := "row"
-			if color == MUTED: kind = "muted"
-			elif color == LED: kind = "accent"
-			Look.style_label(item, font_size, kind)
+		var kind := "row"
+		if color == MUTED: kind = "muted"
+		elif color == LED: kind = "accent"
+		Look.style_label(item, font_size, kind)
 		if parent != null:
 			parent.add_child(item)
 		return item
-
-	## 어두운 유리 안 7세그먼트 숫자 창(벽 점수판과 같은 숫자).
-	static func draw_led_window(canvas: CanvasItem, rect: Rect2, text: String, cells: int, digit_height: float) -> void:
-		if not Look.neon():
-			Look.draw_number(canvas, rect, text, false, false, false)
-			return
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color("0a0806")
-		box.border_color = Color("54422e")
-		box.set_border_width_all(2)
-		box.set_corner_radius_all(7)
-		canvas.draw_style_box(box, rect)
-		canvas.draw_line(rect.position + Vector2(8, 4), rect.position + Vector2(rect.size.x - 8, 4), Color(0, 0, 0, 0.6), 2.0)
-		var right := Vector2(rect.end.x - 10, rect.position.y + (rect.size.y - digit_height) * 0.5)
-		ScoreDisplay.draw_cells(canvas, text, right, digit_height, cells, LED, LED_GHOST)
 
 	## 숫자 창이 들어갈 폭(px, 숫자 높이 26).
 	static func window_width(cells: int) -> float:
@@ -219,7 +142,7 @@ class Kit:
 		return "%.2f" % value
 
 
-## 불 들어오는 버튼 공통: 마우스를 올리거나 고른 상태(selected)면 깜빡이며 켜지고, 떠나면 천천히 꺼진다.
+## 불 들어오는 버튼 공통: 마우스를 올리거나 고른 상태(selected)면 부드럽게 켜지고, 떠나면 천천히 꺼진다.
 class LitButton extends BaseButton:
 	## 고른 상태(탭 · 고르기 항목)는 마우스가 떠나도 켜져 있다.
 	var selected: bool = false:
@@ -230,19 +153,17 @@ class LitButton extends BaseButton:
 	var light: float = 0.0
 	## 마우스를 올려도 불이 안 들어오는 글자(제목 · 적용 글자).
 	var passive: bool = false
-	var _flick: float = -1.0
 	var _was_hovered: bool = false
-	## 간판이 아닌 모양: 마우스를 올린 뒤 흐른 초(통통 튀는 흔들림, -1 = 끝남).
+	## 마우스를 올린 뒤 흐른 초(통통 튀는 흔들림, -1 = 끝남).
 	var _pop: float = -1.0
 
 	func _init() -> void:
 		focus_mode = Control.FOCUS_NONE
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
-	## 처음 그릴 때 깜빡임 없이 지금 상태로 맞춘다(창을 열자마자 고른 탭이 켜져 있게).
+	## 처음 그릴 때 바로 지금 상태로 맞춘다(창을 열자마자 고른 탭이 켜져 있게).
 	func light_now() -> void:
 		light = 1.0 if selected else 0.0
-		_flick = -1.0
 		queue_redraw()
 
 	func wants_light() -> bool:
@@ -251,42 +172,20 @@ class LitButton extends BaseButton:
 	func _process(delta: float) -> void:
 		var hovered := is_hovered() and not disabled and not passive
 		if hovered and not _was_hovered and light < 0.99:
-			_flick = 0.0
 			_pop = 0.0
 			Sfx.play(self, "tick", -14.0, randf_range(0.95, 1.1), Preferences.BUS_UI)
 		_was_hovered = hovered
 		var before := light
-		if not Look.neon():
-			# 깜빡이는 네온 대신 부드럽게 켜지고, 처음 0.5초는 통통 튄다(Look.begin_pop).
-			_flick = -1.0
-			light = move_toward(light, 1.0 if wants_light() else 0.0, delta * (9.0 if wants_light() else 5.0))
-			if _pop >= 0.0:
-				_pop += delta
-				if _pop > 0.6:
-					_pop = -1.0
-				queue_redraw()
-			if light != before:
-				queue_redraw()
-			elif _pop < 0.0 and not hovered and light <= 0.0 and not selected:
-				set_process(false)
-			return
-		if wants_light():
-			if _flick >= 0.0:
-				_flick += delta
-				var step := int(_flick / FLICK_STEP)
-				if step >= FLICK.size():
-					_flick = -1.0
-					light = 1.0
-				else:
-					light = maxf(FLICK[step], 0.0)
-			else:
-				light = move_toward(light, 1.0, delta * 6.0)
-		else:
-			_flick = -1.0
-			light = move_toward(light, 0.0, delta * 4.0)
+		# 부드럽게 켜지고, 처음 0.5초는 통통 튄다(Look.begin_pop).
+		light = move_toward(light, 1.0 if wants_light() else 0.0, delta * (9.0 if wants_light() else 5.0))
+		if _pop >= 0.0:
+			_pop += delta
+			if _pop > 0.6:
+				_pop = -1.0
+			queue_redraw()
 		if light != before:
 			queue_redraw()
-		elif not hovered and light <= 0.0 and not selected:
+		elif _pop < 0.0 and not hovered and light <= 0.0 and not selected:
 			set_process(false)
 
 	func _notification(what: int) -> void:
@@ -294,73 +193,51 @@ class LitButton extends BaseButton:
 			set_process(true)
 
 
-## 정해진 낱말: art/ui/sign/<key>_off.png · _on.png(화면 크기 2배로 찍은 3D 간판) + _glow.png(빛 번짐, 1배).
+## 정해진 낱말(WORDS). scale_by = 큰 제목으로 쓸 때 배율.
 class SignWord extends LitButton:
-	var _off: Texture2D
-	var _on: Texture2D
-	var _glow: Texture2D
-	## 빛 번짐 세기(제목은 조금 더).
-	var glow_gain: float = 1.0
-	## 간판이 아닌 모양에서 그릴 글자 · 크기(그림 높이에 맞춘다 — 자리 잡기가 그림 크기를 그대로 쓴다).
-	var _text: String = ""
-	var _font_size: int = 40
+	var _text: String
+	var _font_size: int
 
 	func _init(key: String, scale_by: float = 1.0) -> void:
 		super()
-		_off = Kit.white_sign(DIR + key + "_off.png")
-		_on = load(DIR + key + "_on.png")
-		_glow = load(DIR + key + "_glow.png")
-		var shown := _off.get_size() * 0.5 * scale_by
-		if not Look.neon():
-			_text = str(WORDS.get(key, key))
-			_font_size = roundi(shown.y * (0.92 if Look.current() == Look.CHALK else 0.74))
-			var font := Look.word_font()
-			var pad := Look.word_pad()
-			shown = Vector2(ceilf(font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x) + pad.x * 2.0, ceilf(font.get_height(_font_size)) + pad.y * 2.0)
-		custom_minimum_size = shown
-		size = shown
+		var word: Array = WORDS[key]
+		_text = word[0]
+		_font_size = roundi(float(word[1]) * scale_by)
+		var font := Look.word_font()
+		custom_minimum_size = Vector2(ceilf(font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x), ceilf(font.get_height(_font_size))) + Look.word_pad() * 2.0
+		size = custom_minimum_size
 
 	func _draw() -> void:
-		if not Look.neon():
-			var font := Look.word_font()
-			var pad := Look.word_pad()
-			var tab := toggle_mode and not passive
-			Look.begin_pop(self, size, light, _pop, Look.wobble_of(_text) * 0.03 if selected and tab else 0.0)
-			if not passive:
-				Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, selected and tab, disabled, _text)
-			var at := Vector2(pad.x, (size.y - font.get_height(_font_size)) * 0.5 + font.get_ascent(_font_size))
-			Look.draw_word(self, font, at, _text, _font_size, light, selected and tab, disabled, passive)
-			Look.end_pop(self)
-			return
-		var k := size.x / (_off.get_width() * 0.5)
-		if light > 0.01:
-			var pad := (Vector2(_glow.get_size()) - _off.get_size() * 0.5) * 0.5 * k
-			draw_texture_rect(_glow, Rect2(-pad, Vector2(_glow.get_size()) * k), false, Color(GLOW, minf(1.0, light * glow_gain)))
-		draw_texture_rect(_off, Rect2(Vector2.ZERO, size), false, Color(1, 1, 1, 0.55) if disabled else Color.WHITE)
-		if light > 0.01:
-			draw_texture_rect(_on, Rect2(Vector2.ZERO, size), false, Color(1, 1, 1, light))
+		var font := Look.word_font()
+		var pad := Look.word_pad()
+		var tab := toggle_mode and not passive
+		Look.begin_pop(self, size, light, _pop, Look.wobble_of(_text) * 0.03 if selected and tab else 0.0)
+		if not passive:
+			Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, selected and tab)
+		var at := Vector2(pad.x, (size.y - font.get_height(_font_size)) * 0.5 + font.get_ascent(_font_size))
+		Look.draw_word(self, font, at, _text, _font_size, light, selected and tab, disabled, passive)
+		Look.end_pop(self)
 
 
-## 그때그때 글자로 된 간판 버튼(고르기 항목 · ‹ › · 카드 이름). 빛 번짐은 굵은 테두리를 옅게 몇 겹 겹쳐 그린다.
+## 그때그때 글자로 된 버튼(고르기 항목 · ‹ › · 카드 이름).
 class SignText extends LitButton:
 	var text: String = ""
 	var font_size: int = 28
 	## 잠긴 항목에 붙는 작은 글(예: "잠김").
 	var tag: String = ""
-	const PAD := Vector2(6, 6)
 
 	func _init(value: String, size_px: int = 28) -> void:
 		super()
 		text = value
-		font_size = size_px if Look.neon() else roundi(size_px * Look.text_scale())
+		font_size = size_px
 		_measure()
 
 	func _measure() -> void:
-		var font := Style.font("sign") if Look.neon() else Look.word_font()
+		var font := Look.word_font()
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		if not tag.is_empty():
 			width += 10 + font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6)).x
-		var pad := PAD if Look.neon() else Look.word_pad()
+		var pad := Look.word_pad()
 		custom_minimum_size = Vector2(ceilf(width) + pad.x * 2 + 4, ceilf(font.get_height(font_size)) + pad.y * 2)
 
 	func set_tag(value: String) -> void:
@@ -369,42 +246,25 @@ class SignText extends LitButton:
 		queue_redraw()
 
 	func _draw() -> void:
-		if not Look.neon():
-			var look_font := Look.word_font()
-			var pad := Look.word_pad()
-			var arrow := text in ["‹", "›"]
-			var picked := selected and toggle_mode
-			Look.begin_pop(self, size, light, _pop, Look.wobble_of(text) * 0.03 if picked else 0.0)
-			if not arrow:
-				Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, picked, disabled, text)
-			var spot := Vector2(pad.x + 2, (size.y - look_font.get_height(font_size)) * 0.5 + look_font.get_ascent(font_size))
-			Look.draw_word(self, look_font, spot, text, font_size, light, picked, disabled)
-			if not tag.is_empty():
-				var x := spot.x + look_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
-				draw_string(look_font, Vector2(x, spot.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6), Look.text_color("muted"))
-			Look.end_pop(self)
-			return
-		var font := Style.font("sign")
-		var at := Vector2(PAD.x, (size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size))
-		var face := FACE_OFF.lerp(FACE_ON, light)
-		if disabled:
-			face = Color(FACE_OFF, 0.45)
-		draw_string(font, at + Vector2(1, 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.5))
-		if light > 0.01:
-			for layer: Array in [[18, 0.07], [11, 0.12], [5, 0.2]]:
-				draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, int(layer[0]), Color(GLOW, float(layer[1]) * light))
-		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, EDGE.lerp(EDGE_ON, light))
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, face)
+		var font := Look.word_font()
+		var pad := Look.word_pad()
+		var arrow := text in ["‹", "›"]
+		var picked := selected and toggle_mode
+		Look.begin_pop(self, size, light, _pop, Look.wobble_of(text) * 0.03 if picked else 0.0)
+		if not arrow:
+			Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, picked)
+		var spot := Vector2(pad.x + 2, (size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size))
+		Look.draw_word(self, font, spot, text, font_size, light, picked, disabled)
 		if not tag.is_empty():
-			var small := int(font_size * 0.6)
-			var x := at.x + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
-			draw_string(font, Vector2(x, at.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, small, MUTED)
+			var x := spot.x + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
+			draw_string(font, Vector2(x, spot.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6), Look.text_color("muted"))
+		Look.end_pop(self)
 
 
 ## 칸 막대(2026-12-14 사용자 "끄는 막대는 얼만큼 끌었는지 모르고, 다트와 잘 안 맞는다"): 끌기 없이 맞혀서 고른다.
 ##   [‹] [칸 칸 칸 …] [›] [숫자 창]  — 한 칸 = 값 한 단계(칸이 MAX_CELLS 보다 많아지면 한 칸에 몇 단계씩).
 ## 칸마다 버튼(LevelCell)이라 다트를 던져 꽂히는 순간 그 칸 값이 된다. 다트가 겨눈 칸까지 옅게 미리 켜지고
-## 숫자 창에도 그 값이 흐리게 뜬다. ‹ › = 한 단계씩 · 숫자 창 = 눌러서 직접 입력(LedEntry).
+## 숫자 창에도 그 값이 흐리게 뜬다. ‹ › = 한 단계씩 · 숫자 창 = 눌러서 직접 입력(NumberEntry).
 ## 0 부터 시작하는 값(소리 0~100)은 0 = 켜진 칸 없음, 그 밖(라운드 1~20)은 첫 칸 = 최솟값.
 class LevelBar extends HBoxContainer:
 	const TRACK := Vector2(372, 40)
@@ -430,7 +290,7 @@ class LevelBar extends HBoxContainer:
 	var _per_cell: int = 1
 	var _count: int = 1
 	var _cells: Array[LevelCell] = []
-	var _entry: LedEntry
+	var _entry: NumberEntry
 	var _action: Callable
 
 	func _init(start: float, low: float, high: float, step_by: float, action: Callable, grow: bool = false) -> void:
@@ -450,20 +310,7 @@ class LevelBar extends HBoxContainer:
 		back.pressed.connect(func() -> void: set_value(value - step))
 		add_child(back)
 		var track := PanelContainer.new()
-		var plate := StyleBoxFlat.new()
-		plate.bg_color = Color("17120f")
-		plate.border_color = Color("3b2f25")
-		plate.set_border_width_all(1)
-		plate.set_corner_radius_all(7)
-		plate.shadow_color = Color(0, 0, 0, 0.45)
-		plate.shadow_size = 6
-		plate.shadow_offset = Vector2(0, 3)
-		plate.set_content_margin_all(8)
-		plate.content_margin_left = 10
-		plate.content_margin_right = 10
-		if not Look.neon():
-			plate = Look.track_box()
-		track.add_theme_stylebox_override("panel", plate)
+		track.add_theme_stylebox_override("panel", Look.track_box())
 		track.custom_minimum_size = TRACK
 		track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var row := HBoxContainer.new()
@@ -477,7 +324,7 @@ class LevelBar extends HBoxContainer:
 		var next := SignText.new("›", 34)
 		next.pressed.connect(func() -> void: set_value(value + step))
 		add_child(next)
-		_entry = LedEntry.new(self)
+		_entry = NumberEntry.new(self)
 		_entry.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		add_child(_entry)
 
@@ -539,32 +386,14 @@ class LevelCell extends BaseButton:
 	func _draw() -> void:
 		var count := bar.cell_count()
 		var height := size.y * (0.35 + 0.65 * float(index + 1) / count) if bar.rising else size.y
-		if not Look.neon():
-			var preview := not bar.is_lit(index) and bar.aim >= 0 and index <= bar.aim
-			Look.draw_cell(self, Rect2(0, size.y - height, size.x, height), bar.is_lit(index), preview, bar.aim == index and not disabled)
-			return
-		var color := LED_OFF
-		if bar.is_lit(index):
-			color = LED
-		elif bar.aim >= 0 and index <= bar.aim:
-			color = Color(FACE_OFF, 0.45)
-		var box := StyleBoxFlat.new()
-		box.bg_color = color
-		box.set_corner_radius_all(2)
-		draw_style_box(box, Rect2(0, size.y - height, size.x, height))
-		if bar.aim == index and not disabled:
-			var ring := StyleBoxFlat.new()
-			ring.draw_center = false
-			ring.border_color = FACE_ON
-			ring.set_border_width_all(2)
-			ring.set_corner_radius_all(3)
-			draw_style_box(ring, Rect2(-2, size.y - height - 4, size.x + 4, height + 8))
+		var preview := not bar.is_lit(index) and bar.aim >= 0 and index <= bar.aim
+		Look.draw_cell(self, Rect2(0, size.y - height, size.x, height), bar.is_lit(index), preview, bar.aim == index and not disabled)
 
 
-## 칸 막대 오른쪽 숫자 창: 평소엔 LED 숫자, 누르면 입력 상태(테두리에 LED 불 + 입력 줄).
-## Enter · 다른 곳 누르기 = 적용(범위 · 단계에 맞춤), Esc = 취소. 글자 입력은 투명한 LineEdit 가 받고 그림은 LED 로 그린다.
+## 칸 막대 오른쪽 숫자 창: 누르면 입력 상태(겨자색 테두리 + 입력 줄).
+## Enter · 다른 곳 누르기 = 적용(범위 · 단계에 맞춤), Esc = 취소. 글자 입력은 투명한 LineEdit 가 받고 숫자는 여기서 그린다.
 ## LineEdit 라서 다트 포인터는 "입력칸"으로 보고 바로 동작한다(던지지 않는다).
-class LedEntry extends Control:
+class NumberEntry extends Control:
 	var bar: LevelBar
 	var _edit: LineEdit
 	var _hovered: bool = false
@@ -630,41 +459,17 @@ class LedEntry extends Control:
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)
 		var editing := _edit.has_focus()
-		if not Look.neon():
-			if editing:
-				Look.draw_number(self, rect, _edit.text, false, false, true)
-				draw_rect(Rect2(size.x - 12, (size.y - 26) * 0.5, 2.5, 26), Look.text_color("accent"))
-			elif bar.aim >= 0:
-				Look.draw_number(self, rect, bar.text_for(bar.cell_value(bar.aim)), false, true, false)
-			else:
-				Look.draw_number(self, rect, bar.text_for(bar.value), false, false, _hovered)
-			return
 		if editing:
-			Kit.draw_led_window(self, rect, _edit.text, bar.cells, 26.0)
+			Look.draw_number(self, rect, _edit.text, false, false, true)
+			draw_rect(Rect2(size.x - 12, (size.y - 26) * 0.5, 2.5, 26), Look.text_color("accent"))
 		elif bar.aim >= 0:
-			# 다트가 겨눈 칸의 값을 흐리게 미리 보인다.
-			Kit.draw_led_window(self, rect, "", bar.cells, 26.0)
-			var right := Vector2(rect.end.x - 10, (size.y - 26.0) * 0.5)
-			ScoreDisplay.draw_cells(self, bar.text_for(bar.cell_value(bar.aim)), right, 26.0, bar.cells, Color(LED, 0.45), Color(0, 0, 0, 0))
+			Look.draw_number(self, rect, bar.text_for(bar.cell_value(bar.aim)), false, true, false)
 		else:
-			Kit.draw_led_window(self, rect, bar.text_for(bar.value), bar.cells, 26.0)
-		if editing or _hovered:
-			var ring := StyleBoxFlat.new()
-			ring.draw_center = false
-			ring.border_color = LED if editing else Color(FACE_OFF, 0.9)
-			ring.set_border_width_all(2)
-			ring.set_corner_radius_all(7)
-			if editing:
-				ring.shadow_color = Color(LED, 0.35)
-				ring.shadow_size = 8
-			draw_style_box(ring, rect)
-		if editing:
-			# 숫자 창은 오른쪽 정렬이라 입력 줄은 마지막 숫자 바로 오른쪽.
-			draw_rect(Rect2(size.x - 8, (size.y - 28) * 0.5, 2.5, 28), FACE_ON)
+			Look.draw_number(self, rect, bar.text_for(bar.value), false, false, _hovered)
 
 
 ## 숫자 칸 고르기(값이 몇 개뿐인 숫자: 최대 인원 2~4 · 연습 상대 봇 0~3 · 취기 0~3).
-## LED 숫자 창을 한 칸씩 나눈 버튼 줄 — 고른 칸만 LED 가 켜지고 테두리에 불. unavailable 칸은 흐리게 잠근다.
+## 숫자 창을 한 칸씩 나눈 버튼 줄 — 고른 칸만 토마토색. unavailable 칸은 흐리게 잠근다.
 class NumberPick extends HBoxContainer:
 	var value: int
 	var locked: bool = false:
@@ -714,24 +519,8 @@ class NumberTile extends BaseButton:
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)
 		var on := owner_pick.value == number
-		if not Look.neon():
-			modulate.a = 0.45 if disabled else 1.0
-			Look.draw_number(self, rect, str(number), on, false, is_hovered() and not disabled)
-			return
-		Kit.draw_led_window(self, rect, "", 1, 26.0)
-		var digit := LED if on else (LED_OFF if disabled else TILE_DIGIT)
-		# 꺼진 8 자(유령)는 창이 이미 그렸다 → 같은 자리에 숫자만 얹는다.
-		ScoreDisplay.draw_cells(self, str(number), Vector2(rect.end.x - 10, (size.y - 26.0) * 0.5), 26.0, 1, digit, Color(0, 0, 0, 0))
-		if on or (is_hovered() and not disabled):
-			var ring := StyleBoxFlat.new()
-			ring.draw_center = false
-			ring.border_color = LED if on else Color(FACE_OFF, 0.9)
-			ring.set_border_width_all(2)
-			ring.set_corner_radius_all(7)
-			if on:
-				ring.shadow_color = Color(LED, 0.3)
-				ring.shadow_size = 6
-			draw_style_box(ring, rect)
+		modulate.a = 0.45 if disabled else 1.0
+		Look.draw_number(self, rect, str(number), on, false, is_hovered() and not disabled)
 
 
 ## 줄 이름 옆 "?" + 다트를 올리면 뜨는 설명 창(2026-12-14 사용자 "이름이 무슨 뜻인지 헷갈린다 → 물음표에 올리면 알려 주는 창").
@@ -810,28 +599,13 @@ class HelpMark extends Control:
 			return
 		_lit = on
 		if _label != null:
-			if Look.neon():
-				_label.add_theme_color_override("font_color", FACE_ON if on else ROW_TEXT)
-			else:
-				_label.add_theme_color_override("font_color", Look.text_color("accent") if on else Look.text_color("row"))
+			_label.add_theme_color_override("font_color", Look.text_color("accent") if on else Look.text_color("row"))
 		queue_redraw()
 
 	func _show_tip() -> void:
 		if _tip == null:
 			_tip = PanelContainer.new()
-			var glass := StyleBoxFlat.new()
-			glass.bg_color = Color("0a0806", 0.96)
-			glass.border_color = Color("54422e")
-			glass.set_border_width_all(2)
-			glass.set_corner_radius_all(8)
-			glass.shadow_color = Color(0, 0, 0, 0.5)
-			glass.shadow_size = 10
-			glass.shadow_offset = Vector2(0, 4)
-			glass.content_margin_left = 18
-			glass.content_margin_right = 18
-			glass.content_margin_top = 12
-			glass.content_margin_bottom = 14
-			_tip.add_theme_stylebox_override("panel", glass if Look.neon() else Look.tip_box())
+			_tip.add_theme_stylebox_override("panel", Look.tip_box())
 			_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_tip.z_index = 50
 			_tip.visible = false
@@ -843,15 +617,14 @@ class HelpMark extends Control:
 			var tip_lines: Array[Label] = []
 			for line in lines:
 				tip_lines.append(Kit.label(column, line, 20, ROW_TEXT))
-			if not Look.neon():
-				# 설명 창 바탕이 밝은 모양(스티커 종이)도 있어 글자 테두리 · 그림자를 걷고 창 색에 맞춘다.
-				var colors := Look.tip_colors()
-				var items: Array[Label] = [tip_title]
-				items.append_array(tip_lines)
-				for item: Label in items:
-					item.add_theme_constant_override("outline_size", 0)
-					item.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-					item.add_theme_color_override("font_color", colors[0] if item == tip_title else colors[1])
+			# 설명 창 바탕이 밝은 종이라 글자 테두리 · 그림자를 걷고 창 색에 맞춘다.
+			var colors := Look.tip_colors()
+			var items: Array[Label] = [tip_title]
+			items.append_array(tip_lines)
+			for item: Label in items:
+				item.add_theme_constant_override("outline_size", 0)
+				item.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+				item.add_theme_color_override("font_color", colors[0] if item == tip_title else colors[1])
 			_host.add_child(_tip)
 		if _tip.visible:
 			return
@@ -880,17 +653,7 @@ class HelpMark extends Control:
 	func _draw() -> void:
 		var lit := _lit
 		var c := size * 0.5
-		if not Look.neon():
-			Look.draw_help(self, c, RADIUS, lit)
-			return
-		if lit:
-			draw_texture_rect(Kit.glow_dot(), Rect2(c - Vector2.ONE * RADIUS * 2.4, Vector2.ONE * RADIUS * 4.8), false, Color(GLOW, 0.35))
-		draw_circle(c, RADIUS, Color(0, 0, 0, 0.35), true, -1, true)
-		draw_arc(c, RADIUS - 1.0, 0.0, TAU, 40, FACE_ON if lit else Color(MUTED, 0.9), 1.6, true)
-		var font: Font = Style.font("sign")
-		var font_size := 16
-		var text_size := font.get_string_size("?", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-		draw_string(font, c + Vector2(-text_size.x * 0.5, font.get_ascent(font_size) * 0.5 - 1.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, FACE_ON if lit else MUTED)
+		Look.draw_help(self, c, RADIUS, lit)
 
 
 ## 숫자 창만(토큰 수 같은 읽기 전용 값).
@@ -909,7 +672,7 @@ class LedReadout extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		Kit.draw_led_window(self, Rect2(0, (size.y - 44) * 0.5, size.x, 44), text, cells, 26.0)
+		Look.draw_number(self, Rect2(0, (size.y - 44) * 0.5, size.x, 44), text, false, false, false)
 
 
 ## 빨간 시소 스위치(켜짐 · 꺼짐). 다섯 장(rocker_0 꺼짐 ~ rocker_4 켜짐)을 넘겨 기울어지는 모습을 보인다.

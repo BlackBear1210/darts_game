@@ -61,7 +61,7 @@ const FONT_FILES := {
 	"sign": "res://art/fonts/DARTYSignGothic-ExtraBold.ttf",
 }
 ## [2026-12-11 섞은 안] "sign" = 간판 고딕: Noto Sans KR(SIL OFL 1.1)을 굵기 800 · KS X 1001 한글 2,350자로 줄인 파일.
-##   첫 화면 메뉴 · 설정 창 글자(ui/sign_parts.gd)만 쓴다. 3D 로 찍은 간판 낱말(art/ui/sign/)과 같은 글꼴이라 섞어 써도 이어진다.
+##   첫 화면 메뉴 · 설정 창 글자(ui/sign_parts.gd)만 쓴다. 3D 로 찍은 간판 낱말 그림은 2026-12-29 에 지웠다.
 ##   간판 글자처럼 살짝 기울이고(SIGN_SLANT) 조금 좁힌다(SIGN_CONDENSE). 고지 파일 = art/fonts/OFL_NotoSansKR.txt.
 const SIGN_SLANT: float = 0.08
 const SIGN_CONDENSE: float = 0.96
