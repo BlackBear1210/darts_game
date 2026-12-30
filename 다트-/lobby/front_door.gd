@@ -28,6 +28,8 @@ signal host_requested(settings: RoomSettings, player_name: String, password: Str
 signal join_requested(player_name: String, address: String, port: int, code: String, password: String)
 signal settings_requested
 signal login_requested
+## 접속을 기다리다가 뒤로 갔다.
+signal connect_cancelled
 
 const Style = preload("res://ui/lounge_style.gd")
 const Cursor = preload("res://ui/dart_cursor.gd")
@@ -58,6 +60,7 @@ const CONFIRM_X: float = 640.0
 ## 목표 · 시작 점수 막대 한 칸(설정 창 방장 탭도 같은 단위).
 const SCORE_STEP: int = 50
 const PUBLIC_NOTE := "주소와 포트를 아는 사람은 누구나 들어와요."
+const ONLINE_NOTE := "방을 만들면 나오는 초대 코드를 친구에게 알려 주세요."
 const PRIVATE_NOTE := "초대 코드가 있어야 들어와요. 비밀번호는 비워 둬도 돼요."
 
 var settings := RoomSettings.new()
@@ -66,6 +69,8 @@ const DEFAULT_PRESET: int = 1
 var player_name: String = "플레이어"
 var password: String = ""
 var port: int = 7000
+## 방 코드만으로 만나는 판(EOS). 주소 · 포트 줄을 숨긴다(app/main.gd 가 정한다).
+var online: bool = false
 var _backdrop: Control
 var _logo: Control
 ## 방 만들기 · 참가 화면 부품을 담는 판(화면 전체, 자리는 절대 좌표).
@@ -331,6 +336,8 @@ func close_page() -> bool:
 
 
 func show_home() -> void:
+	if online and is_instance_valid(_confirm) and _confirm.disabled:
+		connect_cancelled.emit()
 	_page = "home"
 	_clear()
 	# 알림 줄(연결 실패 등)은 메뉴 바로 아래 왼쪽.
@@ -457,8 +464,9 @@ func _create(solo: bool, reset: bool = true) -> void:
 	else:
 		_row(room, "최대 인원", Sign.NumberPick.new([2, 3, 4], settings.capacity, func(v: int) -> void: settings.capacity = v))
 		_privacy_rows(room)
-		_row(room, "접속 포트", Sign.Stepper.new(port, 1024, 65535, 1, func(v: float) -> void: port = int(v)))
-		_hint(room, "같은 와이파이나 LAN 에 있는 친구는 초대 코드만 있으면 들어와요.")
+		if not online:
+			_row(room, "접속 포트", Sign.Stepper.new(port, 1024, 65535, 1, func(v: float) -> void: port = int(v)))
+			_hint(room, "같은 와이파이나 LAN 에 있는 친구는 초대 코드만 있으면 들어와요.")
 	_page_bottom("enter", func() -> void:
 		settings.sanitize()
 		settings.apply_beta_lock()
@@ -482,7 +490,7 @@ func _privacy_rows(room: Control) -> void:
 
 
 func _show_privacy() -> void:
-	_privacy_note.text = PRIVATE_NOTE if settings.private_room else PUBLIC_NOTE
+	_privacy_note.text = PRIVATE_NOTE if settings.private_room else ONLINE_NOTE if online else PUBLIC_NOTE
 	_password_row.visible = settings.private_room
 
 
@@ -503,6 +511,9 @@ func _join() -> void:
 	_page = "join"
 	_clear("together")
 	var body := _column(0)
+	if online:
+		_join_online(body)
+		return
 	_code = Sign.field("", "DARTY-주소-포트-방코드", false, 560.0, 28)
 	_code.text_changed.connect(_parse_invite)
 	_row(body, "초대 코드", _code)
@@ -519,6 +530,18 @@ func _join() -> void:
 		var parts := _code.text.strip_edges().split("-")
 		var code: String = parts[-1] if parts.size() == 4 else _code.text.strip_edges()
 		join_requested.emit(player_name, _address.text, port, code, _join_password.text))
+
+
+## 인터넷 방 참가: 주소 · 포트 없이 초대 코드만 넣는다.
+func _join_online(body: Control) -> void:
+	_code = Sign.field("", "초대 코드", false, 560.0, 28)
+	_row(body, "초대 코드", _code)
+	_hint(body, "방장이 알려 준 초대 코드 여섯 글자를 넣으세요.")
+	_row(body, "플레이어 이름", _name_field())
+	_join_password = Sign.field("", "없으면 비워 두세요", true)
+	_row(body, "방 비밀번호", _join_password)
+	_page_bottom("join", func() -> void:
+		join_requested.emit(player_name, "", port, _code.text, _join_password.text))
 
 
 func _status_label(parent: Node) -> void:

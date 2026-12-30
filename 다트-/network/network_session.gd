@@ -35,7 +35,15 @@ var _registering: Dictionary = {}
 const VoiceChat = preload("res://network/voice_chat.gd")
 var voice: VoiceChat
 
-var _peer: ENetMultiplayerPeer
+## 인터넷 방(EOS). 플러그인과 키가 든 판에서만 만든다 — network/eos_room.gd.
+const EosRoom = preload("res://network/eos_room.gd")
+var _eos_room: EosRoom
+## 지금 방이 인터넷 방인지. 방 코드가 곧 초대 코드이고, 코드가 틀린 사람은 받지 않는다.
+var _online: bool = false
+## 그만둔 접속의 늦은 결과를 버리려고 접속할 때와 닫을 때마다 올린다.
+var _online_attempt: int = 0
+
+var _peer: MultiplayerPeer
 var _local_name: String = ""
 var _timeout: Timer
 var _departure_pending: bool = false
@@ -56,6 +64,11 @@ func _ready() -> void:
 	voice.name = "VoiceChat"
 	voice.session = self
 	add_child(voice)
+	if EosRoom.is_available():
+		_eos_room = EosRoom.new()
+		_eos_room.name = "EosRoom"
+		_eos_room.lost.connect(_close)
+		add_child(_eos_room)
 
 
 func is_host() -> bool:
@@ -87,7 +100,11 @@ func host_room(display_name: String, port: int = DEFAULT_PORT, options: RoomSett
 		message = "계정 모드는 전용 서버에 방 참가로 접속하세요."
 		changed.emit()
 		return
-	if _peer != null or not _validate_connection(display_name, port):
+	if _peer != null or is_connecting or not _validate_connection(display_name, port):
+		return
+	# 혼자 하는 방은 인터넷이 없어도 되게 이 PC 안에서만 연다.
+	if _eos_room != null and options != null and not options.solo:
+		_host_online(display_name, RoomSettings.from_snapshot(options.to_snapshot()), password)
 		return
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_server(port, 8)
@@ -95,14 +112,40 @@ func host_room(display_name: String, port: int = DEFAULT_PORT, options: RoomSett
 		message = "방 생성 실패: 포트가 사용 중인지 확인하세요. (%s)" % error_string(error)
 		changed.emit()
 		return
-	_peer = peer
 	multiplayer.multiplayer_peer = peer
+	room_port = port
+	_open_room(peer, display_name, options, password, Crypto.new().generate_random_bytes(4).hex_encode().to_upper())
+
+
+func _host_online(display_name: String, options: RoomSettings, password: String) -> void:
+	var attempt: int = _begin_online("방을 만드는 중입니다...")
+	var code: String = EosRoom.make_code()
+	var error: String = await _eos_room.host(code)
+	if attempt != _online_attempt:
+		return
+	if not error.is_empty():
+		_close(error)
+		return
+	is_connecting = false
+	_open_room(multiplayer.multiplayer_peer, display_name, options, password, code)
+
+
+func _begin_online(text: String) -> int:
+	_online = true
+	_online_attempt += 1
+	is_connecting = true
+	message = text
+	changed.emit()
+	return _online_attempt
+
+
+func _open_room(peer: MultiplayerPeer, display_name: String, options: RoomSettings, password: String, code: String) -> void:
+	_peer = peer
 	local_peer_id = HOST_ID
 	room = RoomState.new()
 	if options != null:
 		room.settings = RoomSettings.from_snapshot(options.to_snapshot())
-	room_port = port
-	room.room_code = Crypto.new().generate_random_bytes(4).hex_encode().to_upper()
+	room.room_code = code
 	_password_verifier = password.sha256_text() if not password.is_empty() else ""
 	room.has_password = not _password_verifier.is_empty()
 	room.add_player(HOST_ID, _clean_name(display_name))
@@ -112,7 +155,10 @@ func host_room(display_name: String, port: int = DEFAULT_PORT, options: RoomSett
 
 
 func join_room(display_name: String, address: String, port: int = DEFAULT_PORT, code: String = "", password: String = "") -> void:
-	if _peer != null or not _validate_connection(display_name, port):
+	if _peer != null or is_connecting or not _validate_connection(display_name, port):
+		return
+	if is_online_build() and address.strip_edges().is_empty():
+		_join_online(display_name, code, password)
 		return
 	if address.strip_edges().is_empty():
 		message = "접속할 방장의 IP 주소를 입력하세요."
@@ -133,6 +179,21 @@ func join_room(display_name: String, address: String, port: int = DEFAULT_PORT, 
 	message = "방에 접속하는 중입니다..."
 	_timeout.start(CONNECTION_TIMEOUT)
 	changed.emit()
+
+
+func _join_online(display_name: String, code: String, password: String) -> void:
+	_join_code = code.strip_edges().to_upper()
+	_join_password = password
+	_local_name = _clean_name(display_name)
+	var attempt: int = _begin_online("방을 찾는 중입니다...")
+	var error: String = await _eos_room.join(_join_code)
+	if attempt == _online_attempt and not error.is_empty():
+		_close(error)
+
+
+## 방 만들기 · 참가 화면이 방 코드만 쓰는 판인지.
+func is_online_build() -> bool:
+	return _eos_room != null and backend == null
 
 
 func leave_room() -> void:
@@ -228,6 +289,10 @@ func _clean_name(display_name: String) -> String:
 
 func _on_connected_to_server() -> void:
 	local_peer_id = multiplayer.get_unique_id()
+	if _online:
+		# 인터넷 방은 연결된 다음에야 접속 상대가 생긴다. 여기서부터 등록을 기다리는 시간을 잰다.
+		_peer = multiplayer.multiplayer_peer
+		_timeout.start(CONNECTION_TIMEOUT)
 	_request_challenge.rpc_id(HOST_ID)
 
 
@@ -242,7 +307,7 @@ func _register_player(display_name: String, session_token: String = "", code: St
 	if room.settings.solo:
 		_reject_join.rpc_id(sender, "싱글 연습방에는 참가할 수 없습니다.")
 		return
-	if room.settings.private_room and code != room.room_code:
+	if (room.settings.private_room or _online) and code != room.room_code:
 		_reject_join.rpc_id(sender, "초대 코드가 일치하지 않습니다.")
 		return
 	if not code.is_empty() and code != room.room_code:
@@ -378,6 +443,9 @@ func _refresh_after_departures() -> void:
 
 
 func _on_connection_failed() -> void:
+	# 인터넷 방은 _join_online 이 까닭과 함께 닫는다.
+	if _online:
+		return
 	_close("접속 실패: 주소·포트·방 상태를 확인하세요. 방이 가득 찼거나 시작 중일 수 있습니다.")
 
 
@@ -396,6 +464,10 @@ func _on_timeout() -> void:
 
 func _close(reason: String) -> void:
 	_timeout.stop()
+	if _online:
+		_online = false
+		_online_attempt += 1
+		_eos_room.leave()
 	if _peer != null:
 		_peer.close()
 	_peer = null
@@ -456,7 +528,9 @@ func receive_lounge_state(data: Dictionary) -> void:
 	game_event.emit("lounge", data)
 
 
-@rpc("any_peer", "call_remote", "unreliable_ordered", 1)
+## unreliable_ordered 를 쓰지 않는다: 인터넷 방(EOS)과 스팀에서는 reliable 로 바뀌어, 하나를 놓치면 뒤가 모두 기다린다.
+## 늦게 온 옛 신호는 받는 쪽이 순번(sequence)으로 버린다(game/game.gd).
+@rpc("any_peer", "call_remote", "unreliable", 1)
 func request_movement(match_id: int, sequence: int, controls: Dictionary) -> void:
 	if is_host():
 		movement_input.emit(multiplayer.get_remote_sender_id(), match_id, sequence, controls)
@@ -465,7 +539,7 @@ func request_movement(match_id: int, sequence: int, controls: Dictionary) -> voi
 ## [2026-12-04 렉·핑] 몸 스냅샷(초당 20번 · 모든 사람)은 숫자 배열로 묶어 보낸다(pack_motions/unpack_motions).
 ## 사전(키 이름 문자열 9개)으로 보내면 사람 한 명에 약 234바이트 → 숫자만 보내면 48바이트(4명 936 → 약 220바이트).
 ## 받는 쪽은 예전과 같은 사전 배열을 movement_snapshot 으로 받는다(GameView._receive_motion 그대로).
-@rpc("authority", "call_remote", "unreliable_ordered", 2)
+@rpc("authority", "call_remote", "unreliable", 2)
 func receive_movement(match_id: int, sequence: int, ids: PackedInt32Array, values: PackedFloat32Array) -> void:
 	movement_snapshot.emit(match_id, sequence, unpack_motions(ids, values))
 
@@ -523,6 +597,8 @@ func _receive_challenge(nonce: String) -> void:
 	_join_password = ""
 
 func invitation() -> String:
+	if _online:
+		return room.room_code
 	var address: String = "127.0.0.1"
 	for candidate in IP.get_local_addresses():
 		if candidate.begins_with("192.168.") or candidate.begins_with("10.") or candidate.begins_with("172."):

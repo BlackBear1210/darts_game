@@ -179,7 +179,8 @@ func push_to_talk_held() -> bool:
 
 
 ## 방장: 손님이 보낸 목소리. 방 명단·크기·속도를 확인하고 나머지 사람에게 전달한다.
-@rpc("any_peer", "call_remote", "unreliable_ordered", 3)
+## 순서를 지키는 unreliable_ordered 는 인터넷 방(EOS)에서 reliable 로 바뀌어 목소리가 밀린다 → unreliable 로 보낸다.
+@rpc("any_peer", "call_remote", "unreliable", 3)
 func _voice_up(data: PackedByteArray) -> void:
 	if session == null or not session.is_host():
 		return
@@ -204,7 +205,7 @@ func _relay(sender: int, data: PackedByteArray) -> void:
 			_voice_down.rpc_id(player.peer_id, sender, data)
 
 
-@rpc("authority", "call_remote", "unreliable_ordered", 3)
+@rpc("authority", "call_remote", "unreliable", 3)
 func _voice_down(speaker: int, data: PackedByteArray) -> void:
 	if data.size() <= MAX_PACKET_BYTES and session != null and session.room.find_player(speaker) != null:
 		_play(speaker, data)

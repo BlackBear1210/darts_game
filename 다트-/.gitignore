@@ -8,3 +8,6 @@
 
 # 스토브 게임 번호와 키. 저장소가 공개라서 올리지 않는다
 /app/stove_keys.cfg
+
+# 에픽 연결(EOS) 키. 내보낼 때 eos_test/export_game.py 가 복사본에만 넣는다
+/app/eos_keys.cfg

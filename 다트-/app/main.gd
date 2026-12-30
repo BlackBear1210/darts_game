@@ -58,6 +58,7 @@ func _ready() -> void:
 	PlayerWallet.load_saved(Preferences.look)
 	front = FrontDoor.new()
 	front.name = "FrontDoor"
+	front.online = session.is_online_build()
 	add_child(front)
 	# 경기 모델 미리 읽기는 타이틀 뒤 펍 파일을 다 읽은 다음에 시작한다(같이 읽으면 펍이 2초 넘게 늦게 뜬다).
 	var backdrop: Node = front.get("_backdrop")
@@ -69,6 +70,7 @@ func _ready() -> void:
 		session.host_room(player_name, port, options, password))
 	front.join_requested.connect(func(player_name: String, address: String, port: int, code: String, password: String) -> void:
 		session.join_room(player_name, address, port, code, password))
+	front.connect_cancelled.connect(session.leave_room)
 	front.settings_requested.connect(open_settings)
 	front.login_requested.connect(func() -> void:
 		if _backend == null: front.show_status("로그인은 추후 계정 서비스 연결 후 사용할 수 있습니다. 지금은 게스트로 플레이하세요.")

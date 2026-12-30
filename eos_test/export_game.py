@@ -1,0 +1,73 @@
+"""인터넷 방(EOS)이 든 게임을 내보낸다. 결과 = eos_test/build/game/
+
+게임 폴더에는 플러그인을 넣지 않는다. 복사본(eos_test/build/project)에만 플러그인 · 키를 넣고 거기서 내보낸다.
+그래서 플러그인이 없는 팀원의 게임 폴더는 전과 똑같이 열린다.
+"""
+
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+PLUGIN = "addons/epic-online-services-godot"
+KEYS = ROOT / "build/eos_keys.cfg"
+PRESET = "Windows Client"
+SKIPPED = ["output", "docs", "작업기록", "backend", "__pycache__"]
+
+
+def section(text, name):
+    found = re.search(rf"^\[{name}\]\n.*?(?=^\[|\Z)", text, re.M | re.S)
+    return found.group(0) if found else sys.exit(f"[{name}] 칸을 찾지 못했습니다.")
+
+
+def prepare(game, copy):
+    """게임을 복사하고(바뀐 파일만) 플러그인과 키를 넣는다."""
+    copy.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(["robocopy", game, copy, "/MIR", "/MT:8", "/XD", *[game / name for name in SKIPPED], copy / "addons",
+                             "/NFL", "/NDL", "/NJH", "/NJS", "/NP"])
+    if result.returncode >= 8:
+        sys.exit("게임 폴더를 복사하지 못했습니다.")
+    shutil.copytree(ROOT / PLUGIN, copy / PLUGIN, dirs_exist_ok=True)
+    shutil.copy2(KEYS, copy / "app/eos_keys.cfg")
+    ours = (ROOT / "project.godot").read_text(encoding="utf-8")
+    project = (game / "project.godot").read_text(encoding="utf-8")
+    if "[autoload]" in project or "[editor_plugins]" in project:
+        sys.exit("게임의 project.godot 에 자동 실행이 생겼습니다. 이 스크립트에서 합치는 법을 고쳐야 합니다.")
+    extra = "\n".join(section(ours, name) for name in ["autoload", "editor_plugins", "eosg"])
+    (copy / "project.godot").write_text(project.rstrip() + "\n\n" + extra, encoding="utf-8", newline="\n")
+    presets = (game / "export_presets.cfg").read_text(encoding="utf-8")
+    (copy / "export_presets.cfg").write_text(
+        presets.replace('include_filter="', 'include_filter="app/eos_keys.cfg,'), encoding="utf-8", newline="\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--godot", type=Path, required=True)
+    parser.add_argument("--prepare-only", action="store_true", help="복사본만 만든다(시험용)")
+    args = parser.parse_args()
+    game = next(ROOT.parent.glob("*/network/eos_room.gd")).parents[1]
+    missing = [str(path) for path in [ROOT / PLUGIN / "plugin.cfg", KEYS] if not path.is_file()]
+    if missing:
+        sys.exit("없는 파일이 있습니다. 사용법.md 를 봐 주세요.\n" + "\n".join(missing))
+    copy = ROOT / "build/project"
+    prepare(game, copy)
+    # 플러그인의 스크립트 이름과 DLL 을 Godot 이 먼저 알아야 내보낸 게임에서 찾는다.
+    subprocess.run([args.godot, "--headless", "--path", copy, "--import"], check=True)
+    if args.prepare_only:
+        return
+    output = ROOT / "build/game"
+    output.mkdir(exist_ok=True)
+    exe = output / "DARTY.exe"
+    # 내보내기가 실패했을 때 예전 exe 를 새 것으로 착각하지 않게 먼저 지운다.
+    exe.unlink(missing_ok=True)
+    subprocess.run([args.godot, "--headless", "--path", copy, "--export-release", PRESET, exe], check=True)
+    if not exe.is_file():
+        sys.exit("내보내지 못했습니다. Godot 4.8 내보내기 템플릿이 있는지 확인해 주세요.")
+    print(f"PASS: {output}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+.godot/
+build/
+# 저장소가 공개라서 키와 에픽 SDK 파일은 올리지 않는다. 받는 법은 사용법.md 에 있다.
+eos_keys.cfg
+addons/
