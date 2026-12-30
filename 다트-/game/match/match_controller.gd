@@ -1002,6 +1002,7 @@ func _land_punish_dart() -> void:
 
 ## 라운드 사이 테이블 집합. 지난 라운드의 슬로우는 여기서 풀어, 자리로 걸어올 때는 정상 속도다.
 func _begin_table() -> void:
+	if cards != null: cards.end_round()
 	_pending_hit.clear()
 	for player in state.players:
 		player.speed_scale = 1.0
@@ -1071,6 +1072,7 @@ func sync_roster(room: RoomState) -> void:
 		return
 	if state.players.size() < (1 if room_settings.solo else RoomState.MIN_PLAYERS):
 		state.turn_index = 0
+		if cards != null: cards.end_round()
 		notice = "참가자가 2명 미만이어서 경기를 종료했습니다."
 		_pending_hit.clear()
 		_set_phase(MatchState.Phase.FINISHED, 0)
@@ -1107,6 +1109,7 @@ func sync_roster(room: RoomState) -> void:
 		if was_last:
 			state.turn_index = 0
 			if state.round_number >= config.rounds:
+				if cards != null: cards.end_round()
 				_pending_hit.clear()
 				_set_phase(MatchState.Phase.FINISHED, 0)
 				return

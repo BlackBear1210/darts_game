@@ -28,6 +28,7 @@ func _init(controller: MatchController) -> void:
 ## 경기가 끝났다. reached = 누가 목표 점수나 0 에 닿아서 끝났는가(MatchController._land_dart).
 func begin(reached: bool) -> void:
 	var state: MatchState = _match.state
+	if _match.cards != null: _match.cards.end_round()
 	var result: Dictionary = Rules.outcome(state.ranking(), _match.room_settings.win_mode != 0, reached)
 	var losers: Array[int] = result.losers
 	if not _match.room_settings.punishment or losers.is_empty():

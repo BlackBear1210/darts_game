@@ -27,6 +27,7 @@ func _run() -> void:
 	await _left_right_click()
 	await _dart_or_card()
 	await _waiting_target()
+	_at_once()
 	await _board_cards()
 	await _special_targets()
 	await _thrown_card_pushes()
@@ -168,6 +169,46 @@ func _waiting_target() -> void:
 	cards.actions.timer_cuts.append(other)
 	cards.begin_round()
 	assert((state.find_player(other).card_effects.effect_icons as Array).is_empty() and not cards.rules.seats[seat].extra_turn and cards.actions.timer_cuts.is_empty(), "새 라운드에 초기화")
+
+
+## [2026-12-31 사용자 결정] 화면 · 조작 방해 카드 10장은 기다리는 사람 · 이미 던진 사람에게도 바로 켜진다.
+func _at_once() -> void:
+	var clean: Dictionary = {}
+	var other: int = _waiting(0)
+	var target: MatchPlayer = state.find_player(other)
+	var seat: int = cards.peers.find(other)
+	var source: int = cards.peers.find(1)
+	assert(Catalog.AT_ONCE_EFFECTS.size() == 10)
+	for id: String in Catalog.AT_ONCE_EFFECTS:
+		var type: int = Catalog.type_of(id)
+		assert(type >= 0 and Catalog.starts_at_once(type), "목록의 이름이 카드에 있다: " + id)
+		for thrown: bool in [false, true]:
+			cards.developer_clear_effects()
+			# 순서: 나 → other. thrown 이면 other 가 먼저 던지고 지금은 내 차례다.
+			state.players.sort_custom(func(a: MatchPlayer, _b: MatchPlayer) -> bool: return a == (target if thrown else me))
+			cards.reorder()
+			state.turn_index = state.players.find(me)
+			cards.begin_dart_turn()
+			clean = cards.rules.dart_modifiers(seat)
+			assert(hud.start_note(state, type, other, 1) == "지금 바로 시작", id)
+			assert(cards.developer_play(1, type, other).is_empty(), "쓸 수 있다: " + id)
+			assert(cards.rules.dart_modifiers(seat) != clean, "바로 켜진다: %s 이미 던짐=%s" % [id, thrown])
+			assert(cards.rules.dart_modifiers(source) == clean, "쓴 사람에게는 안 걸린다: " + id)
+			cards.end_dart_turn()
+			assert(cards.rules.dart_modifiers(seat) != clean, "남의 차례가 끝나도 이어진다: " + id)
+			if thrown:
+				cards.end_round()
+			else:
+				# 차례 바꾸기로 차례가 미뤄져도 끊기지 않는다.
+				state.turn_index = state.players.find(target)
+				cards.begin_dart_turn()
+				cards.rules.pause_turn(seat)
+				assert(cards.rules.dart_modifiers(seat) != clean, "내 차례에도 걸려 있다: " + id)
+				cards.end_dart_turn()
+			assert(cards.rules.dart_modifiers(seat) == clean, "차례 끝 · 라운드 끝에 풀린다: %s 이미 던짐=%s" % [id, thrown])
+	cards.developer_clear_effects()
+	state.players.sort_custom(func(a: MatchPlayer, b: MatchPlayer) -> bool: return a.seat < b.seat)
+	cards.reorder()
 
 
 func _board_cards() -> void:

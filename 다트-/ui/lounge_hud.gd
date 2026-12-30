@@ -727,7 +727,7 @@ static func start_note(state: MatchState, type: int, target: int, me: int) -> St
 	var waits: bool = int(Catalog.card(type).timing) in [Catalog.Timing.TURN, Catalog.Timing.NEXT_DART] or str(Catalog.card(type).effect) == "retry"
 	if who == null or not waits or Catalog.reach(type) in [Catalog.Reach.BOARD, Catalog.Reach.NONE]: return ""
 	var order: int = state.players.find(who)
-	if order == state.turn_index: return "지금 바로 시작"
+	if order == state.turn_index or Catalog.starts_at_once(type): return "지금 바로 시작"
 	var name: String = "나" if target == me else who.display_name
 	if order < state.turn_index: return "%s 이번 라운드에 이미 던졌어요 · 효과 없음" % ("나는" if target == me else name + " ·")
 	return "내 차례에 시작" if target == me else "%s 차례에 시작" % name

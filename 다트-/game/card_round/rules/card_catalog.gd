@@ -11,6 +11,10 @@ enum Target { SELF, OPPONENT, ALL, CASTER, PICK }
 enum Reach { BOARD, NONE, OTHERS, ANYONE }
 const NO_TARGET_EFFECTS: Array[String] = ["nullify", "hand_shuffle", "all_dizzy", "random_card", "mine"]
 const NOT_ON_SELF_EFFECTS: Array[String] = ["bind", "tackle", "pull", "pickpocket", "steal", "half", "card_throw"]
+## [2026-12-31 사용자 결정] "차례 동안" 카드 가운데 화면과 조작을 방해하는 것은 기다리는 사람에게 써도 바로 켜진다(starts_at_once).
+## 받은 사람의 차례가 끝날 때까지, 이미 던진 사람이면 라운드가 끝날 때까지 간다. 예전에는 차례가 와야 켜져 카드가 안 먹힌 것처럼 보였다.
+## 바람 · 강제 발사(다트를 던질 때만 뜻이 있다)와 정전(모두의 화면이 어두워진다)은 그대로 차례에 켜진다.
+const AT_ONCE_EFFECTS: Array[String] = ["drowsy", "dizzy", "reverse", "hiccup", "outbody", "telescope", "oneshot", "caffeine", "dpi_boost", "flyers"]
 ## 언제까지 걸리는가: 다음 다트 한 발 / 대상의 차례 하나 동안 / 이번 라운드 / 쓰는 순간 한 번(INSTANT, 2026-11-21).
 enum Timing { NEXT_DART, TURN, ROUND, INSTANT }
 ## 졸림의 발사 오차. 과녁 반지름 기준 각 축 최대값(F5 경기·F6 시연 공용).
@@ -67,7 +71,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "drowsy", "name": "졸림", "category": CardHandRules.Category.PHYSICAL,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "drowsy", "weight": 1.5,
 		"art": "res://art/cards/card_drowsy.webp", "big": "Zz",
-		"text": "차례 동안 눈꺼풀이 자꾸 감기고 조준이 흔들려요. 한 번은 완전히 감기고, 한 번은 틈을 남기고 감겨요."},
+		"text": "받는 즉시 차례가 끝날 때까지 눈꺼풀이 자꾸 감기고 조준이 흔들려요. 한 번은 완전히 감기고, 한 번은 틈을 남기고 감겨요."},
 	{"id": "wind", "name": "바람", "category": CardHandRules.Category.PHYSICAL,
 		"target": Target.OPPONENT, "timing": Timing.TURN, "effect": "wind", "push": 0.32, "weight": 1.0,
 		"art": "res://art/cards/card_wind.webp", "big": "바람", "text": "차례 동안 다트가 무작위로 정해진 좌우 한쪽으로 밀려요."},
@@ -88,7 +92,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "score_lock", "name": "점수 고정", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.ROUND, "effect": "lock_scores", "weight": 1.0, "art": "res://art/cards/card_score_lock.webp", "big": "고정", "text": "무작위 5~20구역을 1~10점 중 하나로 고정해요. 이번 라운드까지 유지돼요."},
 	{"id": "sector_block", "name": "봉쇄 구역", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "block_sector", "weight": 1.0, "art": "res://art/cards/card_sector_block.webp", "big": "봉쇄", "text": "선택한 숫자 구역 전체가 0점이 돼요.", "choice": "sector"},
 	{"id": "board_ink", "name": "먹물 얼룩", "category": CardHandRules.Category.BOARD, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "ink_board", "weight": 1.0, "art": "res://art/cards/card_board_ink.webp", "big": "먹물", "text": "무작위 숫자를 먹물로 가려요. 실제 점수는 그대로예요."},
-	{"id": "dizzy", "name": "어지러움", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "dizzy", "weight": 1.0, "art": "res://art/cards/card_dizzy.webp", "big": "빙글", "text": "차례 동안 화면이 크게 기울고 흔들려요."},
+	{"id": "dizzy", "name": "어지러움", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "dizzy", "weight": 1.0, "art": "res://art/cards/card_dizzy.webp", "big": "빙글", "text": "받는 즉시 차례가 끝날 때까지 화면이 크게 기울고 흔들려요."},
 	{"id": "reverse", "name": "조작 반전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "reverse", "weight": 1.0, "art": "res://art/cards/card_reverse.webp", "big": "반전", "text": "좌우·상하·전체 중 무작위로 조준 조작이 반대로 바뀌어요."},
 	{"id": "precision", "name": "정밀 조정", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "precision", "weight": 1.0, "art": "res://art/cards/card_precision.webp", "big": "±5", "text": "던지기 전에 +5 또는 −5를 골라요.", "choice": "adjust"},
 	{"id": "sector_bid", "name": "구역 지목", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "sector_bid", "weight": 1.0, "art": "res://art/cards/card_sector_bid.webp", "big": "지목", "text": "쓰는 순간 무작위 숫자 구역 하나가 지목돼요(과녁에 표시). 맞히면 +15점, 못 맞히면 그 구역 싱글 점수만큼 깎여요."},
@@ -123,10 +127,10 @@ const CARDS: Array[Dictionary] = [
 	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "겨눈 사람에게 낚싯대를 휘둘러 내 앞으로 끌어당겨요. 앉아 있으면 일어나서 끌려와요."},
 	{"id": "body_size", "name": "키 변화", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "body_size", "mod": "body_scale", "values": [1.5, 0.5], "value_names": ["거인", "꼬마"], "live": true, "weight": 1.0, "art": "res://art/cards/card_body_size.webp", "big": "키", "text": "이번 라운드 동안 키가 무작위로 커지거나 작아져요(눈높이도 바뀌어요)."},
 	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "받은 사람의 차례 동안 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."},
-	{"id": "hiccup", "name": "딸꾹질", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hiccup", "mod": "hiccup", "live": true, "weight": 1.0, "art": "res://art/cards/card_hiccup.webp", "big": "딸꾹", "text": "차례 동안 딸꾹질로 조준이 위로 툭 튀어요. 박자대로 튀다가 가끔 한 박 빠르거나 느리게 튀어요."},
-	{"id": "outbody", "name": "유체이탈", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "outbody", "mod": "outbody", "live": true, "weight": 1.0, "art": "res://art/cards/card_outbody.webp", "big": "유체", "text": "차례 동안 화면이 내 몸 뒤 위쪽(3인칭)에서 보여요. 조준점은 그대로 화면 가운데예요."},
-	{"id": "telescope", "name": "망원경", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "telescope", "mod": "telescope", "live": true, "weight": 1.0, "art": "res://art/cards/card_telescope.webp", "big": "망원", "text": "차례 동안 크게 확대된 동그란 망원경 화면으로만 봐요. 시야가 천천히 흔들려요."},
-	{"id": "oneshot", "name": "원샷", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "oneshot", "mod": "oneshot", "live": true, "weight": 1.0, "art": "res://art/cards/card_oneshot.webp", "big": "원샷", "text": "독한 술을 원샷한 것처럼 차례 동안 화면이 크게 출렁여요."},
+	{"id": "hiccup", "name": "딸꾹질", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hiccup", "mod": "hiccup", "live": true, "weight": 1.0, "art": "res://art/cards/card_hiccup.webp", "big": "딸꾹", "text": "받는 즉시 차례가 끝날 때까지 딸꾹질로 조준이 위로 툭 튀어요. 박자대로 튀다가 가끔 한 박 빠르거나 느리게 튀어요."},
+	{"id": "outbody", "name": "유체이탈", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "outbody", "mod": "outbody", "live": true, "weight": 1.0, "art": "res://art/cards/card_outbody.webp", "big": "유체", "text": "받는 즉시 차례가 끝날 때까지 화면이 내 몸 뒤 위쪽(3인칭)에서 보여요. 조준점은 그대로 화면 가운데예요."},
+	{"id": "telescope", "name": "망원경", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "telescope", "mod": "telescope", "live": true, "weight": 1.0, "art": "res://art/cards/card_telescope.webp", "big": "망원", "text": "받는 즉시 차례가 끝날 때까지 크게 확대된 동그란 망원경 화면으로만 봐요. 시야가 천천히 흔들려요."},
+	{"id": "oneshot", "name": "원샷", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "oneshot", "mod": "oneshot", "live": true, "weight": 1.0, "art": "res://art/cards/card_oneshot.webp", "big": "원샷", "text": "독한 술을 원샷한 것처럼 받는 즉시 차례가 끝날 때까지 화면이 크게 출렁여요."},
 	# 특수
 	{"id": "swap_turn", "name": "차례 바꾸기", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "swap_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_swap_turn.webp", "big": "교대", "text": "아직 안 던진 사람을 겨누면 나와 차례를 바꿔요. 나에게 쓰면 지금 던지는 사람과(내 차례면 다음 사람과) 바꿔요."},
 	{"id": "skip_turn", "name": "점프", "category": CardHandRules.Category.SPECIAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "skip_turn", "live": true, "weight": 1.0, "art": "res://art/cards/card_skip_turn.webp", "big": "점프", "text": "겨눈 사람의 다음 차례를 한 번 건너뛰어요(UNO 점프)."},
@@ -143,8 +147,8 @@ const CARDS: Array[Dictionary] = [
 	# [2026-12-19 사용자 "추가할 카드" 4장] 받은 사람의 차례 동안 간다.
 	#   수전증 = 조준점이 매 프레임 흔들린다(CardScreenEffects.aim_shake) · 민감도 = 마우스 5배(GameView) ·
 	#   강제 발사 = 다트마다 3초 안에 안 던지면 손에서 터져 0점(MatchController._tick_fuse) · 전단지 = 닫아야 사라지는 창(ui/flyer_popups.gd).
-	{"id": "caffeine", "name": "수전증 유발", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "caffeine", "mod": "caffeine", "live": true, "weight": 1.0, "art": "res://art/cards/card_caffeine.webp", "big": "덜덜", "text": "차례 동안 커피를 너무 마신 것처럼 조준점이 부들부들 떨려요. 마우스를 가만히 두어도 멈추지 않아요."},
-	{"id": "dpi_boost", "name": "민감도 500%", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "dpi_boost", "mod": "mouse_scale", "value": 5.0, "live": true, "weight": 1.0, "art": "res://art/cards/card_dpi_boost.webp", "big": "×5", "text": "차례 동안 마우스 감도가 5배가 돼요. 살짝만 움직여도 조준점이 휙 날아가요."},
+	{"id": "caffeine", "name": "수전증 유발", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "caffeine", "mod": "caffeine", "live": true, "weight": 1.0, "art": "res://art/cards/card_caffeine.webp", "big": "덜덜", "text": "받는 즉시 차례가 끝날 때까지 커피를 너무 마신 것처럼 조준점이 부들부들 떨려요. 마우스를 가만히 두어도 멈추지 않아요."},
+	{"id": "dpi_boost", "name": "민감도 500%", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "dpi_boost", "mod": "mouse_scale", "value": 5.0, "live": true, "weight": 1.0, "art": "res://art/cards/card_dpi_boost.webp", "big": "×5", "text": "받는 즉시 차례가 끝날 때까지 마우스 감도가 5배가 돼요. 살짝만 움직여도 조준점이 휙 날아가요."},
 	{"id": "hot_potato", "name": "강제 발사 타이머", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hot_potato", "mod": "hot_potato", "live": true, "weight": 1.0, "art": "res://art/cards/card_hot_potato.webp", "big": "3초", "text": "차례 동안 다트마다 불붙은 다이너마이트가 달려요. 3초 안에 안 던지면 손에서 터져 그 다트는 0점이에요."},
 	{"id": "flyers", "name": "전단지 도배", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "flyers", "mod": "flyers", "live": true, "weight": 1.0, "art": "res://art/cards/card_flyers.webp", "big": "도배", "text": "화면에 전단지 6장이 붙어 과녁을 가려요. X 를 하나씩 눌러 떼거나 끌어서 치워야 해요."},
 ]
@@ -177,6 +181,11 @@ const SHORT_TEXTS: Dictionary = {
 ## 카드 종류 번호 → 카드 정보(이름·분류·대상·시점·효과값).
 static func card(type: int) -> Dictionary:
 	return CARDS[type]
+
+
+## 기다리는 사람이나 이미 던진 사람에게 써도 바로 켜지는가(AT_ONCE_EFFECTS).
+static func starts_at_once(type: int) -> bool:
+	return str(CARDS[type].effect) in AT_ONCE_EFFECTS
 
 
 ## 카드 설명판의 한 줄 효과(SHORT_TEXTS). 없으면 빈 글자.

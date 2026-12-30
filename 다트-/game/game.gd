@@ -725,7 +725,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var actor: PlayerView = actors.get(controller.local_peer_id)
 		var axes: Vector2 = actor.identity.card_effects.get("reverse_axes", Vector2.ONE) if actor != null else Vector2.ONE
 		if _screen_fx != null: axes *= _screen_fx.mouse_factor
-		# 민감도 500% 카드: 그 차례 동안 마우스가 5배로 움직인다.
+		# 민감도 500% 카드: 걸려 있는 동안 마우스가 5배로 움직인다.
 		if actor != null: axes *= float(actor.identity.card_effects.get("mouse_scale", 1.0))
 		_yaw -= event.relative.x * MOUSE_SENSITIVITY * Preferences.sensitivity * axes.x
 		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENSITIVITY * Preferences.sensitivity * axes.y, -1.25, 1.25)
@@ -1398,10 +1398,10 @@ func _process(delta: float) -> void:
 	if _card_screen != null:
 		_card_screen.apply(camera, local, state.active_player(), delta)
 		# 수전증: 조준점이 화면 가운데에서 벗어난다(조준 · 구역 고르기 · 조준점 그림이 같이 움직인다).
-		throw_input.jitter = _card_screen.aim_shake if own_turn else Vector2.ZERO
+		throw_input.jitter = _card_screen.aim_shake
 		DartDress.fuse = controller.fuse_left()
 		fuse_count.show_left(DartDress.fuse if own_turn and not local.fallen else -1.0)
-		flyers.watch(own_turn and bool(local.identity.card_effects.get("flyers", false)), state.turn_id)
+		flyers.watch(bool(local.identity.card_effects.get("flyers", false)), wardrobe_open())
 	if light_dial != null:
 		light_dial.tick(_card_screen != null and _card_screen.holds_lights())
 	if _wind_streaks != null:

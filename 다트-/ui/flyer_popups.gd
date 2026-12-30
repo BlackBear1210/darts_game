@@ -2,7 +2,8 @@ extends CanvasLayer
 ## 전단지 도배 카드(2026-12-19 사용자 "상대방 화면에 펍 메뉴판, 맥주 광고 팝업창 5~6개 … 일일이 X 를 눌러 닫아야 다트보드가 보입니다").
 ## 걸린 사람의 화면에만 전단지 6장이 철썩철썩 붙는다. X 를 누르면 떨어지고, 종이를 끌면 옮겨진다.
 ##
-##   GameView 가 매 프레임 watch(걸렸는가, 차례 번호)를 부른다. 걸리면 붙고, 풀리면(무효 · 차례 끝) 다 떨어진다.
+##   GameView 가 매 프레임 watch(걸렸는가, 꾸미기 방인가)를 부른다. 걸리면 붙고, 풀리면(무효 · 차례 끝) 다 떨어진다.
+##   [2026-12-31] 기다리는 동안에도 바로 붙는다. 카드 한 장에 한 번만 붙는다 — 기다리며 다 떼었으면 내 차례에 다시 붙지 않는다.
 ##   붙는 순간 마우스가 풀린다. 다 떼면 시점으로 돌아간다. 빈 곳을 누르면 남겨 둔 채 조준할 수 있고, Esc 로 다시 마우스를 꺼낸다(grab_back).
 ## 그림은 종이와 글자를 코드로 그리고, 맥주와 망원경은 팀 카드 그림(art/cards)의 가운데 동그라미를 빌린다.
 
@@ -35,7 +36,6 @@ const APART: float = 0.24
 const TILT: float = 17.0
 
 var _root: Control
-var _turn: int = -1
 var _on: bool = false
 var _random := RandomNumberGenerator.new()
 
@@ -51,10 +51,12 @@ func _ready() -> void:
 	add_child(_root)
 
 
-## 매 프레임. on = 내 차례이고 전단지 카드가 걸려 있다.
-func watch(on: bool, turn_id: int) -> void:
-	if on and (not _on or turn_id != _turn):
-		_turn = turn_id
+## 매 프레임. on = 나에게 전단지 카드가 걸려 있다. away = 꾸미기 방에 있다(그동안 숨기고, 새로 걸린 것은 나온 뒤에 붙인다).
+func watch(on: bool, away: bool = false) -> void:
+	if away:
+		visible = false
+		return
+	if on and not _on:
 		_on = true
 		_stick()
 	elif not on and _on:
@@ -62,8 +64,7 @@ func watch(on: bool, turn_id: int) -> void:
 		for sheet in _sheets():
 			sheet.drop()
 		_done()
-	if visible and _root.get_child_count() == 0:
-		visible = false
+	visible = _root.get_child_count() > 0
 
 
 ## 아래 키 안내 칩(LoungeHud)에 쓸 말. 붙은 전단지가 없으면 빈 목록.

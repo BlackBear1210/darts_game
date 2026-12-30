@@ -455,7 +455,7 @@ func _nullify_in_match() -> void:
 	_check(cards.developer_play(bot_b, Catalog.type_of("speed_down"), bot_a).is_empty(), "봇 B 가 봇 A 에게 이속 감소")
 	_check(cards.developer_play(bot_b, Catalog.type_of("flyers"), bot_a).is_empty() and cards.developer_play(bot_b, Catalog.type_of("wind"), bot_a).is_empty(), "기다리는 봇 A 에게 전단지와 바람")
 	var waiting: Dictionary = controller.state.find_player(bot_a).card_effects
-	_check(not bool(waiting.flyers) and is_zero_approx(float(waiting.push)) and "flyers" in waiting.active_mods, "차례 카드는 아직 안 켜지고 이름만 걸린다")
+	_check(bool(waiting.flyers) and is_zero_approx(float(waiting.push)) and "wind" in waiting.active_kinds, "전단지는 바로 켜지고, 바람은 아직 안 켜지고 이름만 걸린다")
 	_check(not is_zero_approx(float(waiting.get("push_waiting", 0.0))), "기다리는 사람 둘레에 보일 바람의 방향을 알린다")
 	var left_before: float = controller.time_left()
 	_check(cards.developer_play(bot_b, Catalog.type_of("timer_cut"), 1).is_empty(), "봇 B 타이머 감소")

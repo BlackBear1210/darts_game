@@ -617,10 +617,11 @@ func end_turn() -> void:
 
 
 ## 차례 바꾸기 카드(2026-11-21): 차례를 넘겨준 사람에게 켜져 있던 "차례 동안" 효과를 다시 대기로 돌린다.
-## 그 사람 차례가 다시 오면 begin_turn 이 또 켠다(쓴 카드가 허공에 사라지지 않게).
+## 그 사람 차례가 다시 오면 begin_turn 이 또 켠다(쓴 카드가 허공에 사라지지 않게). 받는 즉시 켜지는 카드는 끊지 않고 이어 간다.
 func pause_turn(seat: int) -> void:
 	for effect in effects:
-		if effect.target == seat and effect.state == EffectState.ACTIVE and effect.timing == CardCatalog.Timing.TURN:
+		if effect.target == seat and effect.state == EffectState.ACTIVE and effect.timing == CardCatalog.Timing.TURN \
+			and not CardCatalog.starts_at_once(effect.card_type):
 			effect.state = EffectState.QUEUED
 
 
