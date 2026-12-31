@@ -1,4 +1,5 @@
-"""인터넷 방(EOS)이 든 게임을 내보낸다. 결과 = eos_test/build/game/
+"""인터넷 방(EOS)이 든 시험용 게임을 내보낸다. 결과 = eos_test/build/game/
+스토브에 올릴 판은 stove_extension/export_stove.py 가 이 파일의 build() 로 만든다.
 
 게임 폴더에는 플러그인을 넣지 않는다. 복사본(eos_test/build/project)에만 플러그인 · 키를 넣고 거기서 내보낸다.
 그래서 플러그인이 없는 팀원의 게임 폴더는 전과 똑같이 열린다.
@@ -43,11 +44,8 @@ def prepare(game, copy):
         presets.replace('include_filter="', 'include_filter="app/eos_keys.cfg,'), encoding="utf-8", newline="\n")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--godot", type=Path, required=True)
-    parser.add_argument("--prepare-only", action="store_true", help="복사본만 만든다(시험용)")
-    args = parser.parse_args()
+def import_copy(godot):
+    """복사본을 만들고 Godot 이 읽게 한다. 복사본의 위치를 돌려준다."""
     game = next(ROOT.parent.glob("*/network/eos_room.gd")).parents[1]
     missing = [str(path) for path in [ROOT / PLUGIN / "plugin.cfg", KEYS] if not path.is_file()]
     if missing:
@@ -55,18 +53,32 @@ def main():
     copy = ROOT / "build/project"
     prepare(game, copy)
     # 플러그인의 스크립트 이름과 DLL 을 Godot 이 먼저 알아야 내보낸 게임에서 찾는다.
-    subprocess.run([args.godot, "--headless", "--path", copy, "--import"], check=True)
-    if args.prepare_only:
-        return
-    output = ROOT / "build/game"
-    output.mkdir(exist_ok=True)
-    exe = output / "DARTY.exe"
+    subprocess.run([godot, "--headless", "--path", copy, "--import"], check=True)
+    return copy
+
+
+def build(godot, preset, exe):
+    """인터넷 방이 든 게임을 preset 으로 exe 에 내보낸다. 플러그인의 DLL 도 exe 옆에 놓인다."""
+    copy = import_copy(godot)
+    exe.parent.mkdir(parents=True, exist_ok=True)
     # 내보내기가 실패했을 때 예전 exe 를 새 것으로 착각하지 않게 먼저 지운다.
     exe.unlink(missing_ok=True)
-    subprocess.run([args.godot, "--headless", "--path", copy, "--export-release", PRESET, exe], check=True)
+    subprocess.run([godot, "--headless", "--path", copy, "--export-release", preset, exe], check=True)
     if not exe.is_file():
         sys.exit("내보내지 못했습니다. Godot 4.8 내보내기 템플릿이 있는지 확인해 주세요.")
-    print(f"PASS: {output}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--godot", type=Path, required=True)
+    parser.add_argument("--prepare-only", action="store_true", help="복사본만 만든다(시험용)")
+    args = parser.parse_args()
+    if args.prepare_only:
+        import_copy(args.godot)
+        return
+    exe = ROOT / "build/game/DARTY.exe"
+    build(args.godot, PRESET, exe)
+    print(f"PASS: {exe.parent}")
 
 
 if __name__ == "__main__":
