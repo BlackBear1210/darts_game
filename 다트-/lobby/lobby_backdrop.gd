@@ -99,8 +99,8 @@ func _ready() -> void:
 		loaded.emit()
 		_build(table_scene)
 		return
-	# 하위 자원도 여러 스레드로 나눠 읽는다(한 스레드 2.5초 → 1.1초).
-	if ResourceLoader.load_threaded_request(TABLE_PATH, "", true) != OK:
+	# 하위 자원까지 여러 스레드로 나누지 않는다(app/asset_warmup.gd start 와 같은 까닭 — 켜다가 멈췄다).
+	if ResourceLoader.load_threaded_request(TABLE_PATH) != OK:
 		_build(load(TABLE_PATH) as PackedScene)
 
 

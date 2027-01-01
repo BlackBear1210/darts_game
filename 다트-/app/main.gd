@@ -22,9 +22,13 @@ const FrontDoor = preload("res://lobby/front_door.gd")
 const SettingsPanel = preload("res://ui/settings_panel.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
+const SaveGuard = preload("res://app/save_guard.gd")
+const PlayStats = preload("res://app/stats/play_stats.gd")
+const StatsQuestion = preload("res://ui/stats_question.gd")
 const Style = preload("res://ui/lounge_style.gd")
 var front: Control
 var settings_panel: CanvasLayer
+var stats := PlayStats.new()
 var _account_open: bool = false
 var _lounge_memory: Dictionary = {}
 ## 경기 화면(game/game.gd GameView)과 경기 HUD(ui/game_hud.gd GameHUD) — 위 설명 때문에 바탕 형으로 적는다.
@@ -54,11 +58,14 @@ func _ready() -> void:
 	# 2026-11-29: 글꼴을 따로 안 정한 HUD·로비·맵 안 3D 글자도 주아(본문 글꼴)로 보이게 한다.
 	Style.use_everywhere()
 	Preferences.load_saved()
-	# 토큰 지갑(2026-11-23). 저장된 차림은 토큰이 없던 시절 것이므로 산 것으로 쳐 준다(PlayerWallet.load_saved).
-	PlayerWallet.load_saved(Preferences.look)
+	# 토큰 지갑(2026-11-23). 스토브판은 app/stove_gate.gd 가 계정을 정한 뒤라 그 계정의 지갑을 읽는다.
+	PlayerWallet.load_saved()
+	stats.name = "PlayStats"
+	add_child(stats)
 	front = FrontDoor.new()
 	front.name = "FrontDoor"
 	front.online = session.is_online_build()
+	front.accounts = args.has("--backend-url")
 	add_child(front)
 	# 경기 모델 미리 읽기는 타이틀 뒤 펍 파일을 다 읽은 다음에 시작한다(같이 읽으면 펍이 2초 넘게 늦게 뜬다).
 	var backdrop: Node = front.get("_backdrop")
@@ -72,13 +79,14 @@ func _ready() -> void:
 		session.join_room(player_name, address, port, code, password))
 	front.connect_cancelled.connect(session.leave_room)
 	front.settings_requested.connect(open_settings)
+	front.tutorial_requested.connect(start_tutorial)
 	front.login_requested.connect(func() -> void:
-		if _backend == null: front.show_status("로그인은 추후 계정 서비스 연결 후 사용할 수 있습니다. 지금은 게스트로 플레이하세요.")
-		else:
-			_account_open = true
-			front.hide()
-			lobby.show())
+		_account_open = true
+		front.hide()
+		lobby.show())
 	_dedicated = OS.has_feature("dedicated_server") or args.has("--server")
+	if not _dedicated:
+		stats.sender.setup(PlayStats.StatsSender.load_keys(), PlayStats.StatsSender.default_path())
 	if _shows_loading():
 		_boot_loading(backdrop)
 	if not _dedicated and args.has("--port"):
@@ -165,6 +173,8 @@ func _refresh_screen() -> void:
 			_game.lounge.music = _lounge_memory.music.duplicate(true)
 			_game.lounge.intoxication = _lounge_memory.intoxication.duplicate(true)
 		_game.settings_requested.connect(open_settings)
+		stats.watch(_game)
+		if _game.tutorial != null: _game.tutorial.finished.connect(_end_tutorial, CONNECT_DEFERRED)
 		session.check_ready = _game.is_seated
 		if _dedicated and _backend != null:
 			_backend.watch_match(_game.controller, session.account_ids)
@@ -187,8 +197,45 @@ func _refresh_screen() -> void:
 		session.confirm_loaded.call_deferred(_loaded_match_id)
 
 
+## 펍에서 봇 1명과 하는 튜토리얼 방을 연다(첫 화면 메뉴 · 처음 켰을 때).
+func start_tutorial() -> void:
+	session.host_room(front.player_name, front.port, RoomSettings.tutorial_room())
+
+
+## 게임을 처음 켠 사람이면 메뉴 대신 바로 튜토리얼로 들어간다. 그사이 다른 것을 눌렀으면 방해하지 않는다.
+func _offer_first_tutorial() -> void:
+	if not PlayerWallet.tutorial_done and SaveGuard.can_write() and _backend == null and _is_idle():
+		start_tutorial()
+
+
+## 첫 화면에서 아직 아무것도 누르지 않았는가.
+func _is_idle() -> bool:
+	return not developer_mode and session.local_peer_id == 0 and not session.is_connecting and front.at_home() and not is_instance_valid(settings_panel)
+
+
+## 플레이 기록을 보내도 되는지 한 번 묻고 답을 기다린다. 그사이 다른 것을 눌렀으면 다음에 켤 때 묻는다.
+func _ask_about_stats() -> void:
+	if not stats.sender.configured or stats.sender.answered or not _is_idle():
+		return
+	var question := StatsQuestion.new()
+	question.name = "StatsQuestion"
+	front.set_covered(true)
+	add_child(question)
+	stats.sender.set_allowed(await question.answered)
+	question.queue_free()
+	front.set_covered(false)
+
+
+func _end_tutorial(next: String) -> void:
+	session.leave_room()
+	if next == "solo": front.open_solo()
+
+
 func _remove_game() -> void:
 	if _game != null:
+		stats.unwatch()
+		# 끝냈든 건너뛰었든 방을 나오면 다음부터 저절로 뜨지 않는다.
+		if _game.tutorial != null: PlayerWallet.finish_tutorial()
 		if _game.lounge != null and session.local_peer_id != 0:
 			_lounge_memory = {"objects": _game.lounge.objects.duplicate(true), "music": _game.lounge.music.duplicate(true), "intoxication": _game.lounge.intoxication.duplicate(true)}
 		else: _lounge_memory.clear()
@@ -258,6 +305,7 @@ func open_settings(mode: String = "personal") -> void:
 	settings_panel.session = session
 	settings_panel.developer = developer_mode
 	settings_panel.game = _game
+	settings_panel.stats = stats.sender
 	settings_panel.developer_changed.connect(set_developer_mode)
 	settings_panel.mode = mode
 	settings_panel.closed.connect(func() -> void:
@@ -328,6 +376,9 @@ func _boot_loading(backdrop: Node) -> void:
 	await _wait_until(func() -> bool: return (_warmup_started and AssetWarmup.files_left() == 0) or _game != null, deadline)
 	if _loading == screen:
 		_lift_loading()
+		if is_instance_valid(screen): await screen.tree_exited
+		await _ask_about_stats()
+		_offer_first_tutorial()
 
 
 ## condition 이 참이 되거나 deadline(ms) 이 지날 때까지 프레임을 넘긴다.
@@ -403,6 +454,10 @@ func _input(event: InputEvent) -> void:
 	# 로딩창 밑에서 설정 창이 열리지 않게 한다(걷히는 중에도).
 	if is_instance_valid(settings_panel) or has_node("LoadingScreen"): return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if _game != null and _game.tutorial != null:
+			_game.tutorial.toggle_pause()
+			get_viewport().set_input_as_handled()
+			return
 		# 화면 위 팝업(구역 고르기)이 떠 있으면 설정 대신 그것부터 닫는다.
 		if _game != null and _game.close_popups():
 			get_viewport().set_input_as_handled()

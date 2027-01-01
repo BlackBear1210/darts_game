@@ -1,12 +1,14 @@
 extends RefCounted
 ## 토큰 지갑(2026-11-23 사용자 요청). 경기 순위로 토큰을 얻고, 라커룸(꾸미기 방)에서 꾸미기 물건을 산다.
 ##
-## [저장] 이 기계에 남는다(user://player_wallet.cfg). 계정 서버는 아직 이 값을 주고받지 않는다 —
+## [저장] 이 기계에 계정마다 따로 남는다(user://saves/<계정>/wallet.cfg · app/save_file.gd). 계정 서버는 이 값을 주고받지 않는다 —
 ## 토큰은 각자 화면에서 각자 계산한다. 방장이 보낸 순위·벌칙 맞은 횟수가 모두에게 같으므로 결과도 같다.
 ## [빚] 토큰은 음수가 될 수 있다(사용자 요청 "마이너스통장도 가능"). 다만 **살 때는 잔액이 값보다 많아야 한다**.
 
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
+const SaveFile = preload("res://app/save_file.gd")
 const SaveGuard = preload("res://app/save_guard.gd")
+const FILE_NAME: String = "wallet.cfg"
 
 ## 순위 보상(1위부터). 꼴찌는 이 표를 쓰지 않고 벌칙에서 맞은 만큼 깎인다.
 const REWARD_BY_RANK: Array[int] = [10, 5, 0]
@@ -38,22 +40,45 @@ const PRICES: Dictionary = {
 static var tokens: int = 0
 ## 산 물건("칸키:번호"). 번호 0 은 넣지 않는다.
 static var owned: Array[String] = []
+## 내 꾸미기 차림(2026-11-15 꾸미기 방). 다음 판에도 그대로 입고 들어간다. 값 검사는 art/characters/player_outfit.gd sanitize.
+## 산 물건과 같은 파일에 둔다(2027-01-01): 설정 파일에 두면 같은 PC 의 다른 계정이 그 옷을 공짜로 받는다.
+static var look: Dictionary = {}
+## 튜토리얼을 끝냈거나 건너뛰었다. 게임을 처음 켠 계정에서만 저절로 시작한다(app/main.gd).
+static var tutorial_done: bool = false
 static var loaded: bool = false
 
 
-static func load_saved(current_look: Dictionary = {}) -> void:
+static func load_saved() -> void:
 	if loaded:
 		return
 	loaded = true
-	var file := ConfigFile.new()
-	if file.load("user://player_wallet.cfg") == OK:
+	var file: ConfigFile = SaveFile.read(SaveFile.account_path(FILE_NAME))
+	if file == null and SaveFile.account == SaveFile.LOCAL:
+		file = _read_old()
+	if file != null:
+		# 이 값이 없는 저장은 튜토리얼이 생기기 전부터 하던 사람의 것이다.
+		tutorial_done = bool(file.get_value("progress", "tutorial_done", true))
 		tokens = int(file.get_value("wallet", "tokens", 0))
 		var saved: Variant = file.get_value("wallet", "owned", PackedStringArray())
 		if saved is PackedStringArray or saved is Array:
 			owned.assign(Array(saved))
-	# 토큰이 없던 시절에 이미 입고 있던 차림은 산 것으로 친다(저장된 차림을 빼앗지 않는다).
-	for key: Variant in current_look:
-		_mark_owned(str(key), int(current_look[key]))
+		var saved_look: Variant = file.get_value("wallet", "look", {})
+		if saved_look is Dictionary:
+			look = saved_look
+	# 공짜일 때 입은 차림은 값이 생긴 뒤에도 산 것으로 친다(저장된 차림을 빼앗지 않는다).
+	for key: Variant in look:
+		_mark_owned(str(key), int(look[key]))
+
+
+## 저장 폴더를 고정하기 전(2027-01-01)의 지갑. 차림은 그때 설정 파일에 있었다. 둘 다 없으면 null.
+static func _read_old() -> ConfigFile:
+	var wallet: ConfigFile = SaveFile.read_old("player_wallet.cfg")
+	var settings: ConfigFile = SaveFile.read_old("player_preferences.cfg")
+	if settings != null:
+		if wallet == null:
+			wallet = ConfigFile.new()
+		wallet.set_value("wallet", "look", settings.get_value("outfit", "look", {}))
+	return wallet
 
 
 ## 시험(--script)에서는 쓰지 않는다 — 실제 지갑을 덮어쓰지 않게(app/save_guard.gd).
@@ -63,7 +88,17 @@ static func save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("wallet", "tokens", tokens)
 	file.set_value("wallet", "owned", PackedStringArray(owned))
-	file.save("user://player_wallet.cfg")
+	file.set_value("wallet", "look", look)
+	file.set_value("progress", "tutorial_done", tutorial_done)
+	SaveFile.write(file, SaveFile.account_path(FILE_NAME))
+
+
+## 튜토리얼이 다음부터 저절로 뜨지 않게 적어 둔다.
+static func finish_tutorial() -> void:
+	if tutorial_done:
+		return
+	tutorial_done = true
+	save()
 
 
 ## 칸의 이 번호가 얼마인가. 값표에 없는 칸·번호는 공짜로 본다(아트 쪽에 물건이 먼저 늘어나도 막히지 않게).

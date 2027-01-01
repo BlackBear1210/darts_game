@@ -16,7 +16,7 @@ const CODE_LENGTH: int = 6
 ## 헷갈리는 I · L · O · 0 · 1 은 뺐다.
 const CODE_LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 ## 우리 방만 모아 두는 칸. 주고받는 신호가 바뀌면 끝 숫자를 올려 옛 판과 만나지 않게 한다.
-const BUCKET := "darty:game:1"
+const BUCKET := "darty:game:2"
 ## EOS 는 방 정보 이름을 대문자로 저장한다.
 const KEY_CODE := "CODE"
 ## 새로 만든 방은 1~6초 뒤에야 검색에 나온다(2026-12-30 측정) → 못 찾으면 쉬었다 다시 찾는다.

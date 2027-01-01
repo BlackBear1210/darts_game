@@ -18,11 +18,11 @@
 | 벌칙 · 축하 소품 47개 (2026-12-21) | `art/props/finale/*.res` · 읽는 곳 `art/props/carved_models.gd` → `game/match/finale/finale_props.gd` | 앞 · 옆 · 위 윤곽 도면을 그려 파이썬으로 깎고(정점 색, 2026-12-24 면을 이어 다시 구움) Godot 메시로 구웠다. 원본 도면과 깎는 코드는 저장소 밖 `DARTY_프로젝트/DARTY_마무리_소리_속도_2026-12-21/7_소품_깎기/` | 아니오 | 외부 3D 파일 · 텍스처 없음. 그림자 · 빛기둥 · 빨간 고리는 `finale_props.gd` 가 그린다. 원점과 방향은 아래 "마무리 소품 모델" 표 |
 | 다트 · 병 · 맥주잔 부품 11개 (2026-12-24, 면을 이어 다시 구움) | `art/props/faceted/*.res` · 쓰는 곳 `game/dart/dart.tscn` · `game/lounge/prop_looks.gd` | 원래 부품의 크기를 재서 8각 · 10각 도형으로 Claude 가 코드로 다시 짬 | 아니오 | 외부 모델 · 텍스처 없음. 병 · 잔의 재질은 원래 GLB 것 |
 | 새 의상 14개와 무늬 옷 (2026-12-24) | `art/characters/outfit_hats.gd` · `outfit_extras.gd` · `outfit_shirts.gd` · `character_cloth.gdshader` | 코드로 짠 도형과 셰이더 무늬(Claude) | 아니오 | 실제 상표 · 로고 없음. 옷 주름은 팀 캐릭터 상의에 직접 구움 |
-| 아이콘 | `icon.svg` | 팀 프로젝트 기본 | — | |
+| 게임 아이콘 (2027-01-01) | `icon.png` | 다트가 꽂힌 과녁. 코드로 그린 도형(Claude) | 아니오 | 외부 그림 없음. 예전 `icon.svg` 는 Godot 기본 그림이라 지움 |
 | 화면 글꼴 — 주아(Jua) (2026-11-29) | `art/fonts/Jua-Regular.ttf` (+ `OFL.txt`, 안내 `art/fonts/README.md`) · 연결 `ui/lounge_style.gd` `FONT_FILES` · `use_everywhere()` | 배달의민족(우아한형제들) 디자인 · Google Fonts 배포본(`google/fonts` `ofl/jua`) | 예 (**SIL OFL 1.1** — 상업 게임 동봉 가능) | **배포물에 저작권 줄 + `OFL.txt` 동봉** · 글꼴만 따로 판매 금지 · 수정 배포 시 이름 변경. fsType 0(임베딩 제한 없음). 주아에 없는 글자(●▲■◆ ×·화살표·드문 음절)는 OS 글꼴(맑은 고딕)로 대체 표시. 로고 영문은 OS 글꼴(Impact 계열) 그대로 |
 | 칠판 글꼴 — 나눔손글씨 펜(Nanum Pen Script) (2026-12-04) | `art/fonts/NanumPenScript-Regular.ttf` (+ `OFL_NanumPenScript.txt`, 안내 `art/fonts/README.md`) · 연결 `ui/lounge_style.gd` `FONT_FILES["chalk"]` → `art/pub/chalk_guide.gd` | NHN(네이버)·산돌커뮤니케이션 디자인 · Google Fonts 배포본(`google/fonts` `ofl/nanumpenscript`) | 예 (**SIL OFL 1.1** — 상업 게임 동봉 가능) | **예약 글꼴 이름(Nanum·NanumPen 등) 있음** → 글꼴 파일을 고쳐 내면 이름 변경. 그대로 쓰는 지금은 해당 없음. 저작권 줄 + OFL 전문 동봉(`export_presets.cfg` include_filter `art/fonts/*.txt`). fsType 0. SHA-256 6f0d1ab2… |
 | 캐릭터 V08 원본 | 저장소 `output/character_v08/` | 팀원 블렌더 작업 | 별도 확인 | 게임 리소스 아님(Godot 프로젝트 밖) |
-| 엔진 | Godot 4.6.3.stable.official.7d41c59c4 | 공식 배포본 | 예 (MIT + 구성요소) | 아래 고지 참고 |
+| 엔진 | Godot 4.8.stable.official.6b1d9928d | 공식 배포본 | 예 (MIT + 구성요소) | 아래 고지 참고 |
 | 펍 가구 41종 (도면 v3, 2026-10-31 · 안 쓰는 메시 40개는 2026-12-21 에 지움, 목록은 `작업기록/2026-12-21_벌칙축하_효과음_첫화면_정리.md`) | `art/vendor/rg_poly/meshes/*.res` (굽기: `rg_poly_baker.gd`, 목록: `rg_poly_catalog.gd`) | **RG Poly** — Kitchen & Restaurant Pack · Medieval Megapack (itch.io Creator Bundle Vol.1, 다른 작업자가 전달한 `에셋.zip`) | 예 (**CC0** — 묶음 안내 `plan.txt` 기준. zip 안에는 라이선스 파일이 없어 itch.io 팩 페이지에서 한 번 더 확인할 것) | 원본 `.glb`·텍스처는 저장소에 넣지 않는다. 쓰는 모델만 면마다 한 색(정점 색, 펍 팔레트로 당김)으로 구운 메시만 넣었다. 목록·측정값: `docs/MAP_PLAN_2026-10-31.md` |
 | 네온 오락실 소품 21종 + 펍 냉장고 병 (방 넓히기 v4, 2026-10-31 늦은 밤) | `art/vendor/rg_poly/meshes/*.res` (주스 가게·인형뽑기 코너: `game/lounge/arcade/arcade_room.gd`) | **RG Poly** — Cartoon City Massive Pack(차양·다이너 의자·컵·병조림·오리 인형·화분·휴지통) · Kitchen & Restaurant Pack(과일·우유·음료 캔·싱크대·금속 선반·와플·그릇) — 같은 `에셋.zip` | 예 (**CC0** — 위 행과 같은 근거, itch.io 팩 페이지 재확인 필요) | 원본은 저장소 밖. 오락실용은 팔레트 당김 0~0.15(원래 만화 색 유지). 음료 캔 4색은 빨간 몸통만 바꿔 구웠다(`SODA_COLORS`). 상표·실제 제품 모델 없음(캔·우유팩은 무지) |
 | 사용자가 고른 RG Poly 모델 47종 (펍 서빙·오락실 매점, 2026-11-08 밤) | `art/vendor/rg_poly/meshes/*.res` (목록: `rg_poly_catalog.gd` 2026-11-08 묶음 · 쓰는 곳: `art/pub/room/*.gd`(펍 방 모듈) · `art/pub/pub_service.gd` · `art/pub/npc_idle.gd` · `game/lounge/arcade/arcade_room.gd`) | **RG Poly** — Kitchen & Restaurant Pack(축음기 Gramophone · 시가 · 커피 머신 · 토스터 · 전자레인지 2색 · 캔 음료 5색 · 접시 · 음식 13 · 접시째 요리 6 · 음식 봉투 · 커피잔 2 · 소스·양념 4 · 피클 병 · 서랍장 4 · 금속 진열대 2 · 조리대) · Cartoon City Massive Pack(A형 카페 간판) — 같은 `에셋.zip`, 디자인 담당이 에셋 구경판(`DARTY_프로젝트/에셋구경`, `고른_모델.txt`)에서 고름 | 예 (**CC0** — 위 행과 같은 근거) | 원본은 저장소 밖(구운 메시만). 팔레트 당김 0~0.15(구경판에서 본 색 유지), 펍 전자레인지만 0.6(펍 벽돌색·크림). 상표·실제 제품 없음(캔은 무지). 시가 연기·불씨는 코드 입자(`art/pub/cigar_smoke.gd`) |
@@ -84,7 +84,7 @@
 
 Godot는 MIT 라이선스로 상업 게임에 쓸 수 있지만, 배포물 안에 엔진과 구성요소의 저작권·라이선스 고지가 있어야 한다.
 고지 텍스트는 실행 중인 엔진에서 `Engine.get_license_text()`, `Engine.get_copyright_info()`, `Engine.get_license_info()`로 얻는다.
-아트 쇼케이스의 CREDITS 버튼이 이 방식으로 보여 준다. **실제 경기(F5) 화면에는 아직 크레딧이 없다 — 출시 전 추가.**
+아트 쇼케이스의 CREDITS 버튼이 이 방식으로 보여 준다. 게임은 첫 화면 오른쪽 아래 **크레딧 → 라이선스 전문**에서 보여 준다(글 = `lobby/credits.gd`). **외부 에셋을 새로 넣으면 이 표와 그 파일을 같이 고친다.**
 
 - [Godot 라이선스](https://godotengine.org/license/) · [라이선스 준수 안내](https://docs.godotengine.org/en/stable/about/complying_with_licenses.html)
 
@@ -101,7 +101,7 @@ Godot는 MIT 라이선스로 상업 게임에 쓸 수 있지만, 배포물 안�
 | EmaceArt 팩 | 재배포 금지 → 게임에 없음(확인) | 계속 넣지 않기 |
 | 캐릭터(Tripo 생성 → Blender 수정) | **위험 높음 · 팀 확인 필요**. Tripo 도움말: 무료 플랜으로 만든 모델은 상업 이용 불가(약관 5.2.1, 무료 사용자 출력물 권리는 Tripo 소유). 유료 플랜이면 상업 이용 가능 | 생성할 때 **유료 플랜 계정이었는지** 결제 기록·생성 날짜로 확인. 무료였다면 유료 플랜에서 다시 만들거나 직접 모델링으로 교체 |
 | AI 로 만든 그림·모델·코드(아스트라/GPT 이미지 카드 그림, Codex 라운드하우스 모델, Claude 작성 SVG·코드) | 스팀은 금지하지 않지만 **스팀웍스 콘텐츠 설문에 "사전 생성 AI 콘텐츠"로 밝혀야 한다**(상점 페이지에 표시). 2026-01 개정으로 플레이어가 보는 결과물이 대상 | 설문에 카드 그림·3D 모델·포스터를 적는다. 게임 실행 중 AI 생성(실시간)은 없음 |
-| Godot 엔진 고지 | MIT — 고지 필요 | 실제 경기(F5) 화면에 크레딧이 아직 없다 → 출시 전 크레딧/라이선스 화면 추가(`Engine.get_license_text()`) |
+| Godot 엔진 고지 | MIT — 고지 필요 | 첫 화면 크레딧에 넣었다(2027-01-01). 에픽 온라인 서비스 SDK 안에 든 다른 프로그램의 고지 파일은 아직 없다 → SDK 를 받은 압축 파일에서 확인 |
 | 실존 브랜드 | 모델·포스터·캔에 상표 없음(위 표) | 새 소품도 같은 규칙 |
 | 이름 "DARTY" | 상표 검색 안 함 | 스팀 페이지 열기 전에 KIPRIS(한국)·USPTO 등에서 게임 분류(9·41류) 검색 |
 | 음주 묘사 | 스팀 콘텐츠 설문의 성인 콘텐츠/연령 등급 항목 | 설문에 음주 묘사 표시 · 국가별 등급(한국 게임물관리위원회 자율등급 등) 확인 |

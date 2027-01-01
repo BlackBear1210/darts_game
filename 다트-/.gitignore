@@ -11,3 +11,6 @@
 
 # 에픽 연결(EOS) 키. 내보낼 때 eos_test/export_game.py 가 복사본에만 넣는다
 /app/eos_keys.cfg
+
+# 플레이 기록(GameAnalytics) 키. 견본은 docs/stats_keys.example.cfg
+/app/stats_keys.cfg

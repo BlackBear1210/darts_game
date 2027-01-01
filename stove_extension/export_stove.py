@@ -28,7 +28,7 @@ def main():
     # 게임 폴더 안에 두면 에디터가 연결 파일을 찾아 평소 개발 때도 읽는다.
     output = ROOT / "build/game"
     (output / "stove").mkdir(parents=True, exist_ok=True)
-    build(godot, "Stove Client", output / "DartyStove.exe")
+    build(godot, "Stove Client", output / "DARTY.exe")
     for name in LIBRARY_FILES:
         shutil.copy2(ROOT / "bin" / name, output / "stove")
     print(f"PASS: {output}")

@@ -48,7 +48,10 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `ui/darty_shapes.gd`(2026-11-29, preload): 버튼·판 모양 `ShapeBox`(StyleBox 를 스크립트로 그림 — 다트·팔각·입장권·둥근 판, 카드 체크무늬·경고 띠·안쪽 선)와 `Octagon`(카드 팔각 배지). 어느 버튼이 어떤 모양인지는 `Style.theme()` 한 곳에서 정한다(AccentButton = 다트 · SecondaryButton = 팔각 · DangerButton = 경고 띠 · ChoiceButton = 고르는 카드).
 - `lobby/card_fan.gd`(2026-11-29): 로비 왼쪽 "오늘의 방해 카드" 부채 — 실제 카드 그림 3장, 다트로 맞히면 뒤집혀 다른 카드가 된다. 장식(기록·경기와 무관).
 - `game/board/board_victim.gd`: 경기 끝 벌칙으로 과녁판에 묶인 꼴찌의 몸 치수와 명중 판정(정규화 과녁 좌표). 방장의 판정과 각 화면의 그림이 같이 쓴다.
-- `app/player_wallet.gd`: 토큰 지갑(순위 보상·꾸미기 물건 값·산 물건). `user://player_wallet.cfg` 에 이 기계만의 값으로 저장한다.
+- `app/player_wallet.gd`: 토큰 지갑(순위 보상·꾸미기 물건 값·산 물건·입은 차림). 계정마다 `user://saves/<계정>/wallet.cfg` 에 저장한다.
+- `game/tutorial/tutorial.gd`, `tutorial_panel.gd`(2027-01-01): 튜토리얼 진행과 안내 화면. 튜토리얼 방(`RoomSettings.tutorial`)에서만 `GameView` 가 붙인다. 차례와 집합은 `MatchController.tutorial_turn` · `tutorial_gather` 로만 열고 나머지는 상태를 읽기만 한다.
+- `app/stats/`(2027-01-01): 플레이 기록. `play_stats.gd` 가 경기를 읽어 세고(딴 데로 던진 다트만 `GameView.stray_thrown` 신호로 받는다) `stats_sender.gd` 가 동의를 확인해 보낸다. 묻는 창은 `ui/stats_question.gd`. 키 파일 `app/stats_keys.cfg` 가 없거나 비어 있으면 모두 꺼진다. 쓰는 법은 `docs/플레이_기록_통계.md`.
+- `app/save_file.gd`(2027-01-01): 저장 파일을 깨지지 않게 쓰고 백업에서 되살린다. 계정별 폴더도 여기서 정한다. `user://` = `%APPDATA%/DARTY`.
 - `lobby/lobby_backdrop.gd`: 타이틀 뒤 3D 펍. 따로 된 World3D(SubViewport)에 경기와 같은 `game/table/table.tscn` 을 띄운다. 타이틀이 1초 넘게 가려지면(경기 중) SubViewport 를 통째로 놓아주고, 돌아오면 붙잡아 둔 PackedScene 으로 다시 짓는다 — 그래서 `_table` 등은 null 일 수 있고 `is_built()` 로 확인한다. 머신 세 화면(윗머리 LED · 남은 다트 · 벽 영사막 연습 점수판)은 `_show_machine()` 이 연습 다트에 맞춰 채운다(2026-11-29).
 - `lobby/room_settings.gd`: 공개 설정 Resource. 비밀번호·개발자 권한은 포함하지 않는다. sanitize/허용 카드 풀/상대 가중치가 여기 있다.
 - `network/network_session.gd`: 초대/암호 도전 응답, 정원, 설정 발신자 검증, 준비와 자동 시작. 개발자 값은 local server host+debug 개발 플래그 조건을 별도로 확인한다.
@@ -74,6 +77,7 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/table/seat_cards.gd`, `held_cards.gd`: 매트 위 앞면 카드와 다른 캐릭터 왼손 카드 부채. 스냅샷의 hand/pending_slot 을 보여 주기만 한다.
 - `game/lounge/emotes.gd`: T 감정표현. 손님 → 방장 `"emote"` 액션, 방장이 간격 확인 후 `"emote"` 이벤트. 봇 반응은 방장이 킬로그로 정한다.
 - `network/voice_chat.gd`(2026-11-01): `NetworkSession/VoiceChat`. 마이크 → 16 kHz μ-law 40 ms 묶음 → 손님 `_voice_up`(채널 3) → 방장이 발신자·방·크기·초당 양 검사 후 `_voice_down` 으로 같은 방 사람에게 중계. 말하는 사람마다 AudioStreamGenerator 재생기(버스 `Voice`). `class_name` 없이 `preload` 로 쓴다.
+- `network/ping_meter.gd`(2027-01-01): `NetworkSession/PingMeter`. 방장이 1초마다 번호를 보내고 손님이 돌려준 시간으로 핑을 잰다. 잰 값은 다음 번호에 실어 모두에게 알린다. ENet · EOS · 스팀에서 같은 코드다. 화면은 `ui/player_list.gd`.
 - `ui/player_list.gd`(2026-11-01): Tab 플레이어 목록 — 누르는 동안 보기·짧게 = 고정, 점수·핑·말하는 중, 사람마다 목소리 볼륨/음소거(`PlayerPreferences.voice_people`). 무효 대상 고르기가 필요할 때는 `LoungeHUD.tab_picks_target()` 이 Tab 을 가져간다.
 - `game/player/bot_social.gd`(2026-11-01): 싱글 플레이 방장 전용 봇 어울리기 — 사람 차례 레인 옆 방해, 카드 라운드 수다, 빗나감·당함 비틱, 감정 답장. `GameView._drive_bot` 이 차례 아닌 봇을 먼저 여기에 맡긴다. 감정은 `Emotes.bot_say` 로 보통 경로를 지난다.
 - 방 가구(도면 v3): 보이는 가구는 `art/vendor/rg_poly/`(구운 메시)를 `GameRoomBuilder._furnish` 가 놓고, 충돌은 `TableView.decor_blocks()` 가 만든다. 건드리기 자리는 `LoungeWorld.touch_spots()`.

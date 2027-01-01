@@ -5,6 +5,8 @@ extends Node3D
 ## 조명·배경색은 Table/Pub(art/pub/pub_game.tscn)이 가진다. 여기서는 카메라·손·다트·칠판 점수만 연결한다.
 
 signal settings_requested(mode: String)
+## 과녁이 아닌 곳으로 그냥 던진 다트(모든 화면). 플레이 기록(app/stats/play_stats.gd)이 센다.
+signal stray_thrown(data: Dictionary)
 const Preferences = preload("res://ui/player_preferences.gd")
 const LoungeWorld = preload("res://game/lounge/lounge_world.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
@@ -138,6 +140,9 @@ const VoiceChat = preload("res://network/voice_chat.gd")
 ## 고른 차림(art/characters/player_outfit.gd)은 방장이 검사해 "looks" 이벤트로 모두에게 보낸다(보이기만 — 판정 무관).
 const PlayerOutfit = preload("res://art/characters/player_outfit.gd")
 const Wardrobe = preload("res://game/lounge/wardrobe.gd")
+## 튜토리얼(2027-01-01). 튜토리얼 방에서만 붙는다(없으면 null).
+const Tutorial = preload("res://game/tutorial/tutorial.gd")
+var tutorial: Tutorial
 var wardrobe: CanvasLayer
 ## 방장: 꾸미기 방에 들어가 있는 사람(peer ID → true). 이름표 "꾸미는 중"으로 모두에게 보인다.
 var _dressing: Dictionary = {}
@@ -355,7 +360,7 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		var room_player: RoomPlayer = room.find_player(player.peer_id)
 		view.look = PlayerOutfit.sanitize(room_player.look if room_player != null else {})
 		if player.peer_id == local_peer_id and not player.is_bot:
-			view.look = PlayerOutfit.sanitize(Preferences.look)
+			view.look = PlayerOutfit.sanitize(PlayerWallet.look)
 		view.configure(player, 0.0, false, _bots_waiting_in_lobby())
 		actors[player.peer_id] = view
 		if player.peer_id == local_peer_id:
@@ -386,6 +391,11 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 			add_child(_wind_streaks)
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if room.settings.tutorial and (session == null or session.is_host()):
+		tutorial = Tutorial.new()
+		tutorial.name = "Tutorial"
+		tutorial.game = self
+		add_child(tutorial)
 	refresh_lights()
 	_apply_state()
 	# 내 차림을 방장에게 알린다 → 방장이 모두의 차림을 다시 보낸다(늦게 들어온 사람도 남의 차림을 받는다).
@@ -396,9 +406,9 @@ func configure(room: RoomState, local_peer_id: int, connection: NetworkSession =
 		_send_tokens.call_deferred("sync")
 
 
-## 싱글 플레이(연습 방) 방장만: 봇 수다·헤클링 담당을 붙인다.
+## 싱글 플레이(연습 방) 방장만: 봇 수다·헤클링 담당을 붙인다. 튜토리얼에서는 배우는 사람을 방해하지 않게 뺀다.
 func _make_bot_social(room: RoomState) -> void:
-	if room.settings.solo and (session == null or session.is_host()):
+	if room.settings.solo and not room.settings.tutorial and (session == null or session.is_host()):
 		bot_social = BotSocial.new()
 		bot_social.name = "BotSocial"
 		bot_social.game = self
@@ -859,6 +869,8 @@ func _drive_bot(actor: PlayerView, delta: float) -> void:
 	if state.phase == MatchState.Phase.AIMING:
 		controls["pull"] = clampf(1.0 - (_bot_ready_at - controller._now()) / BOT_WINDUP, 0.0, 1.0)
 	actor.simulate(delta, controls)
+	if tutorial != null and tutorial.holds_bot():
+		_bot_ready_at = controller._now() + BotDriver.AIM_SECONDS
 	# 방해 시간에는 던지지 않고 기다린다(방장도 거부한다). 끝나면 그때부터 조준 시간을 센다.
 	if state.phase == MatchState.Phase.AIMING and controller.disrupt_left() > 0.0:
 		_bot_ready_at = maxf(_bot_ready_at, controller._now() + controller.disrupt_left() + BOT_WINDUP)
@@ -1019,8 +1031,8 @@ func _forget_wardrobe() -> void:
 func _on_wardrobe_closed(look: Dictionary) -> void:
 	wardrobe = null
 	var clean: Dictionary = PlayerOutfit.sanitize(look)
-	Preferences.look = clean
-	Preferences.save()
+	PlayerWallet.look = clean
+	PlayerWallet.save()
 	var local := actors.get(controller.local_peer_id) as PlayerView
 	if local != null:
 		local.wear(clean)
@@ -2090,6 +2102,7 @@ func throw_stray(peer_id: int, charge: float) -> bool:
 ## 그냥 던진 다트를 보인다(모든 화면). 던진 사람은 던지기 몸짓, 다트는 꽂힌 곳에 남는다(차례가 바뀌면 치운다).
 ## 사람에게 꽂힌 다트는 "툭" 소리와 함께 사라진다(움직이는 몸에 붙여 두지 않는다).
 func _show_stray(data: Dictionary) -> void:
+	stray_thrown.emit(data)
 	var thrower := actors.get(int(data.get("peer_id", 0))) as PlayerView
 	var visual_start: Vector3 = _local_throw_start(thrower, _stray_starts)
 	if thrower != null:

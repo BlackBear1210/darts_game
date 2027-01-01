@@ -74,6 +74,8 @@ const BAR_SIZE := Vector2(190, 14)
 const BAR_GAP: float = 14.0
 
 var game: Node
+## 차례 알림 글을 띄우는가. 튜토리얼에서는 할 일 판이 대신 알려 주므로 끈다(소리는 그대로).
+var show_banner: bool = true
 ## 점수 목록 줄: [자리, 이름, 점수, 던지는 중, 나, [[카드, 도움이 되는가]…]]
 var _rows: Array = []
 var _time: float = 0.0
@@ -237,7 +239,8 @@ func _draw() -> void:
 	var font: Font = Style.font("heading")
 	if SHOW_SCORES:
 		_draw_rows(font)
-	_draw_banner(font)
+	if show_banner:
+		_draw_banner(font)
 
 
 func _draw_rows(font: Font) -> void:

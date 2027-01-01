@@ -87,8 +87,9 @@ static func start() -> void:
 			continue
 		if not threaded:
 			_held[path] = load(path)
-		# 하위 자원도 여러 스레드로 나눠 읽는다(펍 기준 한 스레드 2.5초 → 1.1초).
-		elif ResourceLoader.load_threaded_request(path, "", true) == OK:
+		# 셋째 값 use_sub_threads 를 켜지 않는다(2027-01-01): 켜면 엔진의 읽기 스레드끼리 서로 기다려
+		# 내보낸 게임이 24번 중 10번 켜지다 멈췄다. 끄면 24번 중 0번이고 켜지는 시간은 같다(약 5.5초).
+		elif ResourceLoader.load_threaded_request(path) == OK:
 			_loading.append(path)
 
 

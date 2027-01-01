@@ -10,13 +10,16 @@ config_version=5
 
 [application]
 
-config/name="다트"
+config/name="DARTY"
+config/version="0.9.0"
 run/main_scene="res://app/boot.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="DARTY"
 config/features=PackedStringArray("4.8", "Forward Plus")
 run/flush_stdout_on_print=true
 boot_splash/bg_color=Color(0.08627451, 0.09803922, 0.1254902, 1)
 boot_splash/image="res://ui/boot_splash.png"
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 run/main_scene.verification="res://tests/network_probe.tscn"
 
 [audio]

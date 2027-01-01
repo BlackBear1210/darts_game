@@ -22,6 +22,8 @@ const WIN_NAMES: Array[String] = ["라운드 최고점", "목표 점수 먼저",
 
 @export var social_lobby: bool = false
 @export var solo: bool = false
+## 튜토리얼 방(game/tutorial/tutorial.gd): 혼자 하는 방에서만 켜진다. 차례 · 카드 · 시간을 튜토리얼이 정한다.
+@export var tutorial: bool = false
 @export var capacity: int = 4
 @export var bot_count: int = 0
 @export var room_name: String = "우리들의 DARTY"
@@ -48,10 +50,26 @@ const WIN_NAMES: Array[String] = ["라운드 최고점", "목표 점수 먼저",
 @export var card_weights: Dictionary = {}
 @export var disabled_cards: Array[String] = []
 
-const FIELDS: Array[String] = ["social_lobby", "solo", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "punishment", "hit_stun", "miss_cooldown", "card_weights", "disabled_cards"]
+const FIELDS: Array[String] = ["social_lobby", "solo", "tutorial", "capacity", "bot_count", "room_name", "private_room", "theme_id", "preset", "win_mode", "target_score", "rounds", "dart_seconds", "cards_enabled", "special_cards", "special_chance", "alcohol", "intoxication", "drink_on_deal", "props_enabled", "punishment", "hit_stun", "miss_cooldown", "card_weights", "disabled_cards"]
 
 func _init() -> void:
 	for entry: Dictionary in Catalog.CARDS: card_weights[str(entry.id)] = 1.0
+
+## 튜토리얼 방: 펍에서 봇 1명과. 술과 벌칙은 배울 것이 아니라 끈다.
+static func tutorial_room() -> RoomSettings:
+	var room := RoomSettings.new()
+	room.apply_preset(1)
+	room.social_lobby = true
+	room.solo = true
+	room.tutorial = true
+	room.capacity = 2
+	room.bot_count = 1
+	room.room_name = "튜토리얼"
+	room.alcohol = false
+	room.punishment = false
+	room.sanitize()
+	return room
+
 
 func apply_preset(index: int) -> void:
 	preset = clampi(index, 0, 2)
@@ -114,6 +132,7 @@ func apply_beta_lock() -> void:
 
 
 func sanitize() -> void:
+	tutorial = tutorial and solo
 	capacity = clampi(capacity, 1 if solo else 2, 4)
 	bot_count = clampi(bot_count, 0, capacity - 1) if solo else 0
 	room_name = room_name.strip_escapes().strip_edges().left(32)

@@ -509,6 +509,7 @@ func _process(delta: float) -> void:
 	_turns.game = game
 	# 위 라운드 표시 아래 끝: "2 라운드" 단계 판이 떠 있으면 그 아래, 아니면 내 차례 큰 초 칸 아래(남의 차례에도 같은 자리 — 위치가 흔들리지 않게).
 	var top_clear: float = RoundBanner.PHASE_TOP + RoundBanner.PHASE_SIZE.y if _banner.phase_showing() else RoundBanner.BIG_TOP + RoundBanner.BIG_SIZE.y
+	_turns.show_banner = game.tutorial == null
 	_turns.refresh(state, game.controller.local_peer_id, Vector2(width, height), not waiting and not finished, delta, top_clear)
 	_update_turn_popup(state, width, height, delta)
 	_update_picker(state.find_player(game.controller.local_peer_id))
@@ -581,6 +582,15 @@ func _process(delta: float) -> void:
 	if has_overlay:
 		_overlay.queue_redraw()
 	_update_focus()
+	# 튜토리얼의 할 일은 한 곳(game/tutorial/tutorial_panel.gd)에서만 알려 준다.
+	if game.tutorial != null:
+		for item: CanvasItem in [_banner, _prompt_box, _ready_box, _roster, _room, _phase_panel, _phase_title, _phase_detail]:
+			item.visible = false
+
+
+## 튜토리얼(game/tutorial/tutorial.gd)이 읽는다: 든 카드로 지금 겨눈 사람의 peer ID(0 = 없음).
+func aimed_peer() -> int:
+	return _aim.target
 
 
 ## 조준 집중: 주변 HUD(오른쪽 카드 알림 포함 · 2026-12-03)를 옅게, 가장자리를 어둡게. 조준점·충전 막대·졸림 경고(조준점 바로 아래)는 그대로 둔다.

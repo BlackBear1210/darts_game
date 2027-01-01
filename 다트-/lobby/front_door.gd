@@ -2,10 +2,10 @@ extends Control
 ## F5 시작 화면(2026-10-30 디자인 개편). 방 연결을 소유하지 않고 선택된 값을 Main 에 전달한다.
 ##
 ## [구성] 뒤: 실제 3D 펍과 과녁(lobby_backdrop.gd) · 위: 어둡게 감싸는 그늘 · 가운데: 로고 + 메뉴(요청: 가운데 배치)
-## · 오른쪽 아래: 로그인 · 왼쪽 아래: 버전. 마우스 포인터는 3D 다트(ui/dart_cursor.gd)이고 버튼을 맞히면 눌린다.
+## · 오른쪽 아래: 토큰 · 크레딧 · 왼쪽 아래: 버전. 마우스 포인터는 3D 다트(ui/dart_cursor.gd)이고 버튼을 맞히면 눌린다.
 ## 과녁을 클릭하면 연습 다트가 진짜로 날아가 꽂히고 점수가 뜬다(기록 없음).
 ##
-## [페이지] home → create(혼자 하기 · 방 만들기) 또는 join(같이 하기). 페이지는 _page 에 이름을 두고 매번 새로 만든다.
+## [페이지] home → create(혼자 하기 · 방 만들기) 또는 join(같이 하기), credits(크레딧) → licenses(라이선스 전문). 페이지는 _page 에 이름을 두고 매번 새로 만든다.
 ##
 ## [2026-11-29 모양 다양화 — 사용자 "너무 일정한 모양 · 다트와 방해 카드 게임이라는 정체성"]
 ##   싱글·멀티 메뉴 = 입장권 모양 카드(양옆 반원 홈 + 안쪽 선 + 아래 체크무늬 띠, 카드 분류 색으로 서로 다르게),
@@ -26,6 +26,7 @@ extends Control
 
 signal host_requested(settings: RoomSettings, player_name: String, password: String, port: int)
 signal join_requested(player_name: String, address: String, port: int, code: String, password: String)
+signal tutorial_requested
 signal settings_requested
 signal login_requested
 ## 접속을 기다리다가 뒤로 갔다.
@@ -37,6 +38,7 @@ const Logo = preload("res://ui/darty_logo.gd")
 const Backdrop = preload("res://lobby/lobby_backdrop.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Sign = preload("res://ui/sign_parts.gd")
+const Credits = preload("res://lobby/credits.gd")
 ## [2026-12-04 요청 ⑧] 잠긴 칸(클래식 · 네온 오락실)을 덮는 어두운 막 + 사슬 + 자물쇠.
 ## 첫 화면 자리(1920×1080 기준 — 시안 mock6 과 같다): 로고 상자 · 메뉴 첫 줄 왼쪽 위 · 줄 간격.
 ## [2026-12-14 사용자 "DARTY 글자를 조금만 내리자"(캡처에 그린 상자 = 약 y 105~279)] 로고 상자 y 40 → 110.
@@ -46,7 +48,7 @@ const LOGO_RECT := Rect2(112, 110, 444, 237)
 const MENU_AT := Vector2(112, 352)
 const MENU_STEP: float = 92.0
 ## 첫 화면 메뉴 낱말(ui/sign_parts.gd WORDS).
-const HOME_MENU: Array[String] = ["solo", "together", "create", "settings", "quit"]
+const HOME_MENU: Array[String] = ["solo", "together", "create", "tutorial", "settings", "quit"]
 const THEME_NAMES: Array[String] = ["따뜻한 펍", "네온 오락실"]
 ## 방 만들기 · 참가 화면(설정 창과 같은 자리 · 크기): 제목 · 두 칸 왼쪽 x · 첫 줄 y · 줄 이름 폭 · 줄 높이 · 아래 줄 y · 확인 과녁 x.
 const PAGE_TITLE_AT := Vector2(96, 64)
@@ -71,6 +73,8 @@ var password: String = ""
 var port: int = 7000
 ## 방 코드만으로 만나는 판(EOS). 주소 · 포트 줄을 숨긴다(app/main.gd 가 정한다).
 var online: bool = false
+## 로컬 개발 계정 서버에 이어 켰는가(--backend-url). 이때만 로그인을 보인다.
+var accounts: bool = false
 var _backdrop: Control
 var _logo: Control
 ## 방 만들기 · 참가 화면 부품을 담는 판(화면 전체, 자리는 절대 좌표).
@@ -90,6 +94,8 @@ var _popups: Array[Dictionary] = []
 var _pointer: Control
 ## 첫 화면(로고 + 간판 메뉴 + 알림 줄). 다른 화면에서는 숨긴다.
 var _home: Control
+## 오른쪽 아래 낱말(크레딧). 첫 화면에서만 보인다.
+var _links: Control
 ## 설정 창이 열려 있는 동안 숨기는 것들(메뉴 · 페이지 · 구석 글자).
 var _covered_nodes: Array[Control] = []
 var _covered: bool = false
@@ -180,7 +186,7 @@ func _ready() -> void:
 	add_child(_pages)
 	_covered_nodes.append(_pages)
 	_corner_items()
-	for corner in [get_node("LoginButton"), get_node("TokenWallet"), get_node("Version"), get_node("BoardTip")]:
+	for corner in [get_node("CornerLinks"), get_node("TokenWallet"), get_node("Version"), get_node("BoardTip")]:
 		_covered_nodes.append(corner)
 	_pointer = Cursor.new()
 	_pointer.empty_target = func(point: Vector2) -> bool:
@@ -190,24 +196,20 @@ func _ready() -> void:
 
 
 func _corner_items() -> void:
-	# [2026-12-12] 로그인도 섞은 안 간판 낱말로(예전 = 둥근 상자 버튼). 왼쪽 흐린 글 = 지금 상태, 오른쪽 "로그인" = 누르는 낱말.
-	var login := HBoxContainer.new()
-	login.name = "LoginButton"
-	login.alignment = BoxContainer.ALIGNMENT_END
-	login.add_theme_constant_override("separation", 14)
-	add_child(login)
-	login.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	login.offset_left = -520
-	login.offset_right = -48
-	login.offset_top = -96
-	login.offset_bottom = -40
-	var state := Sign.label(login, "게스트로 플레이 중", 20, Sign.MUTED)
-	state.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var sign_in := Sign.SignText.new("로그인", 28)
-	sign_in.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sign_in.pressed.connect(func() -> void: login_requested.emit())
-	login.add_child(sign_in)
-	# 토큰(2026-11-23): 로그인 버튼 위에 지금 잔액. 경기를 하지 않아도 여기서 바로 보인다.
+	var links := HBoxContainer.new()
+	links.name = "CornerLinks"
+	_links = links
+	links.alignment = BoxContainer.ALIGNMENT_END
+	links.add_theme_constant_override("separation", 14)
+	add_child(links)
+	links.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	links.offset_left = -520
+	links.offset_right = -48
+	links.offset_top = -96
+	links.offset_bottom = -40
+	if accounts: _corner_link(links, "로그인", func() -> void: login_requested.emit())
+	_corner_link(links, "크레딧", show_credits).name = "Credits"
+	# 토큰(2026-11-23): 크레딧 낱말 위에 지금 잔액. 경기를 하지 않아도 여기서 바로 보인다.
 	# [2026-11-28] 글자 앞에 토큰 코인 그림(테이블 위 큰 코인과 같은 모양)을 붙였다(사용자 "토큰에 아이콘을 넣어서").
 	#   예전에는 TIP 줄(-130)과 거의 같은 높이(-132)라 홈 화면에서 두 줄이 겹쳐 보였다 → TIP 을 한 줄 위로 올렸다.
 	var wallet := HBoxContainer.new()
@@ -227,7 +229,7 @@ func _corner_items() -> void:
 	tokens.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tokens.add_theme_color_override("font_outline_color", Style.INK)
 	tokens.add_theme_constant_override("outline_size", 5)
-	var version := Style.label(self, "", 17, Style.MUTED)
+	var version := Style.label(self, "버전 %s" % ProjectSettings.get_setting("application/config/version"), 17, Style.MUTED)
 	version.name = "Version"
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	version.offset_left = 48
@@ -246,6 +248,14 @@ func _corner_items() -> void:
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tip.add_theme_color_override("font_outline_color", Style.INK)
 	tip.add_theme_constant_override("outline_size", 6)
+
+
+func _corner_link(parent: Control, text: String, action: Callable) -> Sign.SignText:
+	var link := Sign.SignText.new(text, 24)
+	link.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	link.pressed.connect(action)
+	parent.add_child(link)
+	return link
 
 
 func _process(delta: float) -> void:
@@ -289,6 +299,7 @@ func _clear(title_key: String = "") -> void:
 	_port_stepper = null
 	_win_note = null
 	_home.visible = _page == "home"
+	_links.visible = _page == "home" and not _covered
 	if _page == "home":
 		_logo.replay()
 		return
@@ -302,7 +313,7 @@ func _clear(title_key: String = "") -> void:
 	_pages.add_child(title)
 
 
-## 첫 화면 부품을 한 번 만든다: 왼쪽 위 로고 + 간판 메뉴 다섯 줄 + 그 아래 알림 줄.
+## 첫 화면 부품을 한 번 만든다: 왼쪽 위 로고 + 간판 메뉴 여섯 줄 + 그 아래 알림 줄.
 func _build_home() -> void:
 	_home = Control.new()
 	_home.name = "Home"
@@ -316,6 +327,7 @@ func _build_home() -> void:
 	_logo.custom_minimum_size = LOGO_RECT.size
 	_logo.size = LOGO_RECT.size
 	var actions: Array[Callable] = [func() -> void: _create(true), _join, func() -> void: _create(false),
+		func() -> void: tutorial_requested.emit(),
 		func() -> void: settings_requested.emit(), func() -> void: get_tree().quit()]
 	for index in HOME_MENU.size():
 		var word := Sign.SignWord.new(HOME_MENU[index])
@@ -331,7 +343,8 @@ func _build_home() -> void:
 func close_page() -> bool:
 	if _page == "home":
 		return false
-	show_home()
+	if _page == "licenses": show_credits()
+	else: show_home()
 	return true
 
 
@@ -356,7 +369,7 @@ func set_covered(on: bool) -> void:
 	_covered = on
 	for node in _covered_nodes:
 		if is_instance_valid(node):
-			node.visible = not on and (node != _home or _page == "home")
+			node.visible = not on and (_page == "home" or node not in [_home, _links])
 
 
 ## 페이지 한 칸(줄 묶음). index 0 = 왼쪽 · 1 = 오른쪽.
@@ -392,10 +405,7 @@ func _hint(column: Control, text: String) -> Label:
 
 ## 아래 줄: 왼쪽 "뒤로", 가운데 확인 낱말(confirm_key) + 다트판 버튼, 그 오른쪽 = 알림 한 줄(연결 중 · 실패).
 func _page_bottom(confirm_key: String, action: Callable) -> void:
-	var back := Sign.SignWord.new("back")
-	back.position = Vector2(PAGE_COLUMNS[0], PAGE_BOTTOM_Y - back.size.y * 0.5)
-	back.pressed.connect(show_home)
-	_pages.add_child(back)
+	_back()
 	var word := Sign.SignWord.new(confirm_key)
 	_confirm = Sign.BullButton.new(action)
 	_confirm.attach(word)
@@ -409,6 +419,60 @@ func _page_bottom(confirm_key: String, action: Callable) -> void:
 	_status.size = Vector2(800, 64)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+
+func _back() -> void:
+	var back := Sign.SignWord.new("back")
+	back.position = Vector2(PAGE_COLUMNS[0], PAGE_BOTTOM_Y - back.size.y * 0.5)
+	back.pressed.connect(close_page)
+	_pages.add_child(back)
+
+
+## 크레딧: 만든 사람과 재료의 출처(글은 lobby/credits.gd).
+func show_credits() -> void:
+	_page = "credits"
+	_clear("credits")
+	var sides: Array[Array] = [Credits.LEFT, Credits.right(online)]
+	for index: int in sides.size():
+		var column: VBoxContainer = _column(index)
+		column.add_theme_constant_override("separation", 10)
+		for section: Array in sides[index]:
+			Sign.label(column, section[0], 24, Sign.LED)
+			for line: String in section[1]:
+				Sign.label(column, line, 26)
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 26
+			column.add_child(gap)
+	_back()
+	var more: Sign.SignText = _corner_link(_pages, "라이선스 전문", _show_licenses)
+	more.name = "Licenses"
+	more.position = Vector2(PAGE_COLUMNS[1], PAGE_BOTTOM_Y - more.custom_minimum_size.y * 0.5)
+
+
+func _show_licenses() -> void:
+	_page = "licenses"
+	_clear("credits")
+	var text := RichTextLabel.new()
+	text.name = "LicenseText"
+	text.position = Vector2(PAGE_COLUMNS[0], 200)
+	text.size = Vector2(1712, 640)
+	# 글이 길어(엔진 구성 요소 전부) 나눠서 그린다. 한 번에 하면 화면이 잠깐 멈춘다.
+	text.threaded = true
+	text.add_theme_font_size_override("normal_font_size", 19)
+	text.add_theme_color_override("default_color", Sign.ROW_TEXT)
+	Sign.thin_scrollbar(text.get_v_scroll_bar())
+	text.text = Credits.licenses(online)
+	_pages.add_child(text)
+	_back()
+
+
+## 튜토리얼을 마치고 "혼자 하기"를 골랐다(app/main.gd).
+func open_solo() -> void:
+	_create(true)
+
+
+func at_home() -> bool:
+	return _page == "home"
 
 
 func _create(solo: bool, reset: bool = true) -> void:

@@ -35,6 +35,10 @@ var _registering: Dictionary = {}
 const VoiceChat = preload("res://network/voice_chat.gd")
 var voice: VoiceChat
 
+## 사람마다 핑(자식 노드) — network/ping_meter.gd.
+const PingMeter = preload("res://network/ping_meter.gd")
+var pings: PingMeter
+
 ## 인터넷 방(EOS). 플러그인과 키가 든 판에서만 만든다 — network/eos_room.gd.
 const EosRoom = preload("res://network/eos_room.gd")
 var _eos_room: EosRoom
@@ -64,6 +68,10 @@ func _ready() -> void:
 	voice.name = "VoiceChat"
 	voice.session = self
 	add_child(voice)
+	pings = PingMeter.new()
+	pings.name = "PingMeter"
+	pings.session = self
+	add_child(pings)
 	if EosRoom.is_available():
 		_eos_room = EosRoom.new()
 		_eos_room.name = "EosRoom"
@@ -107,6 +115,8 @@ func host_room(display_name: String, port: int = DEFAULT_PORT, options: RoomSett
 		_host_online(display_name, RoomSettings.from_snapshot(options.to_snapshot()), password)
 		return
 	var peer := ENetMultiplayerPeer.new()
+	# 바깥 접속을 기다리지 않으므로 윈도우가 "방화벽에서 허용할까요?"를 묻지 않는다(처음 켜면 바로 튜토리얼 방이 열린다).
+	if options != null and options.solo: peer.set_bind_ip("127.0.0.1")
 	var error := peer.create_server(port, 8)
 	if error != OK:
 		message = "방 생성 실패: 포트가 사용 중인지 확인하세요. (%s)" % error_string(error)
@@ -475,6 +485,7 @@ func _close(reason: String) -> void:
 	local_peer_id = 0
 	is_connecting = false
 	room = RoomState.new()
+	pings.reset()
 	account_ids.clear()
 	_challenges.clear()
 	_password_verifier = ""
@@ -522,7 +533,7 @@ func receive_game_event(kind: String, data: Dictionary) -> void:
 ## 채널 0(receive_game_event: 다트·카드·경기 상태)과 같은 줄이면, 몇 KB 짜리 라운지 꾸러미의 조각 하나가
 ## 중계(하마치 등)에서 늦거나 사라질 때 뒤에 선 다트·카드 소식까지 다시 보낼 때까지 멈춘다(= "핑이 튄다").
 ## 받는 쪽은 예전과 똑같이 game_event("lounge", ...) 로 넘긴다(LoungeWorld._receive_event).
-## 채널 번호: 0 = 기본 reliable(규칙·이벤트) · 1 = 손님 조작 · 2 = 몸 스냅샷 · 3 = 음성 · 4 = 라운지 스냅샷.
+## 채널 번호: 0 = 기본 reliable(규칙·이벤트) · 1 = 손님 조작 · 2 = 몸 스냅샷 · 3 = 음성 · 4 = 라운지 스냅샷 · 5 = 핑 재기.
 @rpc("authority", "call_remote", "reliable", 4)
 func receive_lounge_state(data: Dictionary) -> void:
 	game_event.emit("lounge", data)

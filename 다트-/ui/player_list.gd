@@ -14,6 +14,9 @@ const VoiceChat = preload("res://network/voice_chat.gd")
 const TAP_SECONDS: float = 0.3
 ## 핑·말하는 중 표시를 다시 읽는 간격(초).
 const REFRESH_SECONDS: float = 0.5
+## 핑 글자 색(ms): 이보다 작으면 초록 · 노랑, 그보다 크면 분홍.
+const PING_GOOD: int = 80
+const PING_SLOW: int = 160
 
 var game: GameView
 var _panel: PanelContainer
@@ -148,7 +151,7 @@ func _refresh(slow_parts: bool) -> void:
 		var match_player: MatchPlayer = game.controller.state.find_player(peer)
 		(cells.score as Label).text = "%.1f점" % match_player.score if match_player != null else "-"
 		var member: RoomPlayer = room.find_player(peer)
-		if member != null: (cells.ping as Label).text = _ping_text(member)
+		if member != null: _show_ping(cells.ping, peer)
 		if cells.has("status"):
 			(cells.status as Label).text = _my_voice_text()
 
@@ -184,7 +187,8 @@ func _row(player: RoomPlayer, room: RoomState) -> Control:
 	mark.custom_minimum_size.x = 90
 	var score := Style.label(box, "-", 20)
 	score.custom_minimum_size.x = 70
-	var ping := Style.label(box, _ping_text(player), 16, Style.MUTED)
+	var ping := Style.label(box, "", 16)
+	_show_ping(ping, player.peer_id)
 	ping.custom_minimum_size.x = 70
 	var speaker := TextureRect.new()
 	speaker.texture = UiIcon.speaker_texture()
@@ -246,22 +250,13 @@ func _my_voice_text() -> String:
 	return "%s 누르고 말하기" % Preferences.VOICE_KEY_NAMES[Preferences.VOICE_KEYS.find(Preferences.voice_key)]
 
 
-## 핑(왕복 시간). 방장은 모든 손님 것을 알고, 손님은 방장까지의 자기 것만 안다.
-func _ping_text(player: RoomPlayer) -> String:
-	if player.is_bot:
-		return ""
-	var enet := game.multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if enet == null:
-		return ""
-	if game.session.is_host() and player.peer_id != game.session.local_peer_id:
-		var peer := enet.get_peer(player.peer_id)
-		return "%dms" % int(peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)) if peer != null else ""
-	return ""
+## 그 사람의 핑(방장까지 왕복 시간, network/ping_meter.gd). 방장 자신과 봇은 빈칸이다.
+func _show_ping(label: Label, peer_id: int) -> void:
+	var value: int = game.session.pings.of(peer_id)
+	label.text = "%dms" % value if value >= 0 else ""
+	label.add_theme_color_override("font_color", Style.MINT if value < PING_GOOD else Style.GOLD if value < PING_SLOW else Style.PINK)
 
 
 func _my_ping_text() -> String:
-	var enet := game.multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if enet == null or game.session.is_host():
-		return ""
-	var peer := enet.get_peer(NetworkSession.HOST_ID)
-	return "  ·  내 핑 %dms" % int(peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)) if peer != null else ""
+	var value: int = game.session.pings.of(game.session.local_peer_id)
+	return "  ·  내 핑 %dms" % value if value >= 0 else ""

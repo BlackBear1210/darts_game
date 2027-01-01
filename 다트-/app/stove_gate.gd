@@ -7,6 +7,7 @@ extends CanvasLayer
 ## [끌 때] SDK 는 _exit_tree 에서 끝낸다. app/quick_exit.gd 가 그 뒤에 프로세스를 바로 끝내기 때문이다.
 
 const Style = preload("res://ui/lounge_style.gd")
+const SaveFile = preload("res://app/save_file.gd")
 
 ## 게임 번호와 키. 저장소가 공개라서 올리지 않는다(견본 = stove_extension/stove_keys.example.cfg).
 const KEYS_PATH := "res://app/stove_keys.cfg"
@@ -62,7 +63,12 @@ func check(environment: String, game_id: String, app_key: String) -> bool:
 		await get_tree().process_frame
 	match _state():
 		State.READY:
-			return true
+			# 계정을 모르는 채로 들어가면 토큰이 사라진 것처럼 보이고 엉뚱한 파일에 저장된다.
+			var user_id: String = client.call("get_user_id")
+			if not user_id.is_empty():
+				SaveFile.account = "stove/" + user_id
+				return true
+			_stop("스토브 계정을 읽지 못했어요. 스토브 앱을 껐다 켜고 다시 실행해 주세요.", "Stove_GetUser")
 		State.RESTARTING:
 			# 스토브 앱이 게임을 다시 켠다.
 			get_tree().quit()

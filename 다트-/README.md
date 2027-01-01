@@ -4,13 +4,15 @@
 
 # DARTY — 다트를 던져라. 판을 뒤집어라.
 
-Godot **4.6.3.stable.official.7d41c59c4**, GDScript, **Forward+ / D3D12**, **Jolt Physics**.
+Godot **4.8.stable.official.6b1d9928d**, GDScript, **Forward+ / D3D12**, **Jolt Physics**.
 실제 프로젝트는 이 폴더의 `project.godot`이다. 개발 규칙은 `AGENTS.md`, 협업 위치 규칙은 `docs/COLLABORATION.md`를 따른다.
 
 ## F5 시작
 
 F5는 **DARTY 로비**를 연다. 예전 개발자 예시 경기를 자동 실행하지 않는다.
-가운데에 싱글·멀티·설정·나가기를 배치했다. 우측 하단 로그인은 계정 서비스 미연결 시 준비 안내를 표시한다.
+가운데에 싱글·멀티·설정·나가기를 배치했다. 우측 하단에는 크레딧(만든 사람 · 재료 출처 · 라이선스 전문)이 있다. 로그인은 개발 계정 서버(`--backend-url`)로 켰을 때만 보인다.
+
+처음 켠 사람은 메뉴 대신 **튜토리얼**(봇 1명과 약 2분)로 바로 들어간다. `Esc` 로 건너뛸 수 있고, 메뉴의 "튜토리얼" 로 다시 한다.
 
 1. **싱글**: 봇 0~3명, 프리셋, 맵 테마를 선택하고 입장한다. 봇 없이 1인 연습도 가능하다.
 2. **멀티**: 방 만들기 또는 초대받은 방 참가. 2~4명, 방 이름, 공개/초대 전용, 비밀번호, 포트, 테마를 정한다.
@@ -51,7 +53,7 @@ F5는 **DARTY 로비**를 연다. 예전 개발자 예시 경기를 자동 실�
 
 ## 방장과 개인 설정
 
-개인 설정: 전체·음악·상호작용 볼륨, 음성 채팅(켜기·눌러서 말하기/음성 감지·키·감도·마이크/스피커 장치·마이크 음량·다른 사람 목소리·마이크 검사·내 목소리 들어보기), 전체 화면, 3D 해상도 품질, HUD 크기 80~130%, 카드 화면 효과, 움직임 줄이기, 감도, 일부 키 변경. `user://player_preferences.cfg`에 저장한다. 시각 효과를 꺼도 카드 점수·스턴 판정은 유지된다.
+개인 설정: 전체·음악·상호작용 볼륨, 음성 채팅(켜기·눌러서 말하기/음성 감지·키·감도·마이크/스피커 장치·마이크 음량·다른 사람 목소리·마이크 검사·내 목소리 들어보기), 전체 화면, 3D 해상도 품질, HUD 크기 80~130%, 카드 화면 효과, 움직임 줄이기, 감도, 일부 키 변경. `user://player_preferences.cfg`(`%APPDATA%/DARTY`)에 저장한다. 시각 효과를 꺼도 카드 점수·스턴 판정은 유지된다.
 
 방장 설정은 Esc의 방장 탭 또는 맵 모니터로 연다. 프리셋 설명을 접거나 펼칠 수 있다.
 
@@ -103,10 +105,10 @@ F5는 **DARTY 로비**를 연다. 예전 개발자 예시 경기를 자동 실�
 
 ## 자동 검증
 
-Python 3와 Godot 4.6.3으로 아래를 실행한다. GUI exe는 PowerShell에서 다음 명령과 겹칠 수 있으므로 완료까지 기다린다. `Start-Process -Wait`를 사용할 때는 `-WindowStyle Hidden`도 지정한다.
+Python 3와 Godot 4.8로 아래를 실행한다. GUI exe는 PowerShell에서 다음 명령과 겹칠 수 있으므로 완료까지 기다린다. `Start-Process -Wait`를 사용할 때는 `-WindowStyle Hidden`도 지정한다.
 
 ```powershell
-$godot = 'C:/Users/김도형/Desktop/Godot_v4.6.3-stable_win64.exe'
+$godot = 'C:/Users/김도형/Desktop/Godot_v4.8-stable_win64.exe'
 python tests/run_multiplayer.py --godot $godot
 python tests/run_first_idea.py --godot $godot
 python tests/run_lounge.py --godot $godot

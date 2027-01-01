@@ -3,7 +3,7 @@ extends SceneTree
 const SaveGuard = preload("res://app/save_guard.gd")
 const PlayerWallet = preload("res://app/player_wallet.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
-const FILES: Array[String] = ["user://player_wallet.cfg", "user://player_preferences.cfg"]
+const FILES: Array[String] = ["user://saves/local/wallet.cfg", "user://player_preferences.cfg"]
 
 
 func _initialize() -> void:

@@ -54,7 +54,8 @@ def main():
         client.command('card',['select',0]);time.sleep(.25)
         assert all(p['pending_card']==-1 for p in host.status()['match']['players'])
         states=wait_for([host,client],lambda ss:all(s['match']['phase']==2 for s in ss),'card view leads straight to darts',timeout=8)
-        assert all(12<s['remaining']<=15.5 for s in states)
+        # 15초 + 방해 시간 2.5초(MatchController.DISRUPT_SECONDS, 2026-12-17).
+        assert all(14<s['remaining']<=18 for s in states)
         host.command('card',['select',0])
         wait_for([host,client],lambda ss:all(s['match']['players'][0]['pending_card']>=0 for s in ss),'host selection')
         host.command('card',['choice',0])
@@ -65,7 +66,8 @@ def main():
         wait_for([host,client],lambda ss:all(s['match']['players'][1]['pending_card']>=0 for s in ss),'client selection')
         client.command('card',['choice',0])
         wait_for([host,client],lambda ss:all(s['match']['players'][1]['card_effects']['choice']==0 for s in ss),'remote value replicated')
-        time.sleep(1.5);client.command('card',['use',1])
+        # 같은 효과는 한 사람에게 한 번만 걸린다(2026-11-22). 방장과 같은 카드라 자기에게 쓴다.
+        time.sleep(1.5);client.command('card',['use',client_id])
         states=wait_for([host,client],lambda ss:all(len(s['match']['players'][1]['hand'])==6 and s['match']['phase']==2 for s in ss),'remote card use during dart turn')
         assert states[0]['match']['players']==states[1]['match']['players']
         host.command('lobby')

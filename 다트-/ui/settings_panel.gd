@@ -22,6 +22,7 @@ const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const CardPicker = preload("res://ui/card_picker.gd")
 const VoiceChat = preload("res://network/voice_chat.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
+const StatsSender = preload("res://app/stats/stats_sender.gd")
 ## 소리 막대를 끄는 동안 들려주는 견본 소리 간격(ms) — 막대를 끌면 값이 한 칸마다 바뀌므로 너무 자주 나지 않게.
 const PREVIEW_GAP_MS: int = 180
 
@@ -51,6 +52,7 @@ const HELP := {
 	"취기": ["취했을 때 조준이 흔들리는 세기예요.", "0 = 안 흔들림 · 3 = 많이 흔들림"],
 	"라운드마다 한 잔": ["라운드마다 카드를 받을 때 모두 한 잔씩 마셔요.", "취기가 올라 조준이 더 흔들려요. 음주 연출이 켜져 있을 때만."],
 	"소품 방해": ["펍 물건을 집고 · 마시고 · 던질 수 있어요.", "끄면 물건은 구경만 해요."],
+	"플레이 기록": ["판 수와 시간, 다트, 카드, 방해 기록을 통계 회사로 보내요.", "이름 · 스토어 계정 · 대화 · 목소리는 보내지 않아요.", "끄면 바로 멈추고, 아직 안 보낸 기록도 지워요."],
 	"꼴찌 벌칙": ["경기가 끝나면 꼴찌를 과녁판에 세우고 나머지가 던져요.", "끄면 바로 결과 화면으로 가요."],
 }
 ## 탭: 모드 이름 → 낱말(ui/sign_parts.gd WORDS).
@@ -63,6 +65,8 @@ var session: NetworkSession
 ## 경기 화면(개발자 탭의 카드 시험대·경기 조작이 쓴다). 로비에서 열면 null 이다.
 ## 경기 화면(game/game.gd GameView). 첫 화면에서 경기 스크립트까지 읽지 않도록 바탕 형으로 적는다(app/main.gd).
 var game: Node3D
+## 플레이 기록 보내기(app/main.gd 가 넣는다).
+var stats: StatsSender
 var developer: bool = false
 ## 카드 시험대가 고른 대상(0 = 지금 던지는 사람, 그 뒤는 플레이어 순서).
 var _bench_target: int = 0
@@ -144,7 +148,7 @@ func _ready() -> void:
 	title.selected = true
 	_root.add_child(title)
 	var tabs: Array = TABS.duplicate()
-	if session != null and session.is_room_host():
+	if session != null and session.is_room_host() and not session.room.settings.tutorial:
 		tabs.append(["rules", "rules"])
 		if developer and session.is_host():
 			tabs.append(["dev", "dev"])
@@ -173,7 +177,7 @@ func _ready() -> void:
 	_scroll.position = BODY.position
 	_scroll.size = BODY.size
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_thin_scrollbar(_scroll.get_v_scroll_bar())
+	Sign.thin_scrollbar(_scroll.get_v_scroll_bar())
 	_root.add_child(_scroll)
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,22 +216,6 @@ func _backdrop() -> void:
 	texture.fill_to = Vector2(0.65, 0.0)
 	shade.texture = texture
 	_root.add_child(shade)
-
-
-## 스크롤 막대: 얇은 놋쇠 줄만.
-static func _thin_scrollbar(bar: VScrollBar) -> void:
-	var empty := StyleBoxEmpty.new()
-	empty.content_margin_left = 4
-	empty.content_margin_right = 4
-	bar.add_theme_stylebox_override("scroll", empty)
-	bar.add_theme_stylebox_override("scroll_focus", empty)
-	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
-		var grab := StyleBoxFlat.new()
-		grab.bg_color = Color(Sign.EDGE_ON, 0.35 if state == "grabber" else 0.6)
-		grab.set_corner_radius_all(3)
-		grab.content_margin_left = 3
-		grab.content_margin_right = 3
-		bar.add_theme_stylebox_override(state, grab)
 
 
 ## 방 나가기. 방장이 나가면 방이 닫혀 모두 튕기므로, 다른 사람이 있을 때는 한 번 더 눌러야 나간다(2026-12-24).
@@ -467,6 +455,8 @@ func _controls() -> void:
 	wallet.add_child(Sign.LedReadout.new(str(PlayerWallet.tokens), 3))
 	Style.coin(wallet, 30)
 	_row("가진 토큰", wallet)
+	if stats != null and stats.configured:
+		_row("플레이 기록", Sign.choice(["보내기", "안 보내기"], 0 if stats.allowed else 1, func(v: int) -> void: stats.set_allowed(v == 0)))
 	# 개발자 모드(2026-11-22): 예전에는 --developer 로 실행해야만 켤 수 있었다. 개발 빌드에서는 여기서 켠다.
 	if OS.is_debug_build():
 		_row("개발자 모드", _switch(developer, func(v: bool) -> void:

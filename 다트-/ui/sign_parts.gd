@@ -17,10 +17,10 @@ const Sfx = preload("res://art/audio/sfx.gd")
 const Preferences = preload("res://ui/player_preferences.gd")
 const Look = preload("res://ui/ui_look.gd")
 ## 정해진 낱말: 이름 → [글자, 글자 크기]. 소수점이 있는 셋은 방 만들기 · 참가 화면의 큰 제목(1.3배)으로도 쓴다.
-const WORDS := {"apply": ["적용", 41], "back": ["뒤로", 38], "controls": ["조작", 39], "create": ["방 만들기", 54.4], "dev": ["개발자", 39],
-	"enter": ["입장", 41], "join": ["참가", 41], "leave": ["방 나가기", 40], "quit": ["나가기", 54], "resume": ["계속하기", 40],
-	"rules": ["방 규칙", 39], "screen": ["화면", 38], "settings": ["설정", 54], "solo": ["혼자 하기", 54.7], "sound": ["소리", 39],
-	"title": ["설정", 70], "together": ["같이 하기", 54.4], "voice": ["음성", 39]}
+const WORDS := {"apply": ["적용", 41], "back": ["뒤로", 38], "controls": ["조작", 39], "create": ["방 만들기", 54.4], "credits": ["크레딧", 54.4], "dev": ["개발자", 39],
+	"enter": ["입장", 41], "join": ["참가", 41], "keep": ["안 보내기", 44], "send": ["보내기", 44], "leave": ["방 나가기", 40], "menu": ["메뉴로", 50], "options": ["설정", 40], "quit": ["나가기", 54], "resume": ["계속하기", 40],
+	"rules": ["방 규칙", 39], "screen": ["화면", 38], "settings": ["설정", 54], "skip": ["건너뛰기", 40], "solo": ["혼자 하기", 54.7], "sound": ["소리", 39],
+	"title": ["설정", 70], "tutorial": ["튜토리얼", 54.4], "together": ["같이 하기", 54.4], "voice": ["음성", 39]}
 
 ## 시소 스위치 그림(rocker_0 ~ 4) 폴더.
 const DIR := "res://art/ui/sign/"
@@ -71,6 +71,25 @@ static func field(text: String, placeholder: String = "", secret: bool = false, 
 	edit.add_theme_font_size_override("font_size", font_size)
 	Look.style_field(edit)
 	return edit
+
+
+## 스크롤 막대: 얇은 놋쇠 줄만.
+static func thin_scrollbar(bar: VScrollBar) -> void:
+	var empty := StyleBoxEmpty.new()
+	empty.content_margin_left = 4
+	empty.content_margin_right = 4
+	bar.add_theme_stylebox_override("scroll", empty)
+	bar.add_theme_stylebox_override("scroll_focus", empty)
+	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		var grab := StyleBoxFlat.new()
+		grab.bg_color = Color(EDGE_ON, 0.35 if state == "grabber" else 0.6)
+		grab.set_corner_radius_all(3)
+		grab.content_margin_left = 3
+		grab.content_margin_right = 3
+		# 글이 아주 길어도 잡을 수 있는 길이는 남긴다.
+		grab.content_margin_top = 14
+		grab.content_margin_bottom = 14
+		bar.add_theme_stylebox_override(state, grab)
 
 
 ## 뒤 3D 화면을 조금 흐리고 어둡게 덮는 판(설정 창 방 안 · 방 만들기 · 참가 화면). dim = 남기는 밝기.

@@ -64,6 +64,18 @@ String StoveClient::get_sdk_version() const {
 	return result ? String(version) : String();
 }
 
+String StoveClient::get_user_id() const {
+	if (state != STATE_READY) {
+		return String();
+	}
+	StoveGuard<IStoveUser> user;
+	StoveResultGuard result(Stove_GetUser(user.Put()));
+	if (!result || user->GetUserId() == 0) {
+		return String();
+	}
+	return String::num_uint64(user->GetUserId());
+}
+
 void StoveClient::fail(const String &p_step, const IStoveCallbackResult *p_result) {
 	state = STATE_FAILED;
 	error = p_step + String(" code=") + String::num_int64(p_result->GetResult()->GetResultCode()) + String(" ") + sdk_text(p_result->GetErrorMessage());
@@ -142,6 +154,7 @@ void StoveClient::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_state"), &StoveClient::get_state);
 	ClassDB::bind_method(D_METHOD("get_error"), &StoveClient::get_error);
 	ClassDB::bind_method(D_METHOD("get_sdk_version"), &StoveClient::get_sdk_version);
+	ClassDB::bind_method(D_METHOD("get_user_id"), &StoveClient::get_user_id);
 
 	// must_quit = 게임시간 선택제의 시간이 끝났다. 글은 고치지 말고 그대로 보여 준다(SDK 문서).
 	ADD_SIGNAL(MethodInfo("notice_received", PropertyInfo(Variant::STRING, "message"), PropertyInfo(Variant::INT, "seconds"), PropertyInfo(Variant::BOOL, "must_quit")));

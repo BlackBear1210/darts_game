@@ -28,6 +28,8 @@ public:
 	State get_state() const { return state; }
 	godot::String get_error() const { return error; }
 	godot::String get_sdk_version() const;
+	// 로그인한 계정의 번호(GameUserId). READY 일 때만 있고, 읽지 못하면 빈 글자.
+	godot::String get_user_id() const;
 
 protected:
 	static void _bind_methods();

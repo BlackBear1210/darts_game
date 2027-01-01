@@ -27,6 +27,8 @@ const BOT_SEAT_WAIT: float = 4.0
 ## 방해 시간: 차례가 시작되면 던지는 사람은 이만큼(초) 기다리고, 그동안 다른 사람이 카드를 쓴다. 0 = 없음.
 ## 설문 "카드를 읽고 쓸 시간이 모자라요"(D · E · F) — 테이블 모임을 빼면 쉬는 시간이 없어져 같이 넣는다. 2초 · 3초 시험 → 시연값 2.5.
 const DISRUPT_SECONDS: float = 2.5
+## 튜토리얼 방(RoomSettings.tutorial)의 한 차례(초). 시간에 쫓기지 않게 사실상 제한을 없앤다.
+const TUTORIAL_TURN_SECONDS: float = 3600.0
 
 @export var config: MatchConfig = preload("res://game/match/default_match.tres")
 
@@ -592,7 +594,7 @@ func _process(delta: float) -> void:
 		return
 	match state.phase:
 		MatchState.Phase.AIMING:
-			if cards != null and not card_test_active:
+			if cards != null and not _scripted():
 				cards.tick_bots()
 			if _now() >= _turn_end:
 				_count_idle()
@@ -600,12 +602,12 @@ func _process(delta: float) -> void:
 			else:
 				_tick_fuse()
 		MatchState.Phase.FLIGHT:
-			if cards != null and not card_test_active:
+			if cards != null and not _scripted():
 				cards.tick_bots()
 			if _now() >= _phase_end:
 				_land_dart()
 		MatchState.Phase.SETTLING:
-			if not card_test_active and _now() >= _phase_end:
+			if not _scripted() and _now() >= _phase_end:
 				_advance_turn()
 		MatchState.Phase.TABLE:
 			if _everyone_seated() or _now() >= _phase_end:
@@ -619,6 +621,37 @@ func _process(delta: float) -> void:
 				finale.advance()
 
 
+## 차례와 봇 카드를 경기 규칙이 아니라 다른 곳이 정하는가(카드 조합 테스트 · 튜토리얼).
+func _scripted() -> bool:
+	return card_test_active or room_settings.tutorial
+
+
+## [방장] 튜토리얼(game/tutorial/tutorial.gd)이 다음 차례를 연다: peer_id 가 다트를 새로 받아 던지고, 내 손패는 hand 가 된다.
+## 걸려 있던 카드 효과는 모두 지운다. 다트가 날아가는 동안에는 열지 않는다(false).
+func tutorial_turn(peer_id: int, hand: Array[int] = []) -> bool:
+	var thrower: MatchPlayer = state.find_player(peer_id)
+	if not multiplayer.is_server() or not room_settings.tutorial or cards == null or thrower == null \
+			or state.phase not in [MatchState.Phase.AIMING, MatchState.Phase.SETTLING]:
+		return false
+	state.find_player(local_peer_id).hand.assign(hand)
+	state.turn_index = state.players.find(thrower)
+	_refill_darts()
+	cards.begin_round()
+	_begin_turn()
+	return true
+
+
+## [방장] 튜토리얼: 라운드가 끝나고 자리로 모이는 때를 연다. 실제 경기와 같은 단계이고 제한 시간만 없다.
+func tutorial_gather() -> bool:
+	if not multiplayer.is_server() or not room_settings.tutorial or cards == null \
+			or state.phase not in [MatchState.Phase.AIMING, MatchState.Phase.SETTLING]:
+		return false
+	cards.end_round()
+	_pending_hit.clear()
+	_set_phase(MatchState.Phase.TABLE, TUTORIAL_TURN_SECONDS)
+	return true
+
+
 ## 라운드의 다트가 시작되기 전 카드 나눠 주기(2026-10-28 사용자 요청).
 ## 쓴 만큼만 7장까지 채운다 — 한 장도 안 썼으면 한 장도 받지 않는다(CardHandRules 확정 규칙).
 ## 라운지 경기는 받은 카드를 MatchCards.VIEW_SECONDS 동안 확인만 하고 바로 다트로 간다(카드는 다트 턴에 쓴다).
@@ -627,6 +660,11 @@ func _begin_cards(before: String = "") -> void:
 	# 라운드 시작 = 모두가 다트를 받는 때(2026-11-15). 카드를 끈 방도 여기를 지나므로 맨 먼저 채운다.
 	_refill_darts()
 	if room_settings.social_lobby and not room_settings.cards_enabled:
+		_begin_turn()
+		return
+	if room_settings.tutorial:
+		# 카드는 카드를 배우는 단계에서 튜토리얼이 나눠 준다(tutorial_turn).
+		cards.begin_round()
 		_begin_turn()
 		return
 	var dealt: int = 0
@@ -702,10 +740,10 @@ func _begin_turn() -> void:
 		_set_phase(MatchState.Phase.SETTLING, config.settle_seconds)
 		return
 	# 방해 시간(벌칙 차례는 카드가 없어 빼고): 던질 수 있는 때를 늦추고, 그만큼 차례 시간을 늘린다.
-	var window: float = 0.0 if punishing or card_test_active else DISRUPT_SECONDS
+	var window: float = 0.0 if punishing or _scripted() else DISRUPT_SECONDS
 	_throw_open_at = _now() + window
 	_fuse_end = -1.0
-	var seconds: float = config.turn_seconds
+	var seconds: float = TUTORIAL_TURN_SECONDS if room_settings.tutorial else config.turn_seconds
 	# 기다리는 동안 받은 타이머 감소 카드(2026-12-19): 이번 차례 투척 시간을 줄여서 연다.
 	if thrower != null and cards != null and not punishing:
 		var ratio: float = cards.actions.take_timer_cut(thrower.peer_id)

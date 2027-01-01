@@ -1,7 +1,10 @@
 extends RefCounted
 ## 개인 표시 설정은 방 규칙과 분리한다. 화면 효과를 꺼도 점수·스턴 판정은 바뀌지 않는다.
 const Mixer = preload("res://art/audio/sfx_mixer.gd")
+const SaveFile = preload("res://app/save_file.gd")
 const SaveGuard = preload("res://app/save_guard.gd")
+## 화질 · 소리 장치처럼 이 PC 에 맞춘 값이라 계정 폴더(클라우드에 올라감)에 넣지 않는다. 꾸미기 차림은 app/player_wallet.gd 에 있다.
+const PATH: String = "user://player_preferences.cfg"
 static var master: float = 0.8
 static var music: float = 0.5
 ## 소품·장난 효과음(병 깨짐·통통 튐·음식 철퍽 — 라운지 소품). 예전 이름 "상호작용 효과음"이라 저장 키는 sfx 그대로다.
@@ -55,8 +58,6 @@ static var input_device: String = "Default"
 static var output_device: String = "Default"
 ## 사람마다 목소리 볼륨·음소거. 표시 이름 → [볼륨(0~2), 음소거]. 다음 판에도 같은 이름이면 그대로 쓴다.
 static var voice_people: Dictionary = {}
-## 내 꾸미기 차림(2026-11-15 꾸미기 방). 다음 판에도 그대로 입고 들어간다. 값 검사는 art/characters/player_outfit.gd sanitize.
-static var look: Dictionary = {}
 ## 아래 가운데 키 안내 칩·카드 쓰는 법 한 줄을 보일지(2026-11-21 사용자 요청 — 배그처럼 N 키로 숨기기). 저장된다.
 static var show_key_hints: bool = true
 ## 방 조명 조절(2026-12-19, 조명 창 L): 등 밝기 · 구석 밝기 · 빛 색(-1 푸르게 ~ 1 노랗게) · 번짐. 내 화면에만 걸린다(game/table/light_dial.gd).
@@ -71,8 +72,10 @@ const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "em
 static func load_saved() -> void:
 	if loaded: return
 	loaded = true
-	var file := ConfigFile.new()
-	if file.load("user://player_preferences.cfg") == OK:
+	var file: ConfigFile = SaveFile.read(PATH)
+	if file == null:
+		file = SaveFile.read_old("player_preferences.cfg")
+	if file != null:
 		master = clampf(float(file.get_value("audio", "master", 0.8)), 0, 1)
 		music = clampf(float(file.get_value("audio", "music", 0.5)), 0, 1)
 		sfx = clampf(float(file.get_value("audio", "sfx", 0.7)), 0, 1)
@@ -106,8 +109,6 @@ static func load_saved() -> void:
 		output_device = str(file.get_value("voice", "output_device", "Default"))
 		var people: Variant = file.get_value("voice", "people", {})
 		if people is Dictionary: voice_people = people
-		var saved_look: Variant = file.get_value("outfit", "look", {})
-		if saved_look is Dictionary: look = saved_look
 		show_key_hints = bool(file.get_value("display", "key_hints", true))
 		light_lamp = clampf(float(file.get_value("display", "light_lamp", 1.0)), 0.2, 2.0)
 		light_corner = clampf(float(file.get_value("display", "light_corner", 1.0)), 0.0, 2.5)
@@ -280,6 +281,5 @@ static func save() -> void:
 	file.set_value("voice", "input_device", input_device)
 	file.set_value("voice", "output_device", output_device)
 	file.set_value("voice", "people", voice_people)
-	file.set_value("outfit", "look", look)
-	file.save("user://player_preferences.cfg")
+	SaveFile.write(file, PATH)
 	apply()
