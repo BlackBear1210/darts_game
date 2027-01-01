@@ -386,6 +386,7 @@ func _screen() -> void:
 	var codes: Array[String] = [Preferences.Language.KOREAN, Preferences.Language.ENGLISH]
 	_row("언어 · Language", Sign.choice(["한국어", "English"], codes.find(Preferences.language), func(v: int) -> void:
 		Preferences.language = codes[v]
+		Preferences.language_chosen = true
 		# 안내는 바꾸려는 언어로 보여 준다.
 		_note.text = "" if codes[v] == Preferences.Language.current else ("게임을 다시 켜면 한국어로 바뀌어요." if v == 0 else "Restart the game to switch to English.")))
 	_row("전체 화면", _switch(Preferences.fullscreen, func(v: bool) -> void: Preferences.fullscreen = v))

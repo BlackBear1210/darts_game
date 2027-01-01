@@ -3,6 +3,7 @@ extends SceneTree
 
 const Language = preload("res://lang/language.gd")
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
+const Preferences = preload("res://ui/player_preferences.gd")
 
 const CASES: Dictionary = {
 	"혼자 하기": "Play Solo",
@@ -42,6 +43,31 @@ const NOT_TEXT: Array[String] = ["Godot/app_userdata/다트", "캐릭터 조각 
 const DEVELOPER_PART := "func _developer() -> void:"
 
 
+## 처음 켠 언어: 윈도우가 한국어면 한국어, 그 밖에는 영어. 직접 고른 언어만 저장한다.
+func _choice() -> int:
+	var failed: int = 0
+	for computer: String in ["ko", "en", "ja", "zh", "de"]:
+		if Language.first_choice(computer) != ("ko" if computer == "ko" else "en"):
+			failed += 1
+			printerr("FAIL first language on a %s computer" % computer)
+	var file := ConfigFile.new()
+	Preferences._load_language(file)
+	Preferences._save_language(file)
+	if Preferences.language != Language.first_choice() or file.has_section_key("display", "language"):
+		failed += 1
+		printerr("FAIL a language nobody chose was saved")
+	for code: String in ["ko", "en"]:
+		file = ConfigFile.new()
+		Preferences.language = code
+		Preferences.language_chosen = true
+		Preferences._save_language(file)
+		Preferences._load_language(file)
+		if Preferences.language != code or Language.current != code:
+			failed += 1
+			printerr("FAIL chosen language %s was not kept" % code)
+	return failed
+
+
 func _initialize() -> void:
 	Language.start(Language.KOREAN)
 	var failed: int = 0
@@ -57,6 +83,7 @@ func _initialize() -> void:
 				failed += 1
 				printerr("FAIL card %s has no English %s" % [card.id, key])
 	failed += _scan_source()
+	failed += _choice()
 	var started: int = Time.get_ticks_usec()
 	for number in range(500):
 		TranslationServer.translate("%d발 남음 · 누구나 카드 사용\n겨눈 사람에게 · 우클릭은 나에게" % number)

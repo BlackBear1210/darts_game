@@ -35,8 +35,8 @@ var _lock := Mutex.new()
 
 
 ## 처음 켠 사람의 언어: 윈도우가 한국어면 한국어, 그 밖에는 영어.
-static func first_choice() -> String:
-	return KOREAN if OS.get_locale_language() == KOREAN else ENGLISH
+static func first_choice(computer: String = OS.get_locale_language()) -> String:
+	return KOREAN if computer == KOREAN else ENGLISH
 
 
 ## 게임을 켤 때 한 번 부른다(ui/player_preferences.gd load_saved).
