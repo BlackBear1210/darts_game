@@ -219,7 +219,8 @@ func _draw_arrow() -> void:
 ## 줄 하나를 글과 키 모양으로 채운다. "[F] 로 앉으세요" → 키 그림 F + 글.
 func _fill(line: HBoxContainer, text: String, font_size: int, color: Color) -> void:
 	_clear(line)
-	var rest: String = text
+	# 나누기 전에 문장째로 번역한다. 조각마다 번역하면 영어 말 순서를 맞출 수 없다.
+	var rest: String = tr(text)
 	while not rest.is_empty():
 		var open: int = rest.find("[")
 		var close: int = rest.find("]")

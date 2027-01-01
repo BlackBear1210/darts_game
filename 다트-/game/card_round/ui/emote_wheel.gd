@@ -252,6 +252,7 @@ static func _back(x: float) -> float:
 
 
 func _text(canvas: Control, text: String, at: Vector2, size: int, color: Color) -> void:
+	text = tr(text)
 	var font: Font = CardFaces.bold_font()
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var origin := at - Vector2(width * 0.5, 0)
@@ -295,7 +296,7 @@ func _draw_wheel(center: Vector2) -> void:
 			_draw_motion(_motions()[i], icon_at, (32.0 + 8.0 * lift) * unfold, PubTheme.INK if lit else PubTheme.PAPER)
 		if unfold < 0.7:
 			continue
-		var label: String = _slice_name(i)
+		var label: String = tr(_slice_name(i))
 		var font_size: int = 26 if lit else 22
 		var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		_pad.draw_string(font, icon_at + Vector2(-width * 0.5, 72), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
@@ -306,6 +307,7 @@ func _draw_wheel(center: Vector2) -> void:
 	var hint: String = PAGE_NAMES[page]
 	if highlighted >= 0:
 		hint = _slice_name(highlighted)
+	hint = tr(hint)
 	var hint_size: int = 22
 	var hint_width: float = font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size).x
 	_pad.draw_string(font, center + Vector2(-hint_width * 0.5, 9), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_size, PubTheme.GOLD)

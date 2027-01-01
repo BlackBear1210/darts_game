@@ -539,6 +539,7 @@ func _text_center(value: String, baseline: Vector2, pixels: int, tint: Color, ki
 
 
 func _text_center_font(font: Font, value: String, baseline: Vector2, pixels: int, tint: Color) -> void:
+	value = tr(value)
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
 	_text_font(font, value, baseline - Vector2(width * 0.5, 0), pixels, tint)
 
@@ -549,7 +550,12 @@ func _text(value: String, baseline: Vector2, pixels: int, tint: Color, limit: fl
 
 ## 글자 + 아래 짙은 그림자(판에 새긴 듯 — 멀리서도 글자 가장자리가 또렷하다).
 func _text_font(font: Font, value: String, baseline: Vector2, pixels: int, tint: Color, limit: float = -1) -> void:
+	value = tr(value)
 	var shade := Color(colors().head.darkened(0.5), SHADOW_ALPHA * tint.a)
+	# 칸보다 긴 이름은 7할까지 줄이고, 그래도 넘치면 자른다.
+	if limit > 0.0:
+		var wide: float = font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+		if wide > limit: pixels = maxi(floori(pixels * limit / wide), roundi(pixels * 0.7))
 	draw_string(font, baseline + TEXT_SHADOW, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, shade)
 	draw_string(font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT, limit, pixels, tint)
 

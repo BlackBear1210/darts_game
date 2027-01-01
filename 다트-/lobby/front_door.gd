@@ -68,7 +68,7 @@ const PRIVATE_NOTE := "초대 코드가 있어야 들어와요. 비밀번호는 
 var settings := RoomSettings.new()
 ## 방 만들기 화면이 처음 골라 두는 놀이 방식. 2026-11-29 사용자 결정: 우리 기본 방은 "파티 · 변수가 가득"(특수 카드·소품·펍).
 const DEFAULT_PRESET: int = 1
-var player_name: String = "플레이어"
+var player_name: String = TranslationServer.translate("플레이어")
 var password: String = ""
 var port: int = 7000
 ## 방 코드만으로 만나는 판(EOS). 주소 · 포트 줄을 숨긴다(app/main.gd 가 정한다).
@@ -517,7 +517,7 @@ func _create(solo: bool, reset: bool = true) -> void:
 	# 오른쪽 칸: 방 정보.
 	var room := _column(1)
 	_row(room, "플레이어 이름", _name_field())
-	var room_name := Sign.field(settings.room_name)
+	var room_name := Sign.field(tr(settings.room_name))
 	room_name.max_length = 32
 	room_name.text_changed.connect(func(v: String) -> void: settings.room_name = v)
 	_row(room, "방 이름", room_name)

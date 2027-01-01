@@ -48,16 +48,18 @@ func _draw() -> void:
 			draw_rect(Rect2(6, middle - 16, WIDTH - 12, 32), ACTIVE_BAND)
 			draw_rect(Rect2(6, middle - 16, 4, 32), EffectIcons.GOOD)
 		EffectIcons.draw_seat_badge(self, Vector2(30, middle), int(row[0]), 12.0)
-		var name: String = str(row[1])
+		var name: String = tr(str(row[1]))
 		var name_color: Color = EffectIcons.GOOD if throwing else Style.CREAM
 		draw_string(font, Vector2(52, middle + 7), name, HORIZONTAL_ALIGNMENT_LEFT, WIDTH - 100.0, NAME_SIZE, name_color)
 		if row[3]:
 			var name_width: float = minf(font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x, WIDTH - 100.0)
-			var chip := Vector2(52 + name_width + 22, middle)
+			var me_word: String = tr("나")
+			var me_half: float = maxf(7.0, font.get_string_size(me_word, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x * 0.5)
+			var chip := Vector2(52 + name_width + 15 + me_half, middle)
 			var chip_box := StyleBoxFlat.new()
 			chip_box.bg_color = ME_CHIP
 			chip_box.border_color = Color(EffectIcons.SOFT, 0.55)
 			chip_box.set_border_width_all(1)
 			chip_box.set_corner_radius_all(11)
-			draw_style_box(chip_box, Rect2(chip - Vector2(14, 11), Vector2(28, 22)))
-			draw_string(font, chip + Vector2(-7, 5), "나", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, EffectIcons.SOFT)
+			draw_style_box(chip_box, Rect2(chip - Vector2(me_half + 7, 11), Vector2(me_half * 2 + 14, 22)))
+			draw_string(font, chip + Vector2(-me_half, 5), me_word, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, EffectIcons.SOFT)

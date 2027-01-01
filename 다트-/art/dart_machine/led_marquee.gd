@@ -132,7 +132,7 @@ func _hold_time(line: Dictionary) -> float:
 
 ## 판에 다 들어가지 않는 길이(칸). 0 이면 가운데 정렬로 다 보인다.
 func _overflow(line: Dictionary) -> float:
-	var width: float = Style.font("body").get_string_size(str(line.get("text", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_PIXELS).x
+	var width: float = Style.font("body").get_string_size(tr(str(line.get("text", ""))), HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_PIXELS).x
 	return maxf(0.0, width - (CELLS.x - MARGIN * 2.0))
 
 
@@ -154,7 +154,7 @@ func _draw() -> void:
 ## 한 줄. y_offset = 줄 넘김 위치(칸), age = 긴 글이 흐른 시간.
 func _line(line: Dictionary, y_offset: float, age: float) -> void:
 	var font: Font = Style.font("body")
-	var text := str(line.get("text", ""))
+	var text := tr(str(line.get("text", "")))
 	var color: Color = line.get("color", AMBER)
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_PIXELS).x
 	var travel := _overflow(line)

@@ -977,7 +977,7 @@ func _draw_overlay() -> void:
 		_overlay.draw_circle(c + Vector2(-r * 0.34, -r * 0.12), r * 0.08, Style.INK)
 		_overlay.draw_circle(c + Vector2(r * 0.34, -r * 0.12), r * 0.08, Style.INK)
 		_overlay.draw_circle(c + Vector2(0, r * 0.16), r * 0.1, Style.INK)
-		Style.font("heading").draw_string(_overlay.get_canvas_item(), c + Vector2(-140, -r * 0.42), "푹신!", HORIZONTAL_ALIGNMENT_CENTER, 280, 54, Style.INK)
+		Style.font("heading").draw_string(_overlay.get_canvas_item(), c + Vector2(-140, -r * 0.42), tr("푹신!"), HORIZONTAL_ALIGNMENT_CENTER, 280, 54, Style.INK)
 
 
 # ─────────────────────────────── 입력·도우미 ───────────────────────────────

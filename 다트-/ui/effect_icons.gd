@@ -234,7 +234,7 @@ func _draw() -> void:
 		var slot: Rect2 = _slots[int(icon.uid)]
 		_draw_icon(icon, slot.position, alpha)
 		if _has_value(icon):
-			draw_string(heading, Vector2(slot.get_center().x - SLOT * 0.5, slot.position.y + ICON + 40.0), str(icon.label),
+			draw_string(heading, Vector2(slot.get_center().x - SLOT * 0.5, slot.position.y + ICON + 40.0), tr(str(icon.label)),
 				HORIZONTAL_ALIGNMENT_CENTER, SLOT, NAME_SIZE, Color(Style.CREAM, alpha))
 	for ghost: Dictionary in _ghosts:
 		var t: float = clampf(float(ghost.age) / SPEND_SECONDS, 0.0, 1.0)

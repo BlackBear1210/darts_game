@@ -59,7 +59,7 @@ func show_target(target_name: String, target_seat: int, usable: bool, name_width
 		_badge.queue_redraw()
 	_badge.visible = seat >= 0
 	_name.text = target_name
-	var wide: float = _name.get_theme_font("font").get_string_size(target_name, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x
+	var wide: float = _name.get_theme_font("font").get_string_size(tr(target_name), HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x
 	_name.custom_minimum_size.x = minf(ceilf(wide) + 2.0, name_width)
 
 

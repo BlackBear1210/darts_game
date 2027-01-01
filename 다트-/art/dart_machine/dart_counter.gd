@@ -112,10 +112,11 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(SIZE)), GLASS)
 	var font: Font = Style.font("body")
 	if not caption.is_empty():
-		var width: float = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
-		draw_string(font, Vector2((SIZE.x - width) * 0.5, 64), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, AMBER)
+		var words: String = tr(caption)
+		var width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+		draw_string(font, Vector2((SIZE.x - width) * 0.5, 64), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, AMBER)
 		return
-	draw_string(font, Vector2(22, 36), "남은 다트", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, LABEL)
+	draw_string(font, Vector2(22, 36), tr("남은 다트"), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, LABEL)
 	draw_string(font, Vector2(24, 78), "DARTS", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(LABEL, 0.45))
 	Display.draw_digits(self, str(left), Vector2(226, 10), 80, 100, AMBER, AMBER_OFF)
 	draw_line(Vector2(DART_AREA.x - 14, 14), Vector2(DART_AREA.x - 14, SIZE.y - 14), Color(LABEL, 0.18), 2.0)

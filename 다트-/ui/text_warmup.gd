@@ -8,7 +8,10 @@ extends Control
 ##   글자 크기를 매 프레임 바꾸면 크기마다 새로 새긴다 → 커졌다 작아지는 글자는 크기 대신 draw_set_transform 배율로 키운다.
 
 const Style = preload("res://ui/lounge_style.gd")
+const Language = preload("res://lang/language.gd")
 const PER_FRAME: int = 2
+## 영어로 켰으면 아래 TEXTS 의 글자 대신 알파벳을 같은 크기로 새긴다.
+const LATIN := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!'+−#:"
 ## 화면에 보이지 않는 자리.
 const AWAY := Vector2(-4000, -4000)
 ## [글꼴, 크기, 외곽선(0 = 없음), 글자들]. 크기는 그리는 쪽(괄호 안)과 같아야 한다.
@@ -37,7 +40,7 @@ var _seen: Dictionary = {}
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for line: Array in TEXTS:
-		_ask(line[0], line[1], line[2], line[3])
+		_ask(line[0], line[1], line[2], LATIN if Language.current == Language.ENGLISH else line[3])
 
 
 ## 새로 들어온 사람의 이름도 미리 새긴다(차례 판 "○○ 차례" · 카드 알림).

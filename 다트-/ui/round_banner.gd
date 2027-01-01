@@ -168,6 +168,7 @@ func _draw_seconds(font: Font, baseline_center: Vector2, font_size: int, color: 
 
 
 func _draw_centered(font: Font, baseline_center: Vector2, text: String, font_size: int, color: Color) -> void:
+	text = tr(text)
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	draw_string(font, baseline_center - Vector2(width * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 

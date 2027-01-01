@@ -198,11 +198,11 @@ class Bar extends Control:
 	func _draw() -> void:
 		var colors := Look.tip_colors()
 		var font := Look.word_font()
-		draw_string(font, Vector2(2, 20), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colors[1])
+		draw_string(font, Vector2(2, 20), tr(title), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, colors[1])
 		var words: String = str(roundi(value * 100.0))
 		if not ends[0].is_empty():
 			words = "그대로" if absf(value) < 0.005 else "%s %d" % [ends[0] if value < 0.0 else ends[1], roundi(absf(value) * 100.0)]
-		draw_string(font, Vector2(0, 20), words, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 2, 20, colors[1])
+		draw_string(font, Vector2(0, 20), tr(words), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 2, 20, colors[1])
 		var from := Vector2(10, 38)
 		var to := Vector2(size.x - 10, 38)
 		draw_line(from, to, Color(colors[1], 0.28), 6.0, true)

@@ -208,7 +208,8 @@ static func draw_dart(canvas: CanvasItem, at: Vector2, angle: float, size: float
 func _draw_ribbon(center: Vector2) -> void:
 	var font: Font = Style.font("heading")
 	var font_size := 30
-	var text_width: float = font.get_string_size(tagline, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var words: String = tr(tagline)
+	var text_width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var half := Vector2(text_width * 0.5 + 34.0, 26.0)
 	var appear: float = ease(clampf((_age - 0.45) / 0.3, 0.0, 1.0), 0.4)
 	draw_set_transform(center, -0.025, Vector2(appear, 1.0))
@@ -228,6 +229,6 @@ func _draw_ribbon(center: Vector2) -> void:
 	body.append(body[0])
 	draw_polyline(body, RIBBON.darkened(0.35), 1.5, true)
 	if appear > 0.6:
-		draw_string(font, Vector2(-text_width * 0.5, 13), tagline, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(Style.INK, 0.4))
-		draw_string(font, Vector2(-text_width * 0.5, 11), tagline, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Style.CREAM)
+		draw_string(font, Vector2(-text_width * 0.5, 13), words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(Style.INK, 0.4))
+		draw_string(font, Vector2(-text_width * 0.5, 11), words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Style.CREAM)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

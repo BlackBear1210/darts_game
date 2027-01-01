@@ -77,6 +77,7 @@ F5는 `Main/FrontDoor`로 시작한다. `RoomSettings`는 공유 규칙, `Player
 - `game/table/seat_cards.gd`, `held_cards.gd`: 매트 위 앞면 카드와 다른 캐릭터 왼손 카드 부채. 스냅샷의 hand/pending_slot 을 보여 주기만 한다.
 - `game/lounge/emotes.gd`: T 감정표현. 손님 → 방장 `"emote"` 액션, 방장이 간격 확인 후 `"emote"` 이벤트. 봇 반응은 방장이 킬로그로 정한다.
 - `network/voice_chat.gd`(2026-11-01): `NetworkSession/VoiceChat`. 마이크 → 16 kHz μ-law 40 ms 묶음 → 손님 `_voice_up`(채널 3) → 방장이 발신자·방·크기·초당 양 검사 후 `_voice_down` 으로 같은 방 사람에게 중계. 말하는 사람마다 AudioStreamGenerator 재생기(버스 `Voice`). `class_name` 없이 `preload` 로 쓴다.
+- `lang/`(2027-01-02): 영어. `language.gd` 가 번역표 `en.po` 를 읽어 Godot 번역기에 끼운다. 라벨 · 버튼 · 3D 글자는 저절로 바뀌고 `draw_string` 만 `tr()` 로 감싼다. 언어는 `player_preferences.gd` 가 켤 때 한 번 정한다(처음에는 윈도우 언어). 영어 카드 그림은 `art/cards/en/`(`make_card_art.py` 가 만든다). 고치는 법은 `lang/README.md`.
 - `network/ping_meter.gd`(2027-01-01): `NetworkSession/PingMeter`. 방장이 1초마다 번호를 보내고 손님이 돌려준 시간으로 핑을 잰다. 잰 값은 다음 번호에 실어 모두에게 알린다. ENet · EOS · 스팀에서 같은 코드다. 화면은 `ui/player_list.gd`.
 - `ui/player_list.gd`(2026-11-01): Tab 플레이어 목록 — 누르는 동안 보기·짧게 = 고정, 점수·핑·말하는 중, 사람마다 목소리 볼륨/음소거(`PlayerPreferences.voice_people`). 무효 대상 고르기가 필요할 때는 `LoungeHUD.tab_picks_target()` 이 Tab 을 가져간다.
 - `game/player/bot_social.gd`(2026-11-01): 싱글 플레이 방장 전용 봇 어울리기 — 사람 차례 레인 옆 방해, 카드 라운드 수다, 빗나감·당함 비틱, 감정 답장. `GameView._drive_bot` 이 차례 아닌 봇을 먼저 여기에 맡긴다. 감정은 `Emotes.bot_say` 로 보통 경로를 지난다.

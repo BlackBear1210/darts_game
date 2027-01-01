@@ -265,7 +265,7 @@ func _refresh_label() -> void:
 	_label.text = "%s%s" % [PlayerLook.tag(identity.seat, identity.display_name), tags]
 	_label.modulate = COLORS[identity.seat].lightened(0.7 if _throwing_turn else 0.35)
 	var font: Font = _label.font if _label.font != null else ThemeDB.fallback_font
-	_label_half = font.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT).x * LABEL_PIXEL * 0.5
+	_label_half = font.get_string_size(tr(_label.text), HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT).x * LABEL_PIXEL * 0.5
 	_label.visible = not screen_plate
 
 

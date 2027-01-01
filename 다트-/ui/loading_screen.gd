@@ -17,6 +17,7 @@ extends CanvasLayer
 const Style = preload("res://ui/lounge_style.gd")
 const Logo = preload("res://ui/darty_logo.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
+const Language = preload("res://lang/language.gd")
 
 ## 화면 맨 위 층(HUD · 설정 창보다 위).
 const LAYER: int = 120
@@ -152,7 +153,7 @@ func _ready() -> void:
 	if card_type < 0:
 		card_type = _random_card()
 	if card_type >= 0:
-		_card = load(str(CardCatalog.card(card_type).art)) as Texture2D
+		_card = load(Language.picture(str(CardCatalog.card(card_type).art))) as Texture2D
 		_card_text = CardCatalog.short_text(card_type)
 		if _card_text.is_empty():
 			_card_text = str(CardCatalog.card(card_type).name)
@@ -246,10 +247,11 @@ func _draw_tip_bar(scale_ratio: float) -> void:
 	var font: Font = Style.font("body")
 	var label := "TIP  ·  "
 	var label_width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	var width: float = label_width + font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var words: String = tr(tip)
+	var width: float = label_width + font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	var at := Vector2((_canvas.size.x - width) * 0.5, top + height * 0.5 + font_size * 0.36)
 	_canvas.draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Style.GOLD)
-	_canvas.draw_string(font, at + Vector2(label_width, 0.0), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Style.MUTED)
+	_canvas.draw_string(font, at + Vector2(label_width, 0.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Style.MUTED)
 
 
 ## 다트판: 숫자 띠 → 칸(싱글 검정/미색 · 더블·트리플 빨강/초록) → 불 → 철사 테.
@@ -360,6 +362,7 @@ func _draw_card() -> void:
 
 ## 기준 화면 좌표 at 에 가운데 맞춘 글(at.y = 글 바닥선).
 func _draw_centered(text: String, at: Vector2, font: Font, font_size: int, color: Color) -> void:
+	text = tr(text)
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_canvas.draw_string(font, Vector2(at.x - width * 0.5, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 

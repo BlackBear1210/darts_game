@@ -207,7 +207,7 @@ func _update_banner(state: MatchState, me_id: int) -> void:
 	if state.phase == MatchState.Phase.AIMING and active != null and state.turn_id != _turn_seen and state.punish_target == 0:
 		_turn_seen = state.turn_id
 		_banner_mine = active.peer_id == me_id
-		_banner_title = "내 차례!" if _banner_mine else "%s 차례" % active.display_name
+		_banner_title = tr("내 차례!" if _banner_mine else "%s 차례" % active.display_name)
 		_banner_from = _time
 		_banner_until = _time + BANNER_SECONDS
 		if _banner_mine: Sfx.play(self, "my_turn", -6.0, 1.0, Preferences.BUS_GAME)
@@ -256,7 +256,7 @@ func _draw_rows(font: Font) -> void:
 		if row[3]:
 			_plate(Rect2(LIST_AT.x - 8, top + 3, SCORE_RIGHT - LIST_AT.x + 18, ROW - 6), Look.TOMATO, 14)
 		EffectIcons.draw_seat_badge(self, Vector2(LIST_AT.x + 14, middle), int(row[0]), 12.0)
-		var name: String = str(row[1])
+		var name: String = tr(str(row[1]))
 		var base: float = middle + NAME_SIZE * 0.36
 		_word(font, Vector2(LIST_AT.x + NAME_LEFT, base), name, NAME_SIZE, Look.PAPER, NAME_WIDTH)
 		if row[4]:
@@ -304,6 +304,7 @@ func _draw_banner(font: Font) -> void:
 		sub = _my_step()
 	if sub.is_empty():
 		return
+	sub = tr(sub)
 	var sub_width: float = font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, SUB_SIZE).x
 	var line_y: float = center.y + height * 0.5 + 34.0
 	# 글과 막대를 진한 갈색 딱지 위에 올린다 — 판이 낮게 뜨면 뒤의 머신 간판 글자와 겹쳐 읽기 어려웠다(2026-12-17 촬영).

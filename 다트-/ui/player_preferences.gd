@@ -3,6 +3,7 @@ extends RefCounted
 const Mixer = preload("res://art/audio/sfx_mixer.gd")
 const SaveFile = preload("res://app/save_file.gd")
 const SaveGuard = preload("res://app/save_guard.gd")
+const Language = preload("res://lang/language.gd")
 ## 화질 · 소리 장치처럼 이 PC 에 맞춘 값이라 계정 폴더(클라우드에 올라감)에 넣지 않는다. 꾸미기 차림은 app/player_wallet.gd 에 있다.
 const PATH: String = "user://player_preferences.cfg"
 static var master: float = 0.8
@@ -65,8 +66,10 @@ static var light_lamp: float = 1.0
 static var light_corner: float = 1.0
 static var light_warmth: float = 0.0
 static var light_glow: float = 1.0
+## 고른 언어("ko" · "en"). 켤 때 한 번 적용한다 — 바꾸면 다음에 켤 때 바뀐다(지금 켜진 언어는 Language.current).
+static var language: String = Language.KOREAN
 static var loaded: bool = false
-const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "shadows", "frame_limit", "interact_key",
+const KEYS: Array[String] = ["master", "music", "sfx", "game_sfx", "ui_sfx", "emote_volume", "mute_unfocused", "smooth_aa", "ui_scale", "sensitivity", "visual_effects", "reduced_motion", "fullscreen", "quality", "shadows", "frame_limit", "interact_key", "language",
 	"voice_enabled", "voice_mode", "voice_key", "voice_gain", "voice_sensitivity", "voice_volume", "input_device", "output_device"]
 
 static func load_saved() -> void:
@@ -75,6 +78,7 @@ static func load_saved() -> void:
 	var file: ConfigFile = SaveFile.read(PATH)
 	if file == null:
 		file = SaveFile.read_old("player_preferences.cfg")
+	_load_language(file)
 	if file != null:
 		master = clampf(float(file.get_value("audio", "master", 0.8)), 0, 1)
 		music = clampf(float(file.get_value("audio", "music", 0.5)), 0, 1)
@@ -117,6 +121,16 @@ static func load_saved() -> void:
 	else:
 		quality = _first_quality()
 	apply()
+
+
+## 저장된 언어를 켠다. 고른 적이 없으면 윈도우 언어를 따른다. 실행 인자 `-- --language en` 은 저장하지 않고 이번만 바꾼다(시험).
+static func _load_language(file: ConfigFile) -> void:
+	language = Language.first_choice()
+	if file != null and str(file.get_value("display", "language", "")) in [Language.KOREAN, Language.ENGLISH]:
+		language = str(file.get_value("display", "language"))
+	var args := OS.get_cmdline_user_args()
+	var at: int = args.find("--language") + 1
+	Language.start(args[at] if at > 0 and at < args.size() else language)
 
 
 ## 화질을 고른 적이 없는 사람의 처음 화질. 그래픽 카드가 따로 없는(내장) PC 는 가벼움으로 시작한다 — 설정에서 언제든 바꾼다.
@@ -255,6 +269,7 @@ static func save() -> void:
 	file.set_value("audio", "ui_sfx", ui_sfx)
 	file.set_value("audio", "emote", emote_volume)
 	file.set_value("audio", "mute_unfocused", mute_unfocused)
+	file.set_value("display", "language", language)
 	file.set_value("display", "ui_scale", ui_scale)
 	file.set_value("display", "sensitivity", sensitivity)
 	file.set_value("display", "visual_effects", visual_effects)

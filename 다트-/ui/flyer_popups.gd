@@ -253,7 +253,12 @@ class Sheet extends Control:
 			draw_line(pair[0], pair[1], INK if _hot else PAPER, 8.0, true)
 
 	func _say(text: String, y: float, height: int, color: Color, font: String = "heading", left: float = -1.0) -> void:
+		text = tr(text)
 		var face: Font = Style.font(font)
+		# 종이(위쪽 줄은 닫기 단추) 안에 들어갈 때까지 줄인다. 영어는 같은 말도 더 길다.
+		var room: float = size.x - maxf(left, 16.0) - (CLOSE + 24.0 if left >= 0.0 and y < 110.0 else 16.0)
+		var wide: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, height).x
+		if wide > room: height = floori(height * room / wide)
 		if left >= 0.0:
 			draw_string(face, Vector2(left, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, height, color)
 		else:
@@ -280,7 +285,7 @@ class Sheet extends Control:
 		for k in range(rows.size()):
 			var y: float = 182.0 + 62.0 * k
 			_say(rows[k][0], y, 46, CHALK, "chalk", 42)
-			var width: float = Style.font("chalk").get_string_size(rows[k][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
+			var width: float = Style.font("chalk").get_string_size(tr(rows[k][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
 			_say(rows[k][1], y, 46, CHALK, "chalk", size.x - 42 - width)
 		_say("땅콩은 던지지 마세요", 520, 34, Color("f08a6e"), "chalk")
 

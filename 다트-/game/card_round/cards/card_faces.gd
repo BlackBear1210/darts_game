@@ -6,6 +6,7 @@ extends RefCounted
 
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Style = preload("res://ui/lounge_style.gd")
+const Language = preload("res://lang/language.gd")
 
 ## 카드 그림 크기(px). 카드 비율 2:3(0.096 × 0.144m)과 같다.
 const SIZE := Vector2i(400, 600)
@@ -56,7 +57,7 @@ static func bake(host: Node) -> void:
 	_baking = true
 	var jobs: Dictionary = {}
 	for type in range(CardCatalog.count()):
-		var art: String = CardCatalog.card(type).art
+		var art: String = Language.picture(CardCatalog.card(type).art)
 		if not art.is_empty():
 			_faces[type] = load(art)
 		else:

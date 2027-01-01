@@ -179,6 +179,13 @@ class _Chalk extends Node2D:
 
 	## 손글씨처럼: 한 글자씩 기울기 · 높낮이를 살짝 흔든다. 먼저 옅은 가루 번짐(조금씩 어긋나게 세 번) → 본 획.
 	func _write(font: Font, text: String, at: Vector2, size: int, color: Color, centered: bool) -> void:
+		# 가운데 글은 칠판 폭, 왼쪽 글은 마우스 그림 앞까지만 쓴다(영어는 더 길어서 줄여야 들어간다).
+		var unit := area.x / 630.0
+		var room := area.x - 60.0 * unit if centered else area.x - 172.0 * unit - at.x
+		var needed := _spread_width(font, text, size)
+		if needed > room:
+			size = int(size * room / needed)
+		text = tr(text)
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 		var x := at.x - width * 0.5 if centered else at.x
 		for letter in text:
@@ -201,7 +208,7 @@ class _Chalk extends Node2D:
 	## _write 가 실제로 차지하는 폭(글자 사이 간격 포함).
 	func _spread_width(font: Font, text: String, size: int) -> float:
 		var width := 0.0
-		for letter in text:
+		for letter in tr(text):
 			width += font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 			if letter != " ":
 				width += size * 0.02

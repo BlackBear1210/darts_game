@@ -383,6 +383,11 @@ func _sound_changed(bus: StringName, sample: String) -> void:
 
 
 func _screen() -> void:
+	var codes: Array[String] = [Preferences.Language.KOREAN, Preferences.Language.ENGLISH]
+	_row("언어 · Language", Sign.choice(["한국어", "English"], codes.find(Preferences.language), func(v: int) -> void:
+		Preferences.language = codes[v]
+		# 안내는 바꾸려는 언어로 보여 준다.
+		_note.text = "" if codes[v] == Preferences.Language.current else ("게임을 다시 켜면 한국어로 바뀌어요." if v == 0 else "Restart the game to switch to English.")))
 	_row("전체 화면", _switch(Preferences.fullscreen, func(v: bool) -> void: Preferences.fullscreen = v))
 	_row("화질", Sign.choice(["가벼움", "기본", "높음"], Preferences.quality, func(v: int) -> void: Preferences.quality = v))
 	# 2026-12-05 "다트판·안내판이 뿌옇다": 기본은 선명하게(SMAA). 부드럽게(TAA)는 가는 선 깜빡임이 덜하지만 움직일 때 번진다.

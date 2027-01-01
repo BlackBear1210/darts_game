@@ -26,6 +26,7 @@ const HUD_SCENE := "res://ui/game_hud.tscn"
 const CARD_WORLD := "res://game/match/card_world.gd"
 const CharacterLooks = preload("res://art/characters/character_looks.gd")
 const CardCatalog = preload("res://game/card_round/rules/card_catalog.gd")
+const Language = preload("res://lang/language.gd")
 const Sfx = preload("res://art/audio/sfx.gd")
 const SfxTable = preload("res://art/audio/sfx_table.gd")
 const SfxSynth = preload("res://art/audio/sfx_synth.gd")
@@ -70,7 +71,7 @@ static func paths() -> Array[String]:
 	if DisplayServer.get_name() == "headless":
 		return result
 	for type in range(CardCatalog.count()):
-		var art: String = CardCatalog.card(type).art
+		var art: String = Language.picture(CardCatalog.card(type).art)
 		if not art.is_empty():
 			result.append(art)
 	result.append_array(SfxTable.all_files())

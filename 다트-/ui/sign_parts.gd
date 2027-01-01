@@ -220,7 +220,7 @@ class SignWord extends LitButton:
 	func _init(key: String, scale_by: float = 1.0) -> void:
 		super()
 		var word: Array = WORDS[key]
-		_text = word[0]
+		_text = tr(word[0])
 		_font_size = roundi(float(word[1]) * scale_by)
 		var font := Look.word_font()
 		custom_minimum_size = Vector2(ceilf(font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, _font_size).x), ceilf(font.get_height(_font_size))) + Look.word_pad() * 2.0
@@ -253,9 +253,9 @@ class SignText extends LitButton:
 
 	func _measure() -> void:
 		var font := Look.word_font()
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var width := font.get_string_size(tr(text), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		if not tag.is_empty():
-			width += 10 + font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6)).x
+			width += 10 + font.get_string_size(tr(tag), HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6)).x
 		var pad := Look.word_pad()
 		custom_minimum_size = Vector2(ceilf(width) + pad.x * 2 + 4, ceilf(font.get_height(font_size)) + pad.y * 2)
 
@@ -273,10 +273,10 @@ class SignText extends LitButton:
 		if not arrow:
 			Look.draw_plate(self, Rect2(Vector2.ZERO, size), light, picked)
 		var spot := Vector2(pad.x + 2, (size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size))
-		Look.draw_word(self, font, spot, text, font_size, light, picked, disabled)
+		Look.draw_word(self, font, spot, tr(text), font_size, light, picked, disabled)
 		if not tag.is_empty():
-			var x := spot.x + font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
-			draw_string(font, Vector2(x, spot.y), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6), Look.text_color("muted"))
+			var x := spot.x + font.get_string_size(tr(text), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 10
+			draw_string(font, Vector2(x, spot.y), tr(tag), HORIZONTAL_ALIGNMENT_LEFT, -1, int(font_size * 0.6), Look.text_color("muted"))
 		Look.end_pop(self)
 
 
@@ -583,7 +583,7 @@ class HelpMark extends Control:
 	func _place() -> void:
 		var font := _label.get_theme_font("font")
 		var font_size := _label.get_theme_font_size("font_size")
-		var width := font.get_string_size(_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var width := font.get_string_size(tr(_label.text), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		var baseline := (_label.size.y - font.get_height(font_size)) * 0.5 + font.get_ascent(font_size)
 		position = Vector2(width + GAP, baseline - size.y + 1.0)
 		var needed := width + GAP + size.x + GAP

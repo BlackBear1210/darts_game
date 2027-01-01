@@ -230,7 +230,7 @@ func _sign(text: String, at: Vector3, yaw: float, size: int, color: Color, pixel
 ## 글자 묶음의 크기(m). 판 크기를 글자에 맞추려고 쓴다(대략값 — 기본 글꼴로 잰다).
 static func text_size(text: String, size: int, pixel: float) -> Vector2:
 	var font: Font = ThemeDB.fallback_font
-	var measured: Vector2 = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, size)
+	var measured: Vector2 = font.get_multiline_string_size(TranslationServer.translate(text), HORIZONTAL_ALIGNMENT_CENTER, -1, size)
 	return measured * pixel
 
 

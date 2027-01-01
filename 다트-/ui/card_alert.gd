@@ -271,8 +271,8 @@ func _draw_label(entries: Array, top: Vector2, alpha: float, text_size: int) -> 
 	for entry: Dictionary in entries:
 		if not seats.has(int(entry.seat)): seats.append(int(entry.seat))
 	var last: Dictionary = entries[-1]
-	var who: String = _name_of(int(last.caster)) + " " if seats.size() == 1 else ""
-	var goal: String = "→ " + str(last.goal)
+	var who: String = tr(_name_of(int(last.caster))) + " " if seats.size() == 1 else ""
+	var goal: String = "→ " + tr(str(last.goal))
 	var badge: float = text_size * 0.56
 	var who_width: float = font.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
 	var width: float = 27.0 + seats.size() * (badge * 2.0 + 5.0) + who_width + font.get_string_size(goal, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
