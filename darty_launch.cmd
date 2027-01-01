@@ -22,18 +22,18 @@ set "PROJECT_DIR="
 for /d %%D in ("%~dp0*") do if exist "%%~fD\project.godot" set "PROJECT_DIR=%%~fD"
 if not defined PROJECT_DIR goto :no_project
 
-rem --- 2. Godot 4.6.3 executable
+rem --- 2. Godot 4.8 executable
 set "GODOT_EXE="
 if defined GODOT if exist "%GODOT%" set "GODOT_EXE=%GODOT%"
 for %%G in (
-  "%USERPROFILE%\Desktop\Godot_v4.6.3-stable_win64.exe"
-  "%USERPROFILE%\Desktop\Godot_v4.6.3-stable_win64.exe\Godot_v4.6.3-stable_win64.exe"
-  "%USERPROFILE%\Downloads\Godot_v4.6.3-stable_win64.exe"
-  "%USERPROFILE%\Downloads\Godot_v4.6.3-stable_win64.exe\Godot_v4.6.3-stable_win64.exe"
-  "%USERPROFILE%\OneDrive\Desktop\Godot_v4.6.3-stable_win64.exe"
-  "C:\Users\Public\godot46\Godot_v4.6.3-stable_win64.exe"
+  "%USERPROFILE%\Desktop\Godot_v4.8-stable_win64.exe"
+  "%USERPROFILE%\Desktop\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64.exe"
+  "%USERPROFILE%\Downloads\Godot_v4.8-stable_win64.exe"
+  "%USERPROFILE%\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64.exe"
+  "%USERPROFILE%\OneDrive\Desktop\Godot_v4.8-stable_win64.exe"
+  "C:\Users\Public\godot48\Godot_v4.8-stable_win64.exe"
 ) do if not defined GODOT_EXE if exist "%%~G" if not exist "%%~G\" set "GODOT_EXE=%%~G"
-if not defined GODOT_EXE for /f "delims=" %%G in ('where Godot_v4.6.3-stable_win64.exe 2^>nul') do if not defined GODOT_EXE set "GODOT_EXE=%%G"
+if not defined GODOT_EXE for /f "delims=" %%G in ('where Godot_v4.8-stable_win64.exe 2^>nul') do if not defined GODOT_EXE set "GODOT_EXE=%%G"
 if not defined GODOT_EXE goto :no_godot
 
 rem --- 3. What to open
@@ -69,8 +69,8 @@ pause
 exit /b 1
 
 :no_godot
-echo [DARTY] Godot 4.6.3 was not found.
-echo         Put Godot_v4.6.3-stable_win64.exe on your Desktop,
+echo [DARTY] Godot 4.8 was not found.
+echo         Put Godot_v4.8-stable_win64.exe on your Desktop,
 echo         or set the GODOT environment variable to its full path.
 pause
 exit /b 1

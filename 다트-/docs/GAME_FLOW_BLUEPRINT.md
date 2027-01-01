@@ -70,7 +70,7 @@ Godot에서 `game/flow_preview/flow_preview.tscn`을 열고 **F6 (현재 씬 실
 
 ## 검증 명령
 
-Godot 루트에서 `$godot`에 Godot 4.6.3 콘솔 실행 파일을 지정한다.
+Godot 루트에서 `$godot`에 Godot 4.8 콘솔 실행 파일을 지정한다.
 
 ```powershell
 & $godot --headless --path . --script res://tests/test_game_flow.gd

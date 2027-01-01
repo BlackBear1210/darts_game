@@ -36,7 +36,7 @@ LAN 접속에는 서버 PC의 해당 UDP 포트 수신 허용이 필요하다. �
 
 ## 다시 내보내기
 
-Godot 4.6.3과 같은 버전의 Windows export templates가 필요하다. `$godot`에는 로컬 콘솔 실행 파일의 절대 경로를 지정한다.
+Godot 4.8과 같은 버전의 Windows export templates가 필요하다. `$godot`에는 로컬 콘솔 실행 파일의 절대 경로를 지정한다.
 
 ```powershell
 New-Item -ItemType Directory -Force output/builds/client, output/builds/server, output/builds/verification | Out-Null
