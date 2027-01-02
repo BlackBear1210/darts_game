@@ -22,6 +22,8 @@ const ENGINE: String = "Godot Engine  ·  MIT License"
 ## 인터넷 방이 든 판에만 들어가는 것.
 const ONLINE: Array[String] = ["Epic Online Services Godot  ·  Delano Lourenco  ·  MIT License", "Epic Online Services SDK  ·  Epic Games, Inc."]
 const ONLINE_COPYRIGHT: String = "Copyright (c) 2022 Delano Lourenco"
+## 에픽 SDK 에 든 다른 회사 프로그램의 고지(SDK 의 ThirdPartyNotices 폴더). eos_test/export_game.py 가 내보낼 때만 넣는다.
+const SDK_NOTICES: String = "res://app/eos_notices"
 const FONT_LICENSES: Array[String] = ["OFL.txt", "OFL_NanumPenScript.txt", "OFL_NotoSansKR.txt"]
 const RULE: String = "\n\n————————————————————\n\n"
 
@@ -32,13 +34,15 @@ static func right(online: bool) -> Array[Array]:
 	return [SOUNDS, ["프로그램", programs]]
 
 
-## 라이선스 전문: 엔진 → 엔진에 든 프로그램들 → 인터넷 방 플러그인 → 글꼴.
-static func licenses(online: bool) -> String:
+## 라이선스 전문: 엔진 → 인터넷 방 플러그인 → 에픽 SDK 에 든 프로그램들 → 글꼴 → 엔진에 든 프로그램들.
+static func licenses(online: bool, notices: String = SDK_NOTICES) -> String:
 	var parts: PackedStringArray = ["Godot Engine\n\n" + Engine.get_license_text().strip_edges()]
 	if online:
 		# 같은 MIT 라이선스라 본문은 엔진 것을 쓰고 저작권 줄만 바꾼다.
 		var text: String = Engine.get_license_text()
 		parts.append("Epic Online Services Godot\n\n%s\n\n%s" % [ONLINE_COPYRIGHT, text.substr(text.find("Permission is hereby granted")).strip_edges()])
+		for file: String in DirAccess.get_files_at(notices) if DirAccess.dir_exists_absolute(notices) else PackedStringArray():
+			parts.append("Epic Online Services SDK  ·  %s\n\n%s" % [file, FileAccess.get_file_as_string(notices.path_join(file)).strip_edges()])
 	for file: String in FONT_LICENSES:
 		parts.append(FileAccess.get_file_as_string("res://art/fonts/" + file).strip_edges())
 	var components: PackedStringArray = ["Third-party components in Godot Engine"]

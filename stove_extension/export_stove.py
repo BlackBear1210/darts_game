@@ -4,6 +4,7 @@
 """
 
 import argparse
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT.parent / "eos_test"))
-from export_game import build
+from export_game import NOTICES, build
 
 LIBRARY_FILES = ["darty_stove.gdextension", "darty_stove.dll", "BaseSDK.dll"]
 
@@ -25,6 +26,8 @@ def main():
     missing = [str(path) for path in needed if not path.is_file()]
     if missing:
         sys.exit("없는 파일이 있습니다. README.md 를 봐 주세요.\n" + "\n".join(missing))
+    if re.search(r'^environment\s*=\s*"LIVE"', (project / "app/stove_keys.cfg").read_text(encoding="utf-8"), re.M) and not any(NOTICES.rglob("*")):
+        sys.exit("출시판에는 에픽 SDK 의 고지가 있어야 합니다. eos_test/사용법.md 를 봐 주세요.\n" + str(NOTICES))
     # 게임 폴더 안에 두면 에디터가 연결 파일을 찾아 평소 개발 때도 읽는다.
     output = ROOT / "build/game"
     (output / "stove").mkdir(parents=True, exist_ok=True)

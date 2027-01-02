@@ -8,6 +8,8 @@ const Style = preload("res://ui/lounge_style.gd")
 const Sign = preload("res://ui/sign_parts.gd")
 const DartCursor = preload("res://ui/dart_cursor.gd")
 const WHY := "게임을 더 재미있게 고치는 데 쓸게요."
+## "자세히"를 누르지 않아도 늘 보인다. 만 14세 미만은 보호자 동의가 있어야 해서 받지 않는다(개인정보 보호법 제22조의2).
+const AGE := "만 14세 이상만 보내 주세요."
 ## "자세히"를 눌러야 나오는 글. 개인정보 보호법 제15조 · 제28조의8 이 알리라고 하는 것을 담는다(docs/플레이_기록_통계.md).
 ## 보내는 것을 바꾸면(app/stats/play_stats.gd) 이 글도 같이 고친다.
 const WHAT: Array[Array] = [
@@ -41,6 +43,7 @@ func _ready() -> void:
 	center.add_child(column)
 	Sign.label(column, "플레이 기록을 보내 줄래요?", 50).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	Sign.label(column, WHY, 24).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Sign.label(column, AGE, 24).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var details := VBoxContainer.new()
 	details.name = "details"
 	details.add_theme_constant_override("separation", 10)
