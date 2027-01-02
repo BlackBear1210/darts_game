@@ -5,6 +5,7 @@ extends SceneTree
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
 const BodyHit = preload("res://game/dart/body_hit.gd")
 const BodyPin = preload("res://game/dart/body_pin.gd")
+const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 
 var main: Node
 
@@ -141,7 +142,54 @@ func _run() -> void:
 		await process_frame
 	assert(not pinned.any(func(node: Node3D) -> bool: return is_instance_valid(node)), "몸에 박힌 다트는 %.1f초 안에 사라진다" % (BodyPin.STUCK_SECONDS + BodyPin.FADE_SECONDS))
 
+	await _pierce(game, local, blocker)
+
 	main.queue_free()
 	await process_frame
 	print("PASS: body block scores zero, stuns the blocker, pays the disruption reward, and works throughout the open dart hall")
 	quit()
+
+
+## [2027-01-02 사용자 "점프해서 막는 걸 통과시키려고 관통 다트를 만든 건데 왜 통과를 안 해"] 관통 다트 카드는 그 차례 세 발 모두,
+## 선을 넘어 그냥 던진 다트까지 사람을 뚫는다. 예전에는 첫 한 발만 뚫고 끝나 둘째 발부터 막혔다.
+func _pierce(game: GameView, local: PlayerView, blocker: PlayerView) -> void:
+	var controller: MatchController = game.controller
+	game.set_physics_process(false)
+	blocker.seated = false
+	local.seated = false
+	local.position = Vector3(0, 0, TableView.THROW_LINE_Z + 0.4)
+	for jump: float in [0.0, 0.5, 0.9]:
+		controller.cards.developer_clear_effects()
+		controller._turn_end = controller._now() + 30.0
+		controller.state.darts_left = 3
+		controller.cards.rules.darts_left = 3
+		controller.state.find_player(1).darts = 3
+		controller._set_phase(MatchState.Phase.AIMING, 30.0)
+		blocker.position = TableView.block_spot() + Vector3(0, jump, 0)
+		await physics_frame
+		assert(int(game.solve_dart(Vector2.ZERO, 1.0, 1).victim) != 0, "카드가 없으면 %.1f m 뛴 사람에게 막힌다" % jump)
+		assert(controller.cards.developer_play(1, Catalog.type_of("pierce"), 1).is_empty())
+		for number in range(3):
+			controller.submit_throw(Vector2.ZERO, 1)
+			assert(controller.state.phase == MatchState.Phase.FLIGHT, "%d번째 발이 나간다" % (number + 1))
+			while controller.state.phase == MatchState.Phase.FLIGHT:
+				await process_frame
+			var hit: Dictionary = controller.state.last_hit
+			assert(int(hit.victim) == 0 and absf(float(hit.x)) < 1.0, "%.1f m 뛴 사람을 %d번째 발도 뚫는다: %s" % [jump, number + 1, hit.reason])
+	# 선을 넘어 그냥 던진 다트.
+	blocker.update_posture()  # 앉아 있던 충돌 크기를 편다(몸을 움직이는 물리는 꺼 두었다).
+	blocker.position = TableView.block_spot()
+	local.position = blocker.position + Vector3(0, 0, 1.5)
+	local.rotation.y = 0.0
+	local.pitch = 0.0
+	await physics_frame
+	await physics_frame
+	var victims: Array[int] = []
+	var note := func(data: Dictionary) -> void: victims.append(int(data.victim))
+	game.stray_thrown.connect(note)
+	assert(game.throw_stray(1, 1.0))
+	controller.cards.developer_clear_effects()
+	assert(game.throw_stray(1, 1.0))
+	assert(victims == ([0, -1] as Array[int]), "관통이면 그냥 던진 다트도 뚫고, 카드가 없으면 맞는다: %s" % [victims])
+	game.stray_thrown.disconnect(note)
+	game.set_physics_process(true)

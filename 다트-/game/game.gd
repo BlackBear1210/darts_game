@@ -2061,6 +2061,8 @@ func throw_stray(peer_id: int, charge: float) -> bool:
 	var velocity: Vector3 = direction * lerpf(STRAY_MIN_SPEED, STRAY_MAX_SPEED, clampf(charge, 0.0, 1.0))
 	var space := get_world_3d().direct_space_state
 	var exclude: Array[RID] = [actor.get_rid()]
+	# 관통 다트 카드는 선을 넘어 그냥 던진 다트에도 걸린다: 사람(층 2)과 손님을 지나 벽 · 바닥에만 꽂힌다.
+	var pierce: bool = controller.cards != null and bool(controller.cards.modifiers(peer_id).get("pierce", false))
 	var at: Vector3 = start
 	var time: float = 0.0
 	var victim_id: int = 0
@@ -2070,9 +2072,9 @@ func throw_stray(peer_id: int, charge: float) -> bool:
 		var next: Vector3 = at + velocity * step
 		velocity.y -= STRAY_GRAVITY * step
 		time += step
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, 1 | 2, exclude))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, 1 if pierce else 1 | 2, exclude))
 		# [요청 ④] 손님(NPC)은 물리 몸이 없다 → 벽·사람보다 먼저 손님 캡슐에 닿으면 거기 꽂힌다(손님이 화낸다).
-		var npc_hit: Array = lounge._npc_on_path(at, hit.position if not hit.is_empty() else next) if lounge != null else []
+		var npc_hit: Array = lounge._npc_on_path(at, hit.position if not hit.is_empty() else next) if lounge != null and not pierce else []
 		if not npc_hit.is_empty():
 			at = npc_hit[1]
 			npc_path = String(get_path_to(npc_hit[0]))
@@ -2475,7 +2477,7 @@ func _show_chaos(delta: float) -> void:
 
 
 ## 방장이 한 발을 확정한다. 과녁까지 가는 길에 사람 몸이 있으면 거기서 멈춘다(몸으로 막기 — 0점 + 맞은 사람 스턴).
-## pierce = 관통 다트 카드(2026-11-21): 몸을 뚫고 지나간다(막는 사람을 세지 않는다).
+## pierce = 관통 다트 카드(2026-11-21): 몸을 뚫고 지나간다(막는 사람을 세지 않는다). 2027-01-02부터 한 발이 아니라 차례 내내다.
 func solve_dart(aim: Vector2, charge: float, peer_id: int = 0, speed_multiplier: float = 1.0, pierce: bool = false) -> Dictionary:
 	var config := throw_input.config
 	var thrower_id: int = peer_id if peer_id != 0 else controller.local_peer_id

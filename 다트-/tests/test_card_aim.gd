@@ -7,6 +7,7 @@ extends SceneTree
 ##       손님이 보낸 엉뚱한 대상은 거절.
 const Catalog = preload("res://game/card_round/rules/card_catalog.gd")
 const Rules = preload("res://game/card_round/rules/round_rules.gd")
+const ScreenEffects = preload("res://game/match/card_screen_effects.gd")
 
 var main: Node
 var game: GameView
@@ -171,14 +172,14 @@ func _waiting_target() -> void:
 	assert((state.find_player(other).card_effects.effect_icons as Array).is_empty() and not cards.rules.seats[seat].extra_turn and cards.actions.timer_cuts.is_empty(), "새 라운드에 초기화")
 
 
-## [2026-12-31 사용자 결정] 화면 · 조작 방해 카드 10장은 기다리는 사람 · 이미 던진 사람에게도 바로 켜진다.
+## [2026-12-31 사용자 결정] 화면 · 조작 방해 카드 11장(정전은 2027-01-02부터)은 기다리는 사람 · 이미 던진 사람에게도 바로 켜진다.
 func _at_once() -> void:
 	var clean: Dictionary = {}
 	var other: int = _waiting(0)
 	var target: MatchPlayer = state.find_player(other)
 	var seat: int = cards.peers.find(other)
 	var source: int = cards.peers.find(1)
-	assert(Catalog.AT_ONCE_EFFECTS.size() == 10)
+	assert(Catalog.AT_ONCE_EFFECTS.size() == 11)
 	for id: String in Catalog.AT_ONCE_EFFECTS:
 		var type: int = Catalog.type_of(id)
 		assert(type >= 0 and Catalog.starts_at_once(type), "목록의 이름이 카드에 있다: " + id)
@@ -194,6 +195,11 @@ func _at_once() -> void:
 			assert(cards.developer_play(1, type, other).is_empty(), "쓸 수 있다: " + id)
 			assert(cards.rules.dart_modifiers(seat) != clean, "바로 켜진다: %s 이미 던짐=%s" % [id, thrown])
 			assert(cards.rules.dart_modifiers(source) == clean, "쓴 사람에게는 안 걸린다: " + id)
+			if id == "blackout":
+				# 받은 사람 화면만 바로 어둡고, 던지는 나는 그대로다. 받은 사람이 던질 때는 모두 어둡다.
+				assert(ScreenEffects.in_dark(target.card_effects, state.active_player()), "정전은 받은 사람 화면에서 바로 켜진다")
+				assert(not ScreenEffects.in_dark(me.card_effects, state.active_player()), "기다리는 사람의 정전은 던지는 사람 화면을 끄지 않는다")
+				assert(ScreenEffects.in_dark(me.card_effects, target), "받은 사람이 던질 때는 모두 어둡다")
 			cards.end_dart_turn()
 			assert(cards.rules.dart_modifiers(seat) != clean, "남의 차례가 끝나도 이어진다: " + id)
 			if thrown:

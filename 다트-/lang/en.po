@@ -806,8 +806,8 @@ msgstr "Piercing Dart"
 msgid "관통"
 msgstr "Pierce"
 
-msgid "다음 다트가 몸으로 막는 사람과 셔터를 뚫고 과녁에 꽂혀요."
-msgstr "The next dart goes through blockers and the shutter and sticks in the board."
+msgid "차례 동안 던지는 다트가 모두 몸으로 막는 사람과 셔터를 뚫고 과녁에 꽂혀요."
+msgstr "For the whole turn, every dart goes through blockers and the shutter and sticks in the board."
 
 msgid "고무 다트"
 msgstr "Rubber Dart"
@@ -911,8 +911,8 @@ msgstr "For this round, height randomly goes up or down (eye level changes too).
 msgid "정전"
 msgstr "Blackout"
 
-msgid "받은 사람의 차례 동안 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."
-msgstr "The pub lights go out during the target's turn. The board numbers and scores vanish, and people and the dart machine show only as white outlines."
+msgid "받는 즉시 차례가 끝날 때까지 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."
+msgstr "Right away and until the turn ends, the pub lights go out. The board numbers and scores vanish, and people and the dart machine show only as white outlines."
 
 msgid "딸꾹질"
 msgstr "Hiccups"

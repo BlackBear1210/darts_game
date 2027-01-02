@@ -13,8 +13,9 @@ const NO_TARGET_EFFECTS: Array[String] = ["nullify", "hand_shuffle", "all_dizzy"
 const NOT_ON_SELF_EFFECTS: Array[String] = ["bind", "tackle", "pull", "pickpocket", "steal", "half", "card_throw"]
 ## [2026-12-31 사용자 결정] "차례 동안" 카드 가운데 화면과 조작을 방해하는 것은 기다리는 사람에게 써도 바로 켜진다(starts_at_once).
 ## 받은 사람의 차례가 끝날 때까지, 이미 던진 사람이면 라운드가 끝날 때까지 간다. 예전에는 차례가 와야 켜져 카드가 안 먹힌 것처럼 보였다.
-## 바람 · 강제 발사(다트를 던질 때만 뜻이 있다)와 정전(모두의 화면이 어두워진다)은 그대로 차례에 켜진다.
-const AT_ONCE_EFFECTS: Array[String] = ["drowsy", "dizzy", "reverse", "hiccup", "outbody", "telescope", "oneshot", "caffeine", "dpi_boost", "flyers"]
+## 바람 · 강제 발사는 다트를 던질 때만 뜻이 있어 그대로 차례에 켜진다.
+## [2027-01-02 사용자] 정전도 바로 켜진다: 기다리는 동안에는 받은 사람 화면만, 그 사람이 던지는 동안에는 모두의 화면이 어둡다(card_screen_effects.gd in_dark).
+const AT_ONCE_EFFECTS: Array[String] = ["drowsy", "dizzy", "reverse", "hiccup", "outbody", "telescope", "oneshot", "caffeine", "dpi_boost", "flyers", "blackout"]
 ## 언제까지 걸리는가: 다음 다트 한 발 / 대상의 차례 하나 동안 / 이번 라운드 / 쓰는 순간 한 번(INSTANT, 2026-11-21).
 enum Timing { NEXT_DART, TURN, ROUND, INSTANT }
 ## 졸림의 발사 오차. 과녁 반지름 기준 각 축 최대값(F5 경기·F6 시연 공용).
@@ -113,7 +114,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "parity", "name": "홀짝", "category": CardHandRules.Category.OPERATION, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "parity", "live": true, "weight": 1.0, "art": "res://art/cards/card_parity.webp", "big": "홀짝", "text": "홀 또는 짝을 골라요(Z·X). 다음 다트 점수가 맞으면 ×2, 틀리면 ÷2예요. 0점은 짝이에요.", "choice": "parity"},
 	# 다트
 	{"id": "repeat_spot", "name": "좌표 고정", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "repeat_spot", "mod": "repeat", "live": true, "weight": 0.8, "art": "res://art/cards/card_repeat_spot.webp", "big": "고정", "text": "다음 다트가 이번 라운드에 마지막으로 꽂힌 자리로 똑같이 날아가요. 꽂힌 다트가 없으면 쓸 수 없어요."},
-	{"id": "pierce", "name": "관통 다트", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.NEXT_DART, "effect": "pierce", "mod": "pierce", "live": true, "weight": 1.0, "art": "res://art/cards/card_pierce.webp", "big": "관통", "text": "다음 다트가 몸으로 막는 사람과 셔터를 뚫고 과녁에 꽂혀요."},
+	{"id": "pierce", "name": "관통 다트", "category": CardHandRules.Category.DART, "target": Target.SELF, "timing": Timing.TURN, "effect": "pierce", "mod": "pierce", "live": true, "weight": 1.0, "art": "res://art/cards/card_pierce.webp", "big": "관통", "text": "차례 동안 던지는 다트가 모두 몸으로 막는 사람과 셔터를 뚫고 과녁에 꽂혀요."},
 	{"id": "rubber", "name": "고무 다트", "category": CardHandRules.Category.DART, "target": Target.OPPONENT, "timing": Timing.NEXT_DART, "effect": "rubber", "mod": "rubber", "live": true, "weight": 1.0, "art": "res://art/cards/card_rubber.webp", "big": "통", "text": "다음 다트가 과녁에 맞고 한 번 튕겨 근처 무작위 자리에 꽂혀요."},
 	{"id": "card_throw", "name": "카드 던지기", "category": CardHandRules.Category.DART, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "card_throw", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_card_throw.webp", "big": "슝", "text": "겨눈 사람에게 카드를 바로 던져요. 맞은 사람은 살짝 뒤로 밀려나요. 가는 길의 병·잔은 깨져요."},
 	# 과녁
@@ -126,7 +127,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "bind", "name": "속박", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "bind", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_bind.webp", "big": "속박", "text": "겨눈 사람에게 밧줄을 던져요. 팔다리가 묶여 2.5초 동안 못 움직여요."},
 	{"id": "pull", "name": "끌어당기기", "category": CardHandRules.Category.PHYSICAL, "target": Target.CASTER, "timing": Timing.INSTANT, "effect": "pull", "aim": true, "live": true, "weight": 1.0, "art": "res://art/cards/card_pull.webp", "big": "당김", "text": "겨눈 사람에게 낚싯대를 휘둘러 내 앞으로 끌어당겨요. 앉아 있으면 일어나서 끌려와요."},
 	{"id": "body_size", "name": "키 변화", "category": CardHandRules.Category.PHYSICAL, "target": Target.PICK, "timing": Timing.ROUND, "effect": "body_size", "mod": "body_scale", "values": [1.5, 0.5], "value_names": ["거인", "꼬마"], "live": true, "weight": 1.0, "art": "res://art/cards/card_body_size.webp", "big": "키", "text": "이번 라운드 동안 키가 무작위로 커지거나 작아져요(눈높이도 바뀌어요)."},
-	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "받은 사람의 차례 동안 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."},
+	{"id": "blackout", "name": "정전", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "blackout", "mod": "blackout", "live": true, "weight": 1.0, "art": "res://art/cards/card_blackout.webp", "big": "정전", "text": "받는 즉시 차례가 끝날 때까지 펍 불이 꺼져요. 과녁 숫자와 점수가 사라지고, 사람과 다트머신은 흰 윤곽선만 보여요."},
 	{"id": "hiccup", "name": "딸꾹질", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "hiccup", "mod": "hiccup", "live": true, "weight": 1.0, "art": "res://art/cards/card_hiccup.webp", "big": "딸꾹", "text": "받는 즉시 차례가 끝날 때까지 딸꾹질로 조준이 위로 툭 튀어요. 박자대로 튀다가 가끔 한 박 빠르거나 느리게 튀어요."},
 	{"id": "outbody", "name": "유체이탈", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "outbody", "mod": "outbody", "live": true, "weight": 1.0, "art": "res://art/cards/card_outbody.webp", "big": "유체", "text": "받는 즉시 차례가 끝날 때까지 화면이 내 몸 뒤 위쪽(3인칭)에서 보여요. 조준점은 그대로 화면 가운데예요."},
 	{"id": "telescope", "name": "망원경", "category": CardHandRules.Category.PHYSICAL, "target": Target.OPPONENT, "timing": Timing.TURN, "effect": "telescope", "mod": "telescope", "live": true, "weight": 1.0, "art": "res://art/cards/card_telescope.webp", "big": "망원", "text": "받는 즉시 차례가 끝날 때까지 크게 확대된 동그란 망원경 화면으로만 봐요. 시야가 천천히 흔들려요."},

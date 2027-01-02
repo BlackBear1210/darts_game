@@ -150,7 +150,7 @@ func _cover(code: String, title: String) -> ColorRect:
 
 
 ## 내 카메라에 화면 카드를 건다. local = 내 캐릭터, active = 지금 던지는 사람(없으면 null), board = 과녁 가운데(월드).
-## 정전은 던지는 사람에게 걸리면 모두의 화면이 어두워진다(펍 불이 나간다). 나머지는 내게 걸린 것만 보인다.
+## 정전은 내게 걸리면 바로, 던지는 사람에게 걸리면 모두의 화면이 어두워진다(in_dark). 나머지는 내게 걸린 것만 보인다.
 func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: float) -> void:
 	if _base_fov < 0.0:
 		_base_fov = camera.fov
@@ -160,7 +160,7 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 	var size: Vector2 = get_viewport().get_visible_rect().size
 	var aspect: float = size.x / maxf(size.y, 1.0)
 	# 정전
-	var dark: bool = active != null and bool(active.card_effects.get("blackout", false))
+	var dark: bool = in_dark(mine, active)
 	var level: float = blackout_level(time, dark, Preferences.reduced_motion)
 	if dark:
 		_lights.begin(get_parent(), camera.get_world_3d().environment)
@@ -211,6 +211,11 @@ func apply(camera: Camera3D, local: PlayerView, active: MatchPlayer, delta: floa
 			want = (wall.position as Vector3) + (eye - (wall.position as Vector3)).normalized() * 0.25
 		camera.position = want
 		camera.cull_mask = 0xfffff
+
+
+## 이 화면이 정전인가: 내가 받았으면 내 차례를 기다리지 않고 바로, 던지는 사람이 받았으면 모두(2027-01-02 사용자 "B 에게 썼는데 B 차례가 돼서야 걸린다").
+static func in_dark(mine: Dictionary, active: MatchPlayer) -> bool:
+	return bool(mine.get("blackout", false)) or (active != null and bool(active.card_effects.get("blackout", false)))
 
 
 func _shake_aim(on: bool, time: float, delta: float) -> void:
